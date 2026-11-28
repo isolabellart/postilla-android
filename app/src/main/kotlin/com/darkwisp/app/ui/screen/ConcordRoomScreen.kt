@@ -502,24 +502,25 @@ fun ConcordRoomScreen(
                             modifier = Modifier.padding(start = 22.dp, top = 10.dp, bottom = 4.dp),
                         )
                     }
-                    item {
-                        NavigationDrawerItem(
-                            label = { Text("Edit group details") },
-                            icon = { Icon(Icons.Default.Edit, contentDescription = null) },
-                            selected = false,
-                            enabled = signer != null,
-                            onClick = {
-                                scope.launch { drawerState.close() }
-                                metadataDraftName = community?.name.orEmpty()
-                                metadataDraftDescription = community?.description.orEmpty()
-                                metadataDraftRelays = community?.relays.orEmpty().joinToString("\n")
-                                metadataIconUri = null
-                                metadataBannerUri = null
-                                managementError = null
-                                showEditMetadataDialog = true
-                            },
-                            modifier = Modifier.padding(horizontal = 12.dp),
-                        )
+                    if (signer != null) {
+                        item {
+                            NavigationDrawerItem(
+                                label = { Text("Edit group details") },
+                                icon = { Icon(Icons.Default.Edit, contentDescription = null) },
+                                selected = false,
+                                onClick = {
+                                    scope.launch { drawerState.close() }
+                                    metadataDraftName = community?.name.orEmpty()
+                                    metadataDraftDescription = community?.description.orEmpty()
+                                    metadataDraftRelays = community?.relays.orEmpty().joinToString("\n")
+                                    metadataIconUri = null
+                                    metadataBannerUri = null
+                                    managementError = null
+                                    showEditMetadataDialog = true
+                                },
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                            )
+                        }
                     }
                     item {
                         NavigationDrawerItem(
@@ -535,19 +536,20 @@ fun ConcordRoomScreen(
                             modifier = Modifier.padding(horizontal = 12.dp),
                         )
                     }
-                    item {
-                        NavigationDrawerItem(
-                            label = { Text("Manage public invite links") },
-                            icon = { Icon(Icons.Default.Link, contentDescription = null) },
-                            selected = false,
-                            enabled = signer != null,
-                            onClick = {
-                                scope.launch { drawerState.close() }
-                                showInviteLinksDialog = true
-                                viewModel.refreshInviteLinks(communityId, signer)
-                            },
-                            modifier = Modifier.padding(horizontal = 12.dp),
-                        )
+                    if (signer != null) {
+                        item {
+                            NavigationDrawerItem(
+                                label = { Text("Manage public invite links") },
+                                icon = { Icon(Icons.Default.Link, contentDescription = null) },
+                                selected = false,
+                                onClick = {
+                                    scope.launch { drawerState.close() }
+                                    showInviteLinksDialog = true
+                                    viewModel.refreshInviteLinks(communityId, signer)
+                                },
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                            )
+                        }
                     }
                     item {
                         NavigationDrawerItem(
