@@ -502,6 +502,7 @@ fun ConcordRoomScreen(
                             modifier = Modifier.padding(start = 22.dp, top = 10.dp, bottom = 4.dp),
                         )
                     }
+                    // Only expose administration actions when this account has a signer.
                     if (signer != null) {
                         item {
                             NavigationDrawerItem(
