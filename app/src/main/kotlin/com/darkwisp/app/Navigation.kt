@@ -2218,6 +2218,11 @@ fun WispNavHost(
                 blossomRepository = feedViewModel.blossomRepo,
                 onBack = { navController.popBackStack() },
                 onZapAuthor = { concordZapTargetPubkey = it },
+                onOpenProfile = { navController.navigate("profile/$it") },
+                onBlockAuthor = { feedViewModel.blockUser(it) },
+                onReportMessage = { author, rumorId, kind ->
+                    feedViewModel.reportConcordMessage(author, rumorId, kind)
+                },
                 resolvedEmojis = concordResolvedEmojis,
                 unicodeEmojis = concordUnicodeEmojis,
                 onOpenEmojiLibrary = { showConcordEmojiLibrary = true },
