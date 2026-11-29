@@ -224,6 +224,8 @@ fun ConcordRoomScreen(
     val integrationSettingsByCommunity by viewModel.integrationSettingsByCommunity.collectAsState()
     val communityPausedByCommunity by viewModel.communityPausedByCommunity.collectAsState()
     val adminStateByCommunity by viewModel.adminStateByCommunity.collectAsState()
+    val reportsByCommunity by viewModel.reportsByCommunity.collectAsState()
+    val communityReports = reportsByCommunity[communityId]
     val adminState = adminStateByCommunity[communityId]
     val communityPaused = communityPausedByCommunity[communityId] == true
     var text by rememberSaveable(communityId) { mutableStateOf("") }
@@ -257,6 +259,7 @@ fun ConcordRoomScreen(
     var showActivityDialog by rememberSaveable(communityId) { mutableStateOf(false) }
     var showPendingApprovalsDialog by rememberSaveable(communityId) { mutableStateOf(false) }
     var showSuspiciousDialog by rememberSaveable(communityId) { mutableStateOf(false) }
+    var showReportsDialog by rememberSaveable(communityId) { mutableStateOf(false) }
     var integrationDraftRepo by rememberSaveable(communityId) { mutableStateOf("") }
     var integrationDraftRelease by rememberSaveable(communityId) { mutableStateOf("") }
     var reportTargetMessage by remember(communityId) { mutableStateOf<ConcordChatMessage?>(null) }
@@ -1938,6 +1941,7 @@ fun ConcordRoomScreen(
                         }) { Text("Impostazioni e aspetto") }
                         TextButton(onClick = { showManageCommunityDialog = false; showMembersDialog = true; viewModel.loadMembers(communityId, signer) }) { Text("Gestione membri") }
                         TextButton(onClick = { showManageCommunityDialog = false; showBannedDialog = true; viewModel.refreshCommunityAdminSnapshot(communityId, signer) }) { Text("Bannati") }
+                        TextButton(onClick = { showManageCommunityDialog = false; showReportsDialog = true; viewModel.refreshCommunityReports(communityId, signer) }) { Text("Segnalazioni") }
                         TextButton(onClick = { showManageCommunityDialog = false; showPendingApprovalsDialog = true }) { Text("Nuovi membri da approvare") }
                         TextButton(onClick = { showManageCommunityDialog = false; showSuspiciousDialog = true; viewModel.refreshCommunityAdminSnapshot(communityId, signer) }) { Text("Attività sospetta") }
                         TextButton(onClick = { showManageCommunityDialog = false; showActivityDialog = true; viewModel.refreshCommunityAdminSnapshot(communityId, signer) }) { Text("Registro attività") }
@@ -2003,6 +2007,40 @@ fun ConcordRoomScreen(
                 TextButton(onClick = { viewModel.refreshChannels(communityId); showSyncDialog = false }) { Text("Risincronizza") }
             },
             dismissButton = { TextButton(onClick = { showSyncDialog = false }) { Text("Chiudi") } },
+        )
+    }
+
+    if (showReportsDialog) {
+        val reports = communityReports?.reports.orEmpty()
+        AlertDialog(
+            onDismissRequest = { showReportsDialog = false },
+            title = { Text("Segnalazioni · ${reports.size}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.heightIn(max = 480.dp)) {
+                    Text("Segnalazioni NIP-56 pubbliche associate a questa Community.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    communityReports?.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                    if (communityReports?.isLoading == true) CircularProgressIndicator()
+                    if (reports.isEmpty() && communityReports?.isLoading != true) Text("Nessuna segnalazione trovata sui relay consultati.")
+                    else LazyColumn {
+                        items(reports, key = { it.reportEventId }) { report ->
+                            Column(modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+                                Text(report.category.replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                Text("Segnalato: ${report.reportedPubkey.take(18)}…", style = MaterialTheme.typography.bodySmall)
+                                Text("Da: ${report.reporterPubkey.take(18)}…", style = MaterialTheme.typography.bodySmall)
+                                Text("Messaggio: ${report.targetEventId.take(18)}…", style = MaterialTheme.typography.labelSmall)
+                                Text(
+                                    java.text.SimpleDateFormat("dd/MM/yyyy HH:mm", java.util.Locale.getDefault()).format(java.util.Date(report.createdAt * 1000L)),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                HorizontalDivider()
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { viewModel.refreshCommunityReports(communityId, signer) }) { Text("Aggiorna") } },
+            dismissButton = { TextButton(onClick = { showReportsDialog = false }) { Text("Chiudi") } },
         )
     }
 
