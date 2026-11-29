@@ -167,6 +167,7 @@ fun ConcordRoomScreen(
     val communityIcons by viewModel.communityIcons.collectAsState()
     val communityIcon = communityIcons[communityId]
     val community = communities.firstOrNull { it.id == communityId }
+    val isCommunityAdmin = rolesState.canManageRoles || membersState.members.any { it.pubkey == signer?.pubkeyHex && it.isOwner }
     var selectedChannelId by rememberSaveable(communityId) { mutableStateOf("") }
     val selectedChannel = visibleChannels.firstOrNull { it.id == selectedChannelId }
     val selectedChannelAccessible = selectedChannel?.let {
@@ -222,6 +223,9 @@ fun ConcordRoomScreen(
     var showManageCommunityDialog by rememberSaveable(communityId) { mutableStateOf(false) }
     var showCommunityInfoDialog by rememberSaveable(communityId) { mutableStateOf(false) }
     var showSyncDialog by rememberSaveable(communityId) { mutableStateOf(false) }
+    var showMentionsDialog by rememberSaveable(communityId) { mutableStateOf(false) }
+    var showThreadsDialog by rememberSaveable(communityId) { mutableStateOf(false) }
+    var showLeaveDialog by rememberSaveable(communityId) { mutableStateOf(false) }
     var reportTargetMessage by remember(communityId) { mutableStateOf<ConcordChatMessage?>(null) }
     var blockTargetMessage by remember(communityId) { mutableStateOf<ConcordChatMessage?>(null) }
     var messageReactionPickerExpanded by remember(communityId) { mutableStateOf(false) }
@@ -520,7 +524,12 @@ fun ConcordRoomScreen(
                     items(visibleChannels, key = { "drawer-${it.id}" }) { channel ->
                         NavigationDrawerItem(
                             label = {
-                                Text(channel.name, maxLines = 1)
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(channel.name, maxLines = 1, modifier = Modifier.weight(1f))
+                                    val key = "${communityId.lowercase()}:${channel.id.lowercase()}"
+                                    val unread = (channelLatestActivity[key] ?: 0L) > (channelReadAt[key] ?: 0L)
+                                    if (unread) Box(Modifier.size(7.dp).background(Color(0xFFF08A32), CircleShape))
+                                }
                             },
                             icon = {
                                 Icon(
@@ -719,7 +728,59 @@ fun ConcordRoomScreen(
                 },
                 actions = {
                     IconButton(onClick = { scope.launch { drawerState.open() } }) {
-                        Icon(Icons.Default.Menu, contentDescription = "Open community navigation")
+                        Icon(Icons.Default.Menu, contentDescription = "Open channels and community navigation")
+                    }
+                    Box {
+                        IconButton(onClick = { showCommunityMenu = true }) {
+                            Icon(Icons.Default.MoreVert, contentDescription = "Community actions")
+                        }
+                        DropdownMenu(
+                            expanded = showCommunityMenu,
+                            onDismissRequest = { showCommunityMenu = false },
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Gestisci Community") },
+                                leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null) },
+                                onClick = { showCommunityMenu = false; if (isCommunityAdmin) showManageCommunityDialog = true else showCommunityInfoDialog = true },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Segna tutto come letto") },
+                                leadingIcon = { Icon(Icons.Default.MarkChatRead, contentDescription = null) },
+                                onClick = { showCommunityMenu = false; viewModel.markAllChannelsRead(communityId) },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Menzioni") },
+                                leadingIcon = { Icon(Icons.Default.AlternateEmail, contentDescription = null) },
+                                onClick = { showCommunityMenu = false; showMentionsDialog = true },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Thread") },
+                                leadingIcon = { Icon(Icons.Outlined.ModeComment, contentDescription = null) },
+                                onClick = { showCommunityMenu = false; showThreadsDialog = true },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Membri") },
+                                leadingIcon = { Icon(Icons.Default.Group, contentDescription = null) },
+                                onClick = { showCommunityMenu = false; showMembersDialog = true; viewModel.loadMembers(communityId, signer) },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Invita persone") },
+                                leadingIcon = { Icon(Icons.Default.PersonAdd, contentDescription = null) },
+                                enabled = signer != null,
+                                onClick = { showCommunityMenu = false; showDirectInviteDialog = true },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Sincronizzazione e relay") },
+                                leadingIcon = { Icon(Icons.Default.Sync, contentDescription = null) },
+                                onClick = { showCommunityMenu = false; showSyncDialog = true; viewModel.refreshChannels(communityId) },
+                            )
+                            HorizontalDivider()
+                            DropdownMenuItem(
+                                text = { Text("Abbandona Community") },
+                                leadingIcon = { Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = null) },
+                                onClick = { showCommunityMenu = false; showLeaveDialog = true },
+                            )
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
@@ -1044,10 +1105,12 @@ fun ConcordRoomScreen(
                                     (!channel.isPrivate || !channel.privateKeyHex.isNullOrBlank()),
                                 onClick = { selectedChannelId = channel.id },
                                 label = {
-                                    Text(
-                                        (if (channel.isPrivate) "🔒 " else "# ") + channel.name,
-                                        maxLines = 1,
-                                    )
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text((if (channel.isPrivate) "🔒 " else "# ") + channel.name, maxLines = 1)
+                                        val key = "${communityId.lowercase()}:${channel.id.lowercase()}"
+                                        val unread = (channelLatestActivity[key] ?: 0L) > (channelReadAt[key] ?: 0L)
+                                        if (unread) Box(Modifier.size(7.dp).background(Color(0xFFF08A32), CircleShape))
+                                    }
                                 },
                             )
                         }
