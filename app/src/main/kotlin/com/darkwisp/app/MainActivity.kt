@@ -60,7 +60,7 @@ class MainActivity : FragmentActivity() {
 
             LaunchedEffect(Unit) {
                 PostillaUpdateManager.refreshVisibleUpdate(this@MainActivity)
-                PostillaUpdateManager.checkIfDue(this@MainActivity, forceCheck = true)
+                PostillaUpdateManager.checkIfDue(this@MainActivity, forceCheck = false)
                 while (true) {
                     delay(60L * 60L * 1000L)
                     PostillaUpdateManager.checkIfDue(this@MainActivity)

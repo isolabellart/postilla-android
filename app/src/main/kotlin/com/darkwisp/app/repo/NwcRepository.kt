@@ -41,7 +41,7 @@ class NwcRepository(private val context: Context, private val relayPool: RelayPo
     private var relay: Relay? = null
     private var scope: CoroutineScope? = null
 
-    private val pendingRequests = mutableMapOf<String, CompletableDeferred<Nip47.NwcResponse>>()
+    private val pendingRequests = java.util.concurrent.ConcurrentHashMap<String, CompletableDeferred<Nip47.NwcResponse>>()
 
     private val _balance = MutableStateFlow<Long?>(null)
     override val balance: StateFlow<Long?> = _balance

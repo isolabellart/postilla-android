@@ -553,13 +553,12 @@ class EventRouter(
                     }
                 }
                 if (event.kind == 6 && event.content.isNotBlank()) {
-                    try {
-                        val inner = NostrEvent.fromJson(event.content)
+                    NostrEvent.parseVerifiedOrNull(event.content)?.let { inner ->
                         if (eventRepo.getProfileData(inner.pubkey) == null) {
                             metadataFetcher.addToPendingProfiles(inner.pubkey)
                         }
                         metadataFetcher.fetchQuotedEvents(inner)
-                    } catch (_: Exception) {}
+                    }
                 }
             } else if (isFeedSub) {
                 if (event.kind in intArrayOf(20, 21, 22)) {
@@ -574,13 +573,12 @@ class EventRouter(
                     }
                 }
                 if (event.kind == 6 && event.content.isNotBlank()) {
-                    try {
-                        val inner = NostrEvent.fromJson(event.content)
+                    NostrEvent.parseVerifiedOrNull(event.content)?.let { inner ->
                         if (eventRepo.getProfileData(inner.pubkey) == null) {
                             metadataFetcher.addToPendingProfiles(inner.pubkey)
                         }
                         metadataFetcher.fetchQuotedEvents(inner)
-                    } catch (_: Exception) {}
+                    }
                 }
             } else {
                 // Engagement events from screen-owned subscriptions must pass through

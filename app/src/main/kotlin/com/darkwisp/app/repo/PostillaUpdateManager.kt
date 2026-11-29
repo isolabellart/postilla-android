@@ -19,6 +19,8 @@ import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.io.IOException
 import java.security.MessageDigest
 
@@ -97,7 +99,13 @@ object PostillaUpdateManager {
 
             HttpClientFactory.getGeneralClient().newCall(request).execute().use { response ->
                 if (!response.isSuccessful) throw IOException("GitHub returned HTTP " + response.code)
-                val body = response.body?.string() ?: throw IOException("Empty GitHub release response")
+                val responseBody = response.body ?: throw IOException("Empty GitHub release response")
+                if (responseBody.contentLength() > 2L * 1024L * 1024L) {
+                    throw IOException("GitHub release metadata exceeds size limit")
+                }
+                val body = responseBody.byteStream().use { stream ->
+                    readBoundedBytes(stream, 2 * 1024 * 1024).toString(Charsets.UTF_8)
+                }
                 val release = JSONObject(body)
                 if (release.optBoolean("draft", true) || release.optBoolean("prerelease", true)) {
                     clearOffer(prefs)
@@ -206,23 +214,30 @@ object PostillaUpdateManager {
                 if (!response.isSuccessful) throw IOException("APK download failed (HTTP " + response.code + ").")
                 val responseBody = response.body ?: throw IOException("The APK download was empty.")
                 val contentLength = responseBody.contentLength()
-                if (contentLength == 0L || contentLength > 200L * 1024L * 1024L) {
+                val maxApkBytes = 200L * 1024L * 1024L
+                if (contentLength == 0L || contentLength > maxApkBytes) {
                     throw IOException("The APK size is invalid.")
                 }
 
                 val digest = MessageDigest.getInstance("SHA-256")
+                var totalBytes = 0L
                 responseBody.byteStream().use { input ->
                     FileOutputStream(temporaryFile).use { output ->
                         val buffer = ByteArray(64 * 1024)
                         while (true) {
                             val count = input.read(buffer)
                             if (count < 0) break
+                            totalBytes += count
+                            if (totalBytes > maxApkBytes) {
+                                throw IOException("The APK download exceeds the 200 MB limit.")
+                            }
                             digest.update(buffer, 0, count)
                             output.write(buffer, 0, count)
                         }
                         output.flush()
                     }
                 }
+                if (totalBytes <= 0L) throw IOException("The APK download was empty.")
                 val actualDigest = digest.digest().joinToString("") { "%02x".format(it) }
                 if (!actualDigest.equals(offer.sha256, ignoreCase = true)) {
                     throw SecurityException("The APK SHA-256 digest does not match the GitHub release.")
@@ -263,15 +278,30 @@ object PostillaUpdateManager {
 
             val installedCerts = packageSignatures(currentInfo).map(::certificateSha256)
             val apkCerts = packageSignatures(archiveInfo).map(::certificateSha256)
-            if (EXPECTED_CERT_SHA256 !in installedCerts || EXPECTED_CERT_SHA256 !in apkCerts) {
+            if (installedCerts.singleOrNull() != EXPECTED_CERT_SHA256 || apkCerts.singleOrNull() != EXPECTED_CERT_SHA256) {
                 throw SecurityException("The APK signing certificate does not match the permanent Postilla certificate.")
             }
 
             return FileProvider.getUriForFile(context, context.packageName + ".fileprovider", apkFile)
         } catch (error: Exception) {
             temporaryFile.delete()
+            apkFile.delete()
             throw error
         }
+    }
+
+    private fun readBoundedBytes(input: InputStream, maxBytes: Int): ByteArray {
+        val output = ByteArrayOutputStream()
+        val buffer = ByteArray(16 * 1024)
+        var total = 0
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            total += count
+            if (total > maxBytes) throw IOException("Response exceeds the size limit.")
+            output.write(buffer, 0, count)
+        }
+        return output.toByteArray()
     }
 
     @Suppress("DEPRECATION")

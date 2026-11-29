@@ -2041,7 +2041,7 @@ class EventRepository(val profileRepo: ProfileRepository? = null, val muteRepo: 
         if (muteRepo?.isBlocked(repostEvent.pubkey) == true) return null
 
         return try {
-            val inner = fromJson(repostEvent.content)
+            val inner = NostrEvent.parseVerifiedOrNull(repostEvent.content) ?: return null
             if (muteRepo?.isBlocked(inner.pubkey) == true) return null
             if (muteRepo?.isEventMuted(inner) == true) return null
             if (isWotFiltered(repostEvent.pubkey, 6) && isWotFiltered(inner.pubkey, 1)) return null
@@ -2129,9 +2129,8 @@ class EventRepository(val profileRepo: ProfileRepository? = null, val muteRepo: 
             if (deletedEventsRepo?.isDeleted(repostEvent.id) == true) return@forEach
             val targetId = repostEvent.tags.firstOrNull { it.size >= 2 && it[0] == "e" }?.get(1)
             if (targetId == eventId) {
-                try {
-                    recordRepost(repostEvent, fromJson(repostEvent.content))
-                } catch (_: Exception) {
+                NostrEvent.parseVerifiedOrNull(repostEvent.content)?.let { inner ->
+                    recordRepost(repostEvent, inner)
                 }
             }
         }
@@ -2477,7 +2476,7 @@ class EventRepository(val profileRepo: ProfileRepository? = null, val muteRepo: 
             6 -> {
                 if (event.content.isNotBlank()) {
                     try {
-                        val inner = NostrEvent.fromJson(event.content)
+                        val inner = NostrEvent.parseVerifiedOrNull(event.content) ?: return
                         if (!isEventVisibleToUser(inner)) return
                         // Track repost metadata for badges
                         recordRepost(event, inner)
@@ -2527,7 +2526,7 @@ class EventRepository(val profileRepo: ProfileRepository? = null, val muteRepo: 
             6 -> {
                 if (event.content.isNotBlank()) {
                     try {
-                        val inner = NostrEvent.fromJson(event.content)
+                        val inner = NostrEvent.parseVerifiedOrNull(event.content) ?: return
                         if (!isEventVisibleToUser(inner)) return
                         recordRepost(event, inner)
                         val isReply = Nip10.isReply(inner)

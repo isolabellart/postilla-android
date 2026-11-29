@@ -405,10 +405,10 @@ object Nip51 {
         val dTag = event.tags.firstOrNull { it.size >= 2 && it[0] == "d" }?.get(1)?.takeIf { it.isNotBlank() } ?: return null
         val title = event.tags.firstOrNull { it.size >= 2 && it[0] == "title" }?.get(1)?.takeIf { it.isNotBlank() } ?: dTag
         val description = event.tags.firstOrNull { it.size >= 2 && (it[0] == "description" || it[0] == "summary") }?.get(1)?.takeIf { it.isNotBlank() } ?: event.content
-        val image = event.tags.firstOrNull { it.size >= 2 && (it[0] == "image" || it[0] == "thumb") }?.get(1)?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
+        val image = event.tags.firstOrNull { it.size >= 2 && (it[0] == "image" || it[0] == "thumb") }?.get(1)?.takeIf { it.startsWith("https://", ignoreCase = true) }
         val entries = event.tags.mapNotNull { tag ->
             if (tag.size < 2) return@mapNotNull null
-            val relay = tag.getOrNull(2)?.takeIf { it.startsWith("wss://") || it.startsWith("ws://") }
+            val relay = tag.getOrNull(2)?.takeIf { com.darkwisp.app.relay.RelayConfig.isValidUrl(it) }
             when (tag[0]) {
                 // NIP-51 article collections use addressable references to kind 30023.
                 "a" -> {

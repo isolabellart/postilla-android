@@ -480,8 +480,8 @@ class UserProfileViewModel(app: Application) : AndroidViewModel(app) {
                             // Show the reposted event in profile's root notes and retain the
                             // wrapper IDs/timestamps so a later kind-5 deletion can undo it.
                             if (event.content.isNotBlank()) {
-                                try {
-                                    val inner = NostrEvent.fromJson(event.content)
+                                val inner = NostrEvent.parseVerifiedOrNull(event.content)
+                                if (inner != null) {
                                     eventRepo.cacheEvent(inner)
                                     _repostEventTargets[event.id] = inner.id
                                     _repostEventIdsByTarget.getOrPut(inner.id) { mutableSetOf() }.add(event.id)
@@ -494,7 +494,7 @@ class UserProfileViewModel(app: Application) : AndroidViewModel(app) {
                                     current.add(inner)
                                     current.sortByDescending { _repostSortTime[it.id] ?: it.created_at }
                                     _rootNotes.value = current
-                                } catch (_: Exception) {}
+                                }
                             }
                         }
                         3 -> {
@@ -678,7 +678,7 @@ class UserProfileViewModel(app: Application) : AndroidViewModel(app) {
                     if (event.id in _deletedRepostEventIds || event.content.isBlank()) continue
                     if (event.created_at < oldestNoteTimestamp) oldestNoteTimestamp = event.created_at
                     try {
-                        val inner = NostrEvent.fromJson(event.content)
+                        val inner = NostrEvent.parseVerifiedOrNull(event.content) ?: continue
                         if (!eventRepo.isEventVisibleToUser(inner)) continue
                         eventRepo.cacheEvent(inner)
                         _repostEventTargets[event.id] = inner.id

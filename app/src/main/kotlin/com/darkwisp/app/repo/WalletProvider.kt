@@ -166,6 +166,7 @@ object TokenAmounts {
         val value = scaled.toBigDecimalOrNull() ?: return scaled
         val rounded = value.setScale(places, java.math.RoundingMode.HALF_UP)
         if (rounded.signum() == 0 && value.signum() != 0) return scaled
-        return java.text.DecimalFormat("#,##0.00").format(rounded)
+        val symbols = java.text.DecimalFormatSymbols(java.util.Locale.US)
+        return java.text.DecimalFormat("#,##0.00", symbols).format(rounded)
     }
 }
