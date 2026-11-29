@@ -602,8 +602,27 @@ class ConcordChatRepository(
 
         val cached = withContext(Dispatchers.IO) { loadCachedWraps(roomKey) }
         for (outer in cached) {
-            val message = decode(outer, planes, channelIdHex) ?: continue
+            val message = decode(outer, planes, channelIdHex)
+            if (message == null) {
+                if (isExpiredRumor(outer, planes)) {
+                    purgeCachedWrap(ownerPubkey, communityIdHex, channelIdHex, outer.id)
+                }
+                continue
+            }
             if (seen.add(message.id)) send(message)
+        }
+
+        // Periodically purge expired wraps from this device's ObjectBox history.
+        // The signed rumor's expiration tag is authoritative; the outer tag is only
+        // relay/storage hygiene (CORD-08).
+        launch {
+            while (true) {
+                delay(60_000)
+                val stored = loadCachedWraps(roomKey)
+                stored.filter { isExpiredRumor(it, planes) }.forEach {
+                    purgeCachedWrap(ownerPubkey, communityIdHex, channelIdHex, it.id)
+                }
+            }
         }
 
         val subscriptionId = "concord-live-${channelIdHex.take(12)}-${UUID.randomUUID().toString().take(8)}"
@@ -1037,6 +1056,40 @@ class ConcordChatRepository(
             .apply()
     }
 
+    private fun isExpiredRumor(
+        outer: NostrEvent,
+        planes: List<ConcordChatReadPlane>,
+    ): Boolean {
+        val now = System.currentTimeMillis() / 1000
+        return planes.asSequence()
+            .filter { it.stream.publicKeyHex.equals(outer.pubkey, ignoreCase = true) }
+            .any { plane ->
+                runCatching {
+                    val opened = ConcordStreamEnvelope.open(Event.fromJson(outer.toJson()), plane.stream)
+                    val expiresAt = opened.rumor.tags
+                        .firstOrNull { it.firstOrNull() == "expiration" }
+                        ?.getOrNull(1)
+                        ?.toLongOrNull()
+                    expiresAt != null && expiresAt <= now
+                }.getOrDefault(false)
+            }
+    }
+
+    private suspend fun purgeCachedWrap(
+        ownerPubkey: String,
+        communityIdHex: String,
+        channelIdHex: String,
+        eventId: String,
+    ) = withContext(Dispatchers.IO) {
+        val scopedKey = concordChatCacheRecordKey(
+            roomKey(ownerPubkey, communityIdHex, channelIdHex),
+            eventId,
+        )
+        val stored = messageBox.query(GroupMessageEntity_.eventId.equal(scopedKey))
+            .build().use { it.findFirst() }
+        if (stored != null) messageBox.remove(stored)
+    }
+
     private suspend fun persistEncryptedWrap(
         ownerPubkey: String,
         communityIdHex: String,
@@ -1170,6 +1223,12 @@ class ConcordChatRepository(
                 rumor.kind,
             )
         ) return null
+        if (rumor.kind == 1740) {
+            val authority = context.communityState.authority
+            if (!authority.isOwner(rumor.pubKey) &&
+                !authority.hasPermission(rumor.pubKey, ConcordPermissions.MANAGE_METADATA)
+            ) return null
+        }
 
         val postMs = ChannelChat.orderingMs(rumor) ?: return null
         val matchingWriterWindow = context.ledger?.windows?.firstOrNull { window ->
@@ -1198,6 +1257,10 @@ class ConcordChatRepository(
 
         val author = rumor.pubKey
         if (!permissionAllows(writer.communityState, channelIdHex, writer.channelPrivate, author, rumor.kind)) return null
+        if (rumor.kind == 1740 &&
+            !writer.authority.isOwner(author) &&
+            !writer.authority.hasPermission(author, ConcordPermissions.MANAGE_METADATA)
+        ) return null
         val postMs = ChannelChat.orderingMs(rumor) ?: return null
         val writerWindowEndMs = writer.window.toMs
         if (postMs < writer.window.fromMs || (writerWindowEndMs != null && postMs >= writerWindowEndMs)) return null
