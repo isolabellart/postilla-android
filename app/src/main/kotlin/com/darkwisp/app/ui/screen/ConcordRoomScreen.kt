@@ -219,6 +219,7 @@ fun ConcordRoomScreen(
     val channelLatestActivity by viewModel.channelLatestActivity.collectAsState()
     val channelReadAt by viewModel.channelReadAt.collectAsState()
     val messageExpirationByCommunity by viewModel.messageExpirationByCommunity.collectAsState()
+    val integrationSettingsByCommunity by viewModel.integrationSettingsByCommunity.collectAsState()
     var text by rememberSaveable(communityId) { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
     var sendError by remember { mutableStateOf<String?>(null) }
@@ -244,6 +245,9 @@ fun ConcordRoomScreen(
     var showLeaveDialog by rememberSaveable(communityId) { mutableStateOf(false) }
     var showEphemeralDialog by rememberSaveable(communityId) { mutableStateOf(false) }
     var selectedMessageExpiration by rememberSaveable(communityId) { mutableStateOf(0L) }
+    var showIntegrationsDialog by rememberSaveable(communityId) { mutableStateOf(false) }
+    var integrationDraftRepo by rememberSaveable(communityId) { mutableStateOf("") }
+    var integrationDraftRelease by rememberSaveable(communityId) { mutableStateOf("") }
     var reportTargetMessage by remember(communityId) { mutableStateOf<ConcordChatMessage?>(null) }
     var blockTargetMessage by remember(communityId) { mutableStateOf<ConcordChatMessage?>(null) }
     var messageReactionPickerExpanded by remember(communityId) { mutableStateOf(false) }
@@ -1918,6 +1922,7 @@ fun ConcordRoomScreen(
                         TextButton(onClick = { showManageCommunityDialog = false; showInviteLinksDialog = true; viewModel.refreshInviteLinks(communityId, signer) }) { Text("Link di invito") }
                         TextButton(onClick = { showManageCommunityDialog = false; newChannelName = ""; newChannelPrivate = false; showCreateChannelDialog = true }) { Text("Crea canale") }
                         TextButton(onClick = { selectedMessageExpiration = messageExpirationByCommunity[communityId] ?: 0L; showManageCommunityDialog = false; showEphemeralDialog = true }) { Text("Messaggi effimeri") }
+                        TextButton(onClick = { val saved = integrationSettingsByCommunity[communityId]; integrationDraftRepo = saved?.githubRepo.orEmpty(); integrationDraftRelease = saved?.releaseUrl.orEmpty(); showManageCommunityDialog = false; showIntegrationsDialog = true }) { Text("Integrazioni GitHub e release") }
                     }
                 }
             },
@@ -1940,6 +1945,7 @@ fun ConcordRoomScreen(
                     Text("Membri: " + if (membersState.members.isNotEmpty()) membersState.members.size.toString() else "Non disponibili")
                     Text("Canali: " + visibleChannels.joinToString(" · ") { it.name }.ifBlank { "Non disponibili" })
                     Text("Messaggi effimeri: " + when (messageExpirationByCommunity[communityId] ?: 0L) { 86_400L -> "1 giorno"; 604_800L -> "7 giorni"; 2_592_000L -> "30 giorni"; else -> "Disattivati" })
+                    integrationSettingsByCommunity[communityId]?.githubRepo?.takeIf { it.isNotBlank() }?.let { Text("GitHub: $it", style = MaterialTheme.typography.bodySmall) }
                     Text("Relay: " + (community?.relays?.joinToString("\n") ?: "Non disponibili"), style = MaterialTheme.typography.bodySmall)
                 }
             },
@@ -1972,6 +1978,59 @@ fun ConcordRoomScreen(
                 TextButton(onClick = { viewModel.refreshChannels(communityId); showSyncDialog = false }) { Text("Risincronizza") }
             },
             dismissButton = { TextButton(onClick = { showSyncDialog = false }) { Text("Chiudi") } },
+        )
+    }
+
+    if (showIntegrationsDialog) {
+        AlertDialog(
+            onDismissRequest = { showIntegrationsDialog = false },
+            title = { Text("Integrazioni Community") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Queste informazioni sono salvate come estensione Postilla nei metadati Concord. I client che non la conoscono le ignorano e le preservano.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedTextField(
+                        value = integrationDraftRepo,
+                        onValueChange = { integrationDraftRepo = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("Repository GitHub") },
+                        placeholder = { Text("https://github.com/owner/repository") },
+                    )
+                    OutlinedTextField(
+                        value = integrationDraftRelease,
+                        onValueChange = { integrationDraftRelease = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("Pagina release") },
+                        placeholder = { Text("https://github.com/owner/repository/releases") },
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !managementBusy && signer != null,
+                    onClick = {
+                        scope.launch {
+                            managementBusy = true
+                            managementError = null
+                            try {
+                                viewModel.updateCommunityIntegrations(
+                                    communityId,
+                                    integrationDraftRepo,
+                                    integrationDraftRelease,
+                                    signer,
+                                )
+                                showIntegrationsDialog = false
+                            } catch (error: Exception) {
+                                managementError = error.message ?: "Salvataggio integrazioni non riuscito"
+                            } finally {
+                                managementBusy = false
+                            }
+                        }
+                    },
+                ) { Text(if (managementBusy) "Salvataggio…" else "Salva") }
+            },
+            dismissButton = { TextButton(onClick = { showIntegrationsDialog = false }) { Text("Annulla") } },
         )
     }
 
