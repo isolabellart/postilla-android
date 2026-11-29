@@ -208,6 +208,9 @@ class ConcordCommunityViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _communityIcons = MutableStateFlow<Map<String, ByteArray>>(emptyMap())
     val communityIcons: StateFlow<Map<String, ByteArray>> = _communityIcons
+    private val _communityBanners = MutableStateFlow<Map<String, ByteArray>>(emptyMap())
+    val communityBanners: StateFlow<Map<String, ByteArray>> = _communityBanners
+    private val bannerLoads = mutableSetOf<String>()
     private val _discoveredIcons = MutableStateFlow<Map<String, ByteArray>>(emptyMap())
     val discoveredIcons: StateFlow<Map<String, ByteArray>> = _discoveredIcons
     private val _directInviteIcons = MutableStateFlow<Map<String, ByteArray>>(emptyMap())
@@ -451,6 +454,7 @@ class ConcordCommunityViewModel(app: Application) : AndroidViewModel(app) {
         stopChannelActivityWatchers(communityId)
         memberships.remove(communityId)
         _communities.value = _communities.value.filterNot { it.id.equals(communityId, ignoreCase = true) }
+        _communityBanners.value = _communityBanners.value - communityId
         _channelsByCommunity.value = _channelsByCommunity.value - communityId
         _channelSyncByCommunity.value = _channelSyncByCommunity.value - communityId
         _membersByCommunity.value = _membersByCommunity.value - communityId
@@ -700,6 +704,31 @@ class ConcordCommunityViewModel(app: Application) : AndroidViewModel(app) {
                 throw cancelled
             } catch (error: Exception) {
                 _creation.value = CreationState(error = error.message ?: "Community creation failed")
+            }
+        }
+    }
+
+    fun loadCommunityBanner(communityId: String) {
+        if (_communityBanners.value.containsKey(communityId) || !bannerLoads.add(communityId)) return
+        val membership = memberships[communityId] ?: run {
+            bannerLoads.remove(communityId)
+            return
+        }
+        val repo = repository ?: run {
+            bannerLoads.remove(communityId)
+            return
+        }
+        viewModelScope.launch {
+            try {
+                repo.loadCommunityBanner(membership)?.let { bytes ->
+                    _communityBanners.value = _communityBanners.value + (communityId to bytes)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Banner is optional; the Community remains usable without it.
+            } finally {
+                bannerLoads.remove(communityId)
             }
         }
     }
