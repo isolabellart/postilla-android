@@ -2662,16 +2662,38 @@ class ConcordCommunityRepository(
             token = parsed.fragment.token,
         )
         val invite = (status as? InviteBundleStatus.Live)?.invite ?: return null
+        // The invite carries the join material and avatar fallback; descriptive metadata
+        // and the banner live in the public Control Plane and must be read from its
+        // authenticated owner-rooted edition, not guessed from the listing announcement.
+        val previewMembership = ConcordCommunityListEntry(
+            id = invite.communityId,
+            owner = invite.owner,
+            ownerSalt = invite.ownerSalt,
+            root = invite.communityRoot,
+            rootEpoch = invite.rootEpoch,
+            controlPk = invite.controlPk,
+            relays = invite.relays,
+            name = invite.name,
+            addedAt = System.currentTimeMillis(),
+        )
+        val controlPreview = runCatching {
+            loadControlPlaneSnapshot(
+                previewMembership,
+                requireAllResponders = false,
+                relayTargets = invite.relays,
+            )
+        }.getOrNull()
+        val metadata = controlPreview?.state?.metadata
         return PublicCommunityPreview(
             inviteUrl = inviteUrl,
             linkSigner = parsed.linkSignerPubKey.lowercase(),
             communityId = invite.communityId,
-            name = invite.name.ifBlank { invite.communityId.take(12) },
-            description = null,
-            icon = invite.icon,
-            banner = null,
+            name = metadata?.name?.takeIf { it.isNotBlank() } ?: invite.name.ifBlank { invite.communityId.take(12) },
+            description = metadata?.description,
+            icon = metadata?.icon ?: invite.icon,
+            banner = metadata?.banner,
             channelCount = invite.channels.size,
-            relays = invite.relays,
+            relays = metadata?.relays?.ifEmpty { invite.relays } ?: invite.relays,
         )
     }
 
