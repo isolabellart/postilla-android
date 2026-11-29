@@ -7,8 +7,11 @@ import com.darkwisp.app.db.WispObjectBox
 import com.darkwisp.app.nostr.ClientMessage
 import com.darkwisp.app.nostr.Filter
 import com.darkwisp.app.nostr.NostrEvent
+import com.darkwisp.app.nostr.Nip88
 import com.darkwisp.app.relay.RelayPool
 import com.vitorpamplona.quartz.concord.cord03Channels.ChannelChat
+import com.vitorpamplona.quartz.concord.cord03Channels.tags.MsTag
+import com.vitorpamplona.quartz.nip59Giftwrap.rumors.RumorAssembler
 import com.vitorpamplona.quartz.concord.cord02Community.ConcordCommunityState
 import com.vitorpamplona.quartz.concord.cord03Channels.ConcordWritersLedger
 import com.vitorpamplona.quartz.concord.cord03Channels.WriterWindow
@@ -240,6 +243,7 @@ class ConcordChatRepository(
         channelIdHex: String,
         epoch: Long,
         text: String,
+        kind: Int = 9,
         privateChannelKeyHex: String? = null,
         privateChannelEpoch: Long? = null,
         communityRelays: List<String> = emptyList(),
@@ -251,13 +255,24 @@ class ConcordChatRepository(
         createdAt: Long = System.currentTimeMillis() / 1000,
     ): ConcordChatMessage? {
         val message = text.trim()
-        require(message.isNotEmpty() || imetas.isNotEmpty()) { "Message cannot be empty" }
+        require(message.isNotEmpty() || imetas.isNotEmpty() || kind == Nip88.KIND_POLL_RESPONSE) { "Message cannot be empty" }
         val channelEpoch = privateChannelEpoch ?: epoch
         val channelKey = channelKey(communityRootHex, channelIdHex, epoch, privateChannelKeyHex, privateChannelEpoch)
-        val messageTags = writerExtraTags(extraTags, writerCredential, kind = 9)
+        val messageTags = writerExtraTags(extraTags, writerCredential, kind = kind)
         val parent = replyTo?.rawRumorJson?.takeIf { it.isNotBlank() }?.let(Event::fromJson)
 
         val rumor = when {
+            kind != 9 -> RumorAssembler.assembleRumor(
+                pubKey = signer.pubKey,
+                createdAt = createdAt,
+                kind = kind,
+                tags = ChannelChat.bindingTags(
+                    channelIdHex,
+                    channelEpoch,
+                    MsTag.remainderFor(createdAt),
+                ) + messageTags,
+                content = message,
+            )
             parent != null && imetas.isNotEmpty() ->
                 ChannelChat.imageReply(
                     authorPubKey = signer.pubKey,
@@ -1076,7 +1091,7 @@ class ConcordChatRepository(
                             envelope,
                             channelIdHex,
                             plane.channelEpoch,
-                            ChannelChat.CHAT_KINDS,
+                            ChannelChat.CHAT_KINDS + setOf(Nip88.KIND_POLL, Nip88.KIND_POLL_RESPONSE),
                         ) ?: return@runCatching null
                         acceptReadPlanePost(rumor, channelIdHex, plane)
                     } else {
@@ -1085,7 +1100,7 @@ class ConcordChatRepository(
                             channelIdHex,
                             plane.channelEpoch,
                             writer.window.epoch,
-                            ChannelChat.CHAT_KINDS,
+                            ChannelChat.CHAT_KINDS + setOf(Nip88.KIND_POLL, Nip88.KIND_POLL_RESPONSE),
                         ) ?: return@runCatching null
                         acceptWriterPost(rumor, channelIdHex, plane, writer)
                     }
