@@ -41,6 +41,9 @@ class ConcordCommunityViewModel(app: Application) : AndroidViewModel(app) {
         val category: String = "",
         val memberCount: Int? = null,
         val official: Boolean = false,
+        val listedOnNostr: Boolean = false,
+        val listedOnHub: Boolean = false,
+        val sharerRank: Int = 2,
         val createdAt: Long = 0L,
     )
 
@@ -333,17 +336,38 @@ class ConcordCommunityViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }.awaitAll()
             }
-            val entries = previews.mapNotNull { (linkSigner, preview) ->
+            val candidates = previews.mapNotNull { (linkSigner, preview) ->
                 preview ?: return@mapNotNull null
                 val listing = vectorBySigner[linkSigner]
+                val announcement = announcements.firstOrNull { it.linkSigner == linkSigner }
                 DiscoveredCommunity(
                     preview = preview,
                     category = listing?.category.orEmpty(),
                     memberCount = listing?.memberCount,
                     official = listing?.official == true,
-                    createdAt = listing?.createdAt ?: announcements.firstOrNull { it.linkSigner == linkSigner }?.createdAt ?: 0L,
+                    listedOnNostr = announcement != null,
+                    listedOnHub = listing != null,
+                    sharerRank = preview.sharerRank,
+                    createdAt = listing?.createdAt ?: announcement?.createdAt ?: 0L,
                 )
-            }.distinctBy { it.preview.communityId }.take(100)
+            }
+            // Armada's standing: one card per community, preferring the current owner
+            // invite, then the newest root epoch, then the most recent public listing.
+            val entries = candidates.groupBy { it.preview.communityId }
+                .values
+                .mapNotNull { group ->
+                    group.maxWithOrNull(
+                        compareBy<DiscoveredCommunity> { -it.sharerRank }
+                            .thenBy { it.preview.rootEpoch }
+                            .thenBy { it.createdAt },
+                    )
+                }
+                .sortedWith(
+                    compareByDescending<DiscoveredCommunity> { it.official }
+                        .thenByDescending { it.memberCount ?: -1 }
+                        .thenByDescending { it.createdAt },
+                )
+                .take(100)
 
             val error = when {
                 vectorError != null && nostrError != null -> "$vectorError · $nostrError"
