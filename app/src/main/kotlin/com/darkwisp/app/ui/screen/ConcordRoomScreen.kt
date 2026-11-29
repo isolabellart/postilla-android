@@ -173,7 +173,7 @@ fun ConcordRoomScreen(
     translationRepository: TranslationRepository,
     blossomRepository: BlossomRepository,
     onBack: () -> Unit,
-    onZapAuthor: (String) -> Unit = {},
+    onZapMessage: (String, String, String, String, Int) -> Unit = { _, _, _, _, _ -> },
     resolvedEmojis: Map<String, String> = emptyMap(),
     unicodeEmojis: List<String> = emptyList(),
     onOpenEmojiLibrary: (() -> Unit)? = null,
@@ -1753,6 +1753,14 @@ fun ConcordRoomScreen(
                                 val threadReplyCount = messages.count {
                                     it.kind == 1111 && (it.rootId == message.id || it.replyToId == message.id)
                                 }
+                                val zapReceipts = messages.filter {
+                                    it.kind == 9735 &&
+                                        it.zapTargetEventId == message.id &&
+                                        it.zapRecipientPubkey.equals(message.authorPubkey, ignoreCase = true) &&
+                                        it.zapPaymentHash != null
+                                }.distinctBy { it.zapPaymentHash }
+                                val zapCount = zapReceipts.size
+                                val zapTotalSats = zapReceipts.sumOf { (it.zapAmountMsats ?: 0L) / 1000L }
                                 var reactionPickerExpanded by remember(message.id) { mutableStateOf(false) }
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -1810,6 +1818,24 @@ fun ConcordRoomScreen(
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     }
+                                    if (zapCount > 0) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                        ) {
+                                            Icon(
+                                                painter = painterResource(R.drawable.ic_bolt),
+                                                contentDescription = "Zap ricevuti",
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(14.dp),
+                                            )
+                                            Text(
+                                                "$zapCount · $zapTotalSats sats",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
                                     IconButton(
                                         onClick = {
                                             selectedThreadRoot = message
@@ -1847,13 +1873,13 @@ fun ConcordRoomScreen(
                                     }
                                     Box(modifier = Modifier.weight(1f))
                                     IconButton(
-                                        onClick = { onZapAuthor(message.authorPubkey) },
-                                        enabled = signer != null && !ownMessage,
+                                        onClick = { onZapMessage(communityId, selectedChannelId, message.authorPubkey, message.id, message.kind) },
+                                        enabled = signer != null && !ownMessage && selectedChannelCanSend,
                                         modifier = Modifier.size(30.dp),
                                     ) {
                                         Icon(
                                             painter = painterResource(R.drawable.ic_bolt),
-                                            contentDescription = "Zap author without exposing this group message",
+                                            contentDescription = "Invia zap privato al messaggio",
                                             // A zap action being available is not proof that a zap was received.
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                             modifier = Modifier.size(17.dp),
