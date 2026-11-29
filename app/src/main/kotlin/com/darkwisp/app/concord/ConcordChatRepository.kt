@@ -11,6 +11,8 @@ import com.darkwisp.app.nostr.Nip88
 import com.darkwisp.app.relay.RelayPool
 import com.vitorpamplona.quartz.concord.cord03Channels.ChannelChat
 import com.vitorpamplona.quartz.concord.cord03Channels.tags.MsTag
+import com.vitorpamplona.quartz.concord.cord03Channels.tags.ChannelTag
+import com.vitorpamplona.quartz.concord.cord03Channels.tags.EpochTag
 import com.vitorpamplona.quartz.nip59Giftwrap.rumors.RumorAssembler
 import com.vitorpamplona.quartz.concord.cord02Community.ConcordCommunityState
 import com.vitorpamplona.quartz.concord.cord03Channels.ConcordWritersLedger
@@ -286,10 +288,10 @@ class ConcordChatRepository(
                 pubKey = signer.pubKey,
                 createdAt = createdAt,
                 kind = kind,
-                tags = ChannelChat.bindingTags(
-                    channelIdHex,
-                    channelEpoch,
-                    MsTag.remainderFor(createdAt),
+                tags = arrayOf(
+                    ChannelTag.assemble(channelIdHex),
+                    EpochTag.assemble(channelEpoch),
+                    MsTag.assemble(MsTag.remainderFor(createdAt)),
                 ) + messageTags,
                 content = message,
             )
