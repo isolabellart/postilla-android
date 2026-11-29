@@ -247,6 +247,7 @@ fun ConcordRoomScreen(
     val messageExpirationByCommunity by viewModel.messageExpirationByCommunity.collectAsState()
     val integrationSettingsByCommunity by viewModel.integrationSettingsByCommunity.collectAsState()
     val communityPausedByCommunity by viewModel.communityPausedByCommunity.collectAsState()
+    val visibilityByCommunity by viewModel.visibilityByCommunity.collectAsState()
     val adminStateByCommunity by viewModel.adminStateByCommunity.collectAsState()
     val reportsByCommunity by viewModel.reportsByCommunity.collectAsState()
     val communityReports = reportsByCommunity[communityId]
@@ -279,6 +280,8 @@ fun ConcordRoomScreen(
     var selectedMessageExpiration by rememberSaveable(communityId) { mutableStateOf(0L) }
     var showIntegrationsDialog by rememberSaveable(communityId) { mutableStateOf(false) }
     var showPauseDialog by rememberSaveable(communityId) { mutableStateOf(false) }
+    var showVisibilityDialog by rememberSaveable(communityId) { mutableStateOf(false) }
+    var selectedVisibility by rememberSaveable(communityId) { mutableStateOf("private") }
     var showBannedDialog by rememberSaveable(communityId) { mutableStateOf(false) }
     var showActivityDialog by rememberSaveable(communityId) { mutableStateOf(false) }
     var showPendingApprovalsDialog by rememberSaveable(communityId) { mutableStateOf(false) }
@@ -2143,6 +2146,7 @@ fun ConcordRoomScreen(
                         TextButton(onClick = { channelSectionDrafts = visibleChannels.associate { it.id to channelLayout[it.id]?.section.orEmpty() }; channelOrderDrafts = visibleChannels.mapIndexed { index, channel -> channel.id to (channelLayout[channel.id]?.order ?: index) }.toMap(); showManageCommunityDialog = false; showChannelLayoutDialog = true }) { Text("Organizza canali") }
                         TextButton(onClick = { selectedMessageExpiration = messageExpirationByCommunity[communityId] ?: 0L; showManageCommunityDialog = false; showEphemeralDialog = true }) { Text("Messaggi effimeri") }
                         TextButton(onClick = { val saved = integrationSettingsByCommunity[communityId]; integrationDraftRepo = saved?.githubRepo.orEmpty(); integrationDraftRelease = saved?.releaseUrl.orEmpty(); showManageCommunityDialog = false; showIntegrationsDialog = true }) { Text("Integrazioni GitHub e release") }
+                        TextButton(onClick = { selectedVisibility = visibilityByCommunity[communityId] ?: "private"; showManageCommunityDialog = false; showVisibilityDialog = true }) { Text("Visibilità pubblica / privata") }
                         TextButton(onClick = { showManageCommunityDialog = false; showPauseDialog = true }) { Text(if (communityPaused) "Riprendi Community" else "Metti in pausa Community") }
                     }
                 }
@@ -2168,6 +2172,7 @@ fun ConcordRoomScreen(
                     }
                     Text(community?.description?.takeIf { it.isNotBlank() } ?: "Nessuna descrizione disponibile")
                     Text("Proprietario: " + (ownerProfile?.displayString ?: owner?.pubkey?.take(16)?.plus("…") ?: "Non ancora sincronizzato"))
+                    Text("Visibilità Postilla: " + (visibilityByCommunity[communityId] ?: if (publiclyDiscovered) "public" else "private").replaceFirstChar { it.uppercase() })
                     Text("Directory pubblica: " + if (publiclyDiscovered) "Presente" else "Non presente nei relay consultati")
                     Text("Membri: " + if (membersState.members.isNotEmpty()) membersState.members.size.toString() else "Non disponibili")
                     Text("Canali: " + visibleChannels.joinToString(" · ") { it.name }.ifBlank { "Non disponibili" })
@@ -2409,6 +2414,48 @@ fun ConcordRoomScreen(
             },
             confirmButton = { TextButton(onClick = { showSuspiciousDialog = false; showActivityDialog = true }) { Text("Apri registro verificato") } },
             dismissButton = { TextButton(onClick = { showSuspiciousDialog = false }) { Text("Chiudi") } },
+        )
+    }
+
+    if (showVisibilityDialog) {
+        AlertDialog(
+            onDismissRequest = { showVisibilityDialog = false },
+            title = { Text("Visibilità Community") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Pubblica crea un annuncio kind 3314 compatibile con Armada e pubblica il link d'invito: chiunque lo trovi può tentare di entrare finché il link resta valido. Privata rimuove gli annunci kind 3314 pubblicati da questo account.", style = MaterialTheme.typography.bodySmall)
+                    Text("La visibilità è una scelta di directory Postilla, non sostituisce le chiavi e i permessi Concord. Un'eventuale scheda già presente su Vector Hub va rimossa direttamente da quel servizio.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    listOf("public" to "Pubblica", "private" to "Privata").forEach { (value, label) ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().clickable { selectedVisibility = value },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = selectedVisibility == value, onClick = { selectedVisibility = value })
+                            Text(label)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !managementBusy && signer != null,
+                    onClick = {
+                        scope.launch {
+                            managementBusy = true
+                            managementError = null
+                            try {
+                                viewModel.updateCommunityVisibility(communityId, selectedVisibility, signer)
+                                showVisibilityDialog = false
+                            } catch (error: Exception) {
+                                managementError = error.message ?: "Modifica visibilità non riuscita"
+                            } finally {
+                                managementBusy = false
+                            }
+                        }
+                    },
+                ) { Text(if (managementBusy) "Aggiornamento…" else "Salva") }
+            },
+            dismissButton = { TextButton(onClick = { showVisibilityDialog = false }) { Text("Annulla") } },
         )
     }
 
