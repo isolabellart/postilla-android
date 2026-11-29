@@ -186,6 +186,8 @@ class ConcordCommunityViewModel(app: Application) : AndroidViewModel(app) {
     val communityPausedByCommunity: StateFlow<Map<String, Boolean>> = _communityPausedByCommunity
     private val _channelLayoutByCommunity = MutableStateFlow<Map<String, Map<String, CommunityChannelPlacement>>>(emptyMap())
     val channelLayoutByCommunity: StateFlow<Map<String, Map<String, CommunityChannelPlacement>>> = _channelLayoutByCommunity
+    private val _visibilityByCommunity = MutableStateFlow<Map<String, String>>(emptyMap())
+    val visibilityByCommunity: StateFlow<Map<String, String>> = _visibilityByCommunity
     data class CommunityAdminUiState(val isLoading: Boolean = false, val snapshot: CommunityAdminSnapshot? = null, val error: String? = null)
     private val _adminStateByCommunity = MutableStateFlow<Map<String, CommunityAdminUiState>>(emptyMap())
     val adminStateByCommunity: StateFlow<Map<String, CommunityAdminUiState>> = _adminStateByCommunity
@@ -513,6 +515,7 @@ class ConcordCommunityViewModel(app: Application) : AndroidViewModel(app) {
         _integrationSettingsByCommunity.value = _integrationSettingsByCommunity.value - communityId
         _communityPausedByCommunity.value = _communityPausedByCommunity.value - communityId
         _channelLayoutByCommunity.value = _channelLayoutByCommunity.value - communityId
+        _visibilityByCommunity.value = _visibilityByCommunity.value - communityId
         _adminStateByCommunity.value = _adminStateByCommunity.value - communityId
         _reportsByCommunity.value = _reportsByCommunity.value - communityId
     }
@@ -874,6 +877,7 @@ class ConcordCommunityViewModel(app: Application) : AndroidViewModel(app) {
                 _integrationSettingsByCommunity.value = _integrationSettingsByCommunity.value + (communityId to snapshot.integrations)
                 _communityPausedByCommunity.value = _communityPausedByCommunity.value + (communityId to snapshot.postillaPaused)
                 _channelLayoutByCommunity.value = _channelLayoutByCommunity.value + (communityId to snapshot.channelLayout)
+                _visibilityByCommunity.value = _visibilityByCommunity.value + (communityId to snapshot.postillaVisibility)
                 startChannelActivityWatchers(communityId)
                 if (snapshot.communityName != null || snapshot.communityRelays.isNotEmpty()) {
                     _communities.value = _communities.value.map {
@@ -1235,6 +1239,18 @@ class ConcordCommunityViewModel(app: Application) : AndroidViewModel(app) {
             extraTags = tags,
             kind = 9735,
         )
+    }
+
+    suspend fun updateCommunityVisibility(
+        communityId: String,
+        visibility: String,
+        signer: NostrSigner?,
+    ) {
+        val activeSigner = requireCurrentWritableSigner(signer)
+        val repo = repository ?: throw IllegalStateException("Concord repository is not initialized")
+        repo.updateCommunityVisibility(PostillaQuartzSigner(activeSigner), communityId, visibility)
+        _visibilityByCommunity.value = _visibilityByCommunity.value + (communityId to visibility)
+        refreshHubDirectory()
     }
 
     suspend fun updateCommunityChannelLayout(
