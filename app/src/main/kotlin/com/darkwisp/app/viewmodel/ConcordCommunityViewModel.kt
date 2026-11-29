@@ -1,6 +1,7 @@
 package com.darkwisp.app.viewmodel
 
 import android.app.Application
+import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.darkwisp.app.concord.ConcordChatMessage
@@ -162,6 +163,14 @@ class ConcordCommunityViewModel(app: Application) : AndroidViewModel(app) {
         residue = membership.residue,
     )
     private val pendingChannelRefresh = mutableSetOf<String>()
+    private val activityWatcherJobs = mutableMapOf<String, Job>()
+    private val channelActivityPrefs = app.getSharedPreferences("concord_channel_activity", Context.MODE_PRIVATE)
+    private val _channelLatestActivity = MutableStateFlow<Map<String, Long>>(emptyMap())
+    val channelLatestActivity: StateFlow<Map<String, Long>> = _channelLatestActivity
+    private val _channelReadAt = MutableStateFlow<Map<String, Long>>(
+        channelActivityPrefs.all.mapNotNull { (key, value) -> (value as? Long)?.let { key to it } }.toMap(),
+    )
+    val channelReadAt: StateFlow<Map<String, Long>> = _channelReadAt
     private val memberships = linkedMapOf<String, ConcordCommunityListEntry>()
 
     private val _communities = MutableStateFlow<List<CommunityItem>>(emptyList())
@@ -719,6 +728,7 @@ class ConcordCommunityViewModel(app: Application) : AndroidViewModel(app) {
                 memberships[communityId] = sessionMembership
                 _channelsByCommunity.value = _channelsByCommunity.value + (communityId to snapshot.channels)
                 _channels.value = snapshot.channels
+                startChannelActivityWatchers(communityId)
                 if (snapshot.communityName != null || snapshot.communityRelays.isNotEmpty()) {
                     _communities.value = _communities.value.map {
                         if (it.id == communityId) {
@@ -774,6 +784,77 @@ class ConcordCommunityViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
         }
+    }
+
+    private fun channelActivityKey(communityId: String, channelId: String): String =
+        "${communityId.lowercase()}:${channelId.lowercase()}"
+
+    /**
+     * Observe every readable channel while its Community screen is open. The same
+     * authenticated Concord stream decoder is used as the visible timeline, so unread
+     * dots never rely on public relay metadata or unauthenticated event authors.
+     */
+    fun startChannelActivityWatchers(communityId: String) {
+        val channels = _channelsByCommunity.value[communityId].orEmpty()
+            .filter { it.canViewChannel && (!it.isPrivate || !it.privateKeyHex.isNullOrBlank()) }
+        val wanted = channels.map { channelActivityKey(communityId, it.id) }.toSet()
+        synchronized(activityWatcherJobs) {
+            activityWatcherJobs.keys.filter { it.startsWith(communityId.lowercase() + ":") && it !in wanted }
+                .forEach { key -> activityWatcherJobs.remove(key)?.cancel() }
+            channels.forEach { channel ->
+                val key = channelActivityKey(communityId, channel.id)
+                if (key !in activityWatcherJobs) {
+                    activityWatcherJobs[key] = viewModelScope.launch {
+                        try {
+                            observeChannel(communityId, channel.id).collect { message ->
+                                if (message.kind == 9) {
+                                    val current = _channelLatestActivity.value[key] ?: 0L
+                                    if (message.createdAt > current) {
+                                        _channelLatestActivity.value = _channelLatestActivity.value + (key to message.createdAt)
+                                    }
+                                }
+                            }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            // The channel's visible timeline reports its own sync errors.
+                        } finally {
+                            synchronized(activityWatcherJobs) {
+                                if (activityWatcherJobs[key]?.isActive != true) activityWatcherJobs.remove(key)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun stopChannelActivityWatchers(communityId: String) {
+        synchronized(activityWatcherJobs) {
+            activityWatcherJobs.keys.filter { it.startsWith(communityId.lowercase() + ":") }
+                .forEach { key -> activityWatcherJobs.remove(key)?.cancel() }
+        }
+    }
+
+    fun markChannelRead(communityId: String, channelId: String) {
+        val key = channelActivityKey(communityId, channelId)
+        val readAt = maxOf(
+            _channelLatestActivity.value[key] ?: 0L,
+            System.currentTimeMillis() / 1000,
+        )
+        _channelReadAt.value = _channelReadAt.value + (key to readAt)
+        channelActivityPrefs.edit().putLong(key, readAt).apply()
+    }
+
+    fun markAllChannelsRead(communityId: String) {
+        _channelsByCommunity.value[communityId].orEmpty().forEach { markChannelRead(communityId, it.id) }
+    }
+
+    fun isChannelUnread(communityId: String, channelId: String): Boolean {
+        val key = channelActivityKey(communityId, channelId)
+        val latest = _channelLatestActivity.value[key] ?: return false
+        val readAt = _channelReadAt.value[key] ?: 0L
+        return latest > readAt
     }
 
     fun observeChannel(communityId: String, channelId: String): Flow<ConcordChatMessage> {
