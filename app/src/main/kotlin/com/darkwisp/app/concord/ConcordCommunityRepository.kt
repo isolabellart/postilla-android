@@ -370,6 +370,11 @@ internal fun concordHasDirectInviteKeyCatchUp(
     invite: CommunityInvite,
 ): Boolean = ConcordInviteVend.catchUpChannelIds(held, invite).isNotEmpty()
 
+data class CommunityAdminSnapshot(
+    val bannedMembers: List<String> = emptyList(),
+    val guestbookActivity: List<GuestbookEntry> = emptyList(),
+)
+
 data class CommunityIntegrationSettings(
     val githubRepo: String = "",
     val releaseUrl: String = "",
@@ -957,6 +962,55 @@ class ConcordCommunityRepository(
         return runCatching {
             ConcordJson.instance.parseToJsonElement(content).jsonObject["postilla_paused"]?.jsonPrimitive?.booleanOrNull
         }.getOrNull() ?: false
+    }
+
+    /**
+     * Load the authoritative banlist and verified Guestbook history for the admin panel.
+     * Guestbook is presence/activity only; it is not treated as the source of membership
+     * authority. Kicks are included only when Quartz validates their current authority citation.
+     */
+    suspend fun loadCommunityAdminSnapshot(
+        signer: PostillaQuartzSigner,
+        communityId: String,
+    ): CommunityAdminSnapshot {
+        val membership = loadLocalMemberships(signer).firstOrNull { it.id.equals(communityId, ignoreCase = true) }
+            ?: throw IllegalArgumentException("Community membership is not available")
+        val control = loadControlPlaneSnapshot(membership, requireAllResponders = false)
+        require(control.readSummary.hasQuorum) {
+            "The Control Plane did not reach a verified relay quorum for the admin snapshot"
+        }
+        val relays = concordEffectiveCommunityRelays(
+            metadataRelays = control.state.metadata?.relays.orEmpty(),
+            fallbackRelays = membership.relays,
+            controlReadHasQuorum = control.readSummary.hasQuorum,
+        )
+        val guestbookKey = ConcordKeyDerivation.guestbookPlaneKey(
+            communityRoot = membership.root.hexToByteArray(),
+            communityId = membership.id.hexToByteArray(),
+            epoch = membership.rootEpoch,
+        )
+        val fetched = fetchEventsFromRelays(
+            relays = relays,
+            filter = Filter(
+                kinds = listOf(ConcordStreamEnvelope.KIND_WRAP),
+                authors = listOf(guestbookKey.publicKeyHex),
+                limit = 500,
+            ),
+            label = "community-admin-guestbook",
+            requireAllResponders = false,
+        )
+        val activity = fetched.events.mapNotNull { outer ->
+            runCatching {
+                val opened = ConcordStreamEnvelope.open(Event.fromJson(outer.toJson()), guestbookKey)
+                Guestbook.parse(opened.rumor)
+            }.getOrNull()
+        }.filter { entry ->
+            entry.action != GuestbookAction.KICK || Guestbook.canKick(control.state.authority, entry)
+        }.sortedByDescending { it.ms }
+        return CommunityAdminSnapshot(
+            bannedMembers = control.state.authority.bannedMembers().sorted(),
+            guestbookActivity = activity,
+        )
     }
 
     /** Postilla-only pause switch; it is an unknown metadata extension, not a CORD permission. */
