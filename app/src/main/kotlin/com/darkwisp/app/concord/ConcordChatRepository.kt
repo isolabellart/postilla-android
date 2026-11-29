@@ -1218,7 +1218,7 @@ class ConcordChatRepository(
             authorPubkey = opened.pubKey,
             content = opened.content,
             createdAt = opened.createdAt,
-            imageAttachments = ChannelChat.encryptedImagesOf(opened),
+            imageAttachments = ChannelChat.encryptedImagesOf(opened).filter { it.mimeType?.startsWith("image/", ignoreCase = true) != false },
             fileAttachments = fileAttachments,
             kind = opened.kind,
             replyToId = replyTo,
