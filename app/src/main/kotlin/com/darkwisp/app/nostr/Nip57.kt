@@ -345,4 +345,27 @@ object Nip57 {
             }
         }
     }
+    /** CORD private zap invoice request: only amount is sent to the LNURL callback. */
+    suspend fun fetchConcordPrivateZapInvoice(
+        callbackUrl: String,
+        amountMsats: Long,
+        httpClient: OkHttpClient,
+    ): String? {
+        return withContext(Dispatchers.IO) {
+            try {
+                require(amountMsats > 0)
+                val separator = if (callbackUrl.contains("?")) "&" else "?"
+                val url = "${callbackUrl}${separator}amount=$amountMsats"
+                val request = Request.Builder().url(url).build()
+                val response = httpClient.newCall(request).execute()
+                if (!response.isSuccessful) return@withContext null
+                val body = response.body?.string() ?: return@withContext null
+                val obj = json.parseToJsonElement(body).jsonObject
+                obj["pr"]?.jsonPrimitive?.content
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
+
 }
