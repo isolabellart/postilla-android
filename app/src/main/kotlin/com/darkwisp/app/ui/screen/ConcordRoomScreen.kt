@@ -113,6 +113,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -217,6 +218,7 @@ fun ConcordRoomScreen(
     val haptic = LocalHapticFeedback.current
     val channelLatestActivity by viewModel.channelLatestActivity.collectAsState()
     val channelReadAt by viewModel.channelReadAt.collectAsState()
+    val messageExpirationByCommunity by viewModel.messageExpirationByCommunity.collectAsState()
     var text by rememberSaveable(communityId) { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
     var sendError by remember { mutableStateOf<String?>(null) }
@@ -240,6 +242,8 @@ fun ConcordRoomScreen(
     var showMentionsDialog by rememberSaveable(communityId) { mutableStateOf(false) }
     var showThreadsDialog by rememberSaveable(communityId) { mutableStateOf(false) }
     var showLeaveDialog by rememberSaveable(communityId) { mutableStateOf(false) }
+    var showEphemeralDialog by rememberSaveable(communityId) { mutableStateOf(false) }
+    var selectedMessageExpiration by rememberSaveable(communityId) { mutableStateOf(0L) }
     var reportTargetMessage by remember(communityId) { mutableStateOf<ConcordChatMessage?>(null) }
     var blockTargetMessage by remember(communityId) { mutableStateOf<ConcordChatMessage?>(null) }
     var messageReactionPickerExpanded by remember(communityId) { mutableStateOf(false) }
@@ -248,7 +252,7 @@ fun ConcordRoomScreen(
     var showPollComposer by rememberSaveable(communityId) { mutableStateOf(false) }
     var pollQuestion by rememberSaveable(communityId) { mutableStateOf("") }
     var pollOptions by remember(communityId) { mutableStateOf(listOf("", "")) }
-    val timelineMessages = messages.filter { (it.kind == 9 || it.kind == Nip88.KIND_POLL) && it.id !in hiddenMessageIds }
+    val timelineMessages = messages.filter { (it.kind == 9 || it.kind == Nip88.KIND_POLL || it.kind == 1740) && it.id !in hiddenMessageIds }
     val selectedThreadReplies = messages.filter {
         it.kind == 1111 && selectedThreadRoot != null &&
             (it.rootId == selectedThreadRoot?.id || it.replyToId == selectedThreadRoot?.id)
@@ -1439,7 +1443,20 @@ fun ConcordRoomScreen(
                                         }
                                     }
                                 }
-                                if (message.kind == Nip88.KIND_POLL) {
+                                if (message.kind == 1740) {
+                                    val timerSeconds = remember(message.id) {
+                                        runCatching {
+                                            NostrEvent.fromJson(message.rawRumorJson).tags
+                                                .firstOrNull { it.size >= 2 && it[0] == "timer" }?.get(1)?.toLongOrNull() ?: 0L
+                                        }.getOrDefault(0L)
+                                    }
+                                    val timerLabel = when (timerSeconds) { 0L -> "disattivato"; 86_400L -> "1 giorno"; 604_800L -> "7 giorni"; 2_592_000L -> "30 giorni"; else -> "aggiornato" }
+                                    Text(
+                                        (profile?.displayString ?: "Un amministratore") + " ha impostato i messaggi effimeri: $timerLabel",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                } else if (message.kind == Nip88.KIND_POLL) {
                                     val pollEvent = remember(message.id) { runCatching { NostrEvent.fromJson(message.rawRumorJson) }.getOrNull() }
                                     val options = pollEvent?.let(Nip88::parsePollOptions).orEmpty()
                                     val pollResponses = messages.filter { it.kind == Nip88.KIND_POLL_RESPONSE && it.replyToId == message.id }
@@ -1900,6 +1917,7 @@ fun ConcordRoomScreen(
                         TextButton(onClick = { showManageCommunityDialog = false; showRolesDialog = true; viewModel.refreshRoles(communityId, signer) }) { Text("Ruoli e permessi") }
                         TextButton(onClick = { showManageCommunityDialog = false; showInviteLinksDialog = true; viewModel.refreshInviteLinks(communityId, signer) }) { Text("Link di invito") }
                         TextButton(onClick = { showManageCommunityDialog = false; newChannelName = ""; newChannelPrivate = false; showCreateChannelDialog = true }) { Text("Crea canale") }
+                        TextButton(onClick = { selectedMessageExpiration = messageExpirationByCommunity[communityId] ?: 0L; showManageCommunityDialog = false; showEphemeralDialog = true }) { Text("Messaggi effimeri") }
                     }
                 }
             },
@@ -1921,6 +1939,7 @@ fun ConcordRoomScreen(
                     Text("Proprietario: " + (owner?.pubkey?.take(16)?.plus("…") ?: "Non ancora sincronizzato"))
                     Text("Membri: " + if (membersState.members.isNotEmpty()) membersState.members.size.toString() else "Non disponibili")
                     Text("Canali: " + visibleChannels.joinToString(" · ") { it.name }.ifBlank { "Non disponibili" })
+                    Text("Messaggi effimeri: " + when (messageExpirationByCommunity[communityId] ?: 0L) { 86_400L -> "1 giorno"; 604_800L -> "7 giorni"; 2_592_000L -> "30 giorni"; else -> "Disattivati" })
                     Text("Relay: " + (community?.relays?.joinToString("\n") ?: "Non disponibili"), style = MaterialTheme.typography.bodySmall)
                 }
             },
@@ -1953,6 +1972,57 @@ fun ConcordRoomScreen(
                 TextButton(onClick = { viewModel.refreshChannels(communityId); showSyncDialog = false }) { Text("Risincronizza") }
             },
             dismissButton = { TextButton(onClick = { showSyncDialog = false }) { Text("Chiudi") } },
+        )
+    }
+
+    if (showEphemeralDialog) {
+        val currentExpiration = messageExpirationByCommunity[communityId] ?: 0L
+        val choices = listOf(
+            0L to "Disattivati",
+            86_400L to "1 giorno",
+            604_800L to "7 giorni",
+            2_592_000L to "30 giorni",
+        )
+        AlertDialog(
+            onDismissRequest = { showEphemeralDialog = false },
+            title = { Text("Messaggi effimeri") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("La regola vale per tutti i canali della Community. I messaggi scaduti vengono nascosti da Postilla e i relay che supportano NIP-40 possono eliminarne gli involucri cifrati. Non impedisce ai destinatari di conservarne una copia.", style = MaterialTheme.typography.bodySmall)
+                    choices.forEach { (seconds, label) ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().clickable { selectedMessageExpiration = seconds },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = selectedMessageExpiration == seconds, onClick = { selectedMessageExpiration = seconds })
+                            Text(label)
+                        }
+                    }
+                    if (currentExpiration != selectedMessageExpiration) {
+                        Text("La modifica si applicherà ai nuovi messaggi; quelli già inviati manterranno la loro scadenza.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !managementBusy && signer != null,
+                    onClick = {
+                        scope.launch {
+                            managementBusy = true
+                            managementError = null
+                            try {
+                                viewModel.updateCommunityMessageExpiration(communityId, selectedMessageExpiration, signer)
+                                showEphemeralDialog = false
+                            } catch (error: Exception) {
+                                managementError = error.message ?: "Impostazione messaggi effimeri non riuscita"
+                            } finally {
+                                managementBusy = false
+                            }
+                        }
+                    },
+                ) { Text(if (managementBusy) "Salvataggio…" else "Salva") }
+            },
+            dismissButton = { TextButton(onClick = { showEphemeralDialog = false }) { Text("Annulla") } },
         )
     }
 
