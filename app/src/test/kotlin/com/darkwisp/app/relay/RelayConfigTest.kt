@@ -100,4 +100,19 @@ class RelayConfigTest {
 
         assertEquals(existing, RelayConfig.mergeRecommendedDmRelays(existing))
     }
+
+    @Test
+    fun isLocalRelayUrlRejectsPublicHostsWithPortsAndAllowsLocalTargets() {
+        org.junit.Assert.assertFalse(RelayConfig.isLocalRelayUrl("ws://evil.com:8080"))
+        org.junit.Assert.assertFalse(RelayConfig.isLocalRelayUrl("ws://relay.damus.io:443"))
+        org.junit.Assert.assertFalse(RelayConfig.isLocalRelayUrl("ws://172.32.0.1:7777"))
+        org.junit.Assert.assertFalse(RelayConfig.isLocalRelayUrl("ws://172.15.0.1:7777"))
+
+        assertTrue(RelayConfig.isLocalRelayUrl("ws://localhost:7777"))
+        assertTrue(RelayConfig.isLocalRelayUrl("ws://127.0.0.1:4869"))
+        assertTrue(RelayConfig.isLocalRelayUrl("ws://192.168.1.25:7777"))
+        assertTrue(RelayConfig.isLocalRelayUrl("ws://10.0.0.12"))
+        assertTrue(RelayConfig.isLocalRelayUrl("ws://172.16.5.2:7777"))
+        assertTrue(RelayConfig.isLocalRelayUrl("ws://172.31.255.1:7777"))
+    }
 }

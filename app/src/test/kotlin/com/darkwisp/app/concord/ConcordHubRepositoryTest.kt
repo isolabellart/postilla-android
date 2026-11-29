@@ -51,4 +51,10 @@ class ConcordHubRepositoryTest {
         val error = runCatching { ConcordHubRepository.parseListings("""{"listings":[]}""") }.exceptionOrNull()
         assertTrue(error is java.io.IOException)
     }
+
+    @Test
+    fun rejectsNonHttpsHubEndpoint() {
+        val error = runCatching { ConcordHubRepository(endpoint = "http://vectorapp.io/api/hub") }.exceptionOrNull()
+        assertTrue(error is IllegalArgumentException)
+    }
 }

@@ -63,4 +63,24 @@ class Nip51Test {
         assertEquals("ef".repeat(32), parsed?.entries?.last()?.eventId)
         assertEquals("wss://notes.example.com", parsed?.entries?.last()?.relayHint)
     }
+
+    @Test
+    fun publicCurationSetDropsInsecureImageAndRelayUrls() {
+        val author = "ab".repeat(32)
+        val event = NostrEvent(
+            id = "curation-id", pubkey = "cd".repeat(32), created_at = 1_800_000_000L,
+            kind = Nip51.KIND_CURATION_SET,
+            tags = listOf(
+                listOf("d", "insecure-curation"),
+                listOf("image", "http://insecure.example/cover.jpg"),
+                listOf("a", "30023:" + author + ":essay-one", "ws://evil.example:8080"),
+                listOf("e", "ef".repeat(32), "ws://127.0.0.1:7777")
+            ), content = "", sig = "signature"
+        )
+        val parsed = Nip51.parseCurationSet(event)
+        assertNotNull(parsed)
+        org.junit.Assert.assertNull(parsed?.image)
+        org.junit.Assert.assertNull(parsed?.entries?.first()?.relayHint)
+        org.junit.Assert.assertNull(parsed?.entries?.last()?.relayHint)
+    }
 }

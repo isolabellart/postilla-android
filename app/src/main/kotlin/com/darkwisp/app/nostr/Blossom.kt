@@ -1,6 +1,7 @@
 package com.darkwisp.app.nostr
 
 import android.util.Base64
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.security.MessageDigest
 
 object Blossom {
@@ -28,9 +29,20 @@ object Blossom {
     /** Upload defaults used only when no per-account Blossom list has been saved. */
     val DEFAULT_SERVERS: List<String> = RECOMMENDED_FREE_SERVERS.map { it.url }
 
+    fun isValidServerUrl(url: String): Boolean {
+        val trimmed = url.trim()
+        val parsed = trimmed.toHttpUrlOrNull() ?: return false
+        return parsed.isHttps &&
+            parsed.host.isNotBlank() &&
+            parsed.username.isEmpty() &&
+            parsed.password.isEmpty()
+    }
+
     fun parseServerList(event: NostrEvent): List<String> {
         return event.tags.mapNotNull { tag ->
-            if (tag.size >= 2 && tag[0] == "server") tag[1] else null
+            if (tag.size >= 2 && tag[0] == "server") {
+                tag[1].trim().takeIf(::isValidServerUrl)
+            } else null
         }
     }
 

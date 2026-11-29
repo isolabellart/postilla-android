@@ -191,7 +191,7 @@ fun ArticleComposerScreen(
             if (!preview) {
                 OutlinedTextField(
                     value = title,
-                    onValueChange = viewModel::updateTitle,
+                    onValueChange = { if (!com.darkwisp.app.ui.component.NsecPasteGuard.blockIfNsec(title, it)) viewModel.updateTitle(it) },
                     label = { Text(stringResource(R.string.article_title_hint)) },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
@@ -199,7 +199,7 @@ fun ArticleComposerScreen(
                 )
                 OutlinedTextField(
                     value = summary,
-                    onValueChange = viewModel::updateSummary,
+                    onValueChange = { if (!com.darkwisp.app.ui.component.NsecPasteGuard.blockIfNsec(summary, it)) viewModel.updateSummary(it) },
                     label = { Text(stringResource(R.string.article_summary_hint)) },
                     modifier = Modifier.fillMaxWidth(),
                     minLines = 2,
@@ -238,7 +238,7 @@ fun ArticleComposerScreen(
                 }
                 OutlinedTextField(
                     value = hashtags,
-                    onValueChange = viewModel::updateHashtags,
+                    onValueChange = { if (!com.darkwisp.app.ui.component.NsecPasteGuard.blockIfNsec(hashtags, it)) viewModel.updateHashtags(it) },
                     label = { Text(stringResource(R.string.article_hashtags_hint)) },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
@@ -247,8 +247,10 @@ fun ArticleComposerScreen(
                 OutlinedTextField(
                     value = bodyFieldValue,
                     onValueChange = { value ->
-                        bodyFieldValue = value
-                        if (value.text != body) viewModel.updateBody(value.text)
+                        if (!com.darkwisp.app.ui.component.NsecPasteGuard.blockIfNsec(bodyFieldValue.text, value.text)) {
+                            bodyFieldValue = value
+                            if (value.text != body) viewModel.updateBody(value.text)
+                        }
                     },
                     label = { Text(stringResource(R.string.article_body_hint)) },
                     modifier = Modifier

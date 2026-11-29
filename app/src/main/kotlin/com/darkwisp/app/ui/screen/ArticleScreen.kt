@@ -83,7 +83,10 @@ import com.darkwisp.app.repo.EventRepository
 import com.darkwisp.app.repo.TranslationRepository
 import com.darkwisp.app.repo.TranslationState
 import com.darkwisp.app.repo.TranslationStatus
+import com.darkwisp.app.ui.component.AutoLoadAsyncImage
+import com.darkwisp.app.ui.component.LocalMediaSettings
 import com.darkwisp.app.ui.component.ProfilePicture
+import com.darkwisp.app.ui.component.isSafeImageModelUrl
 import com.darkwisp.app.nostr.CustomNip
 import com.darkwisp.app.nostr.Nip30
 import com.darkwisp.app.nostr.Nip51
@@ -318,9 +321,9 @@ fun ArticleScreen(
                     // Header
                     item(key = "header") {
                         Column(modifier = Modifier.padding(horizontal = 16.dp)) {
-                            if (coverImage != null) {
-                                AsyncImage(
-                                    model = coverImage,
+                            coverImage?.let { imageUrl ->
+                                AutoLoadAsyncImage(
+                                    model = imageUrl,
                                     contentDescription = title,
                                     contentScale = ContentScale.FillWidth,
                                     modifier = Modifier
@@ -466,7 +469,7 @@ fun ArticleScreen(
                             item(key = "curation-set-summary") {
                                 Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                                     curation.image?.let { image ->
-                                        AsyncImage(
+                                        AutoLoadAsyncImage(
                                             model = image,
                                             contentDescription = curation.title,
                                             contentScale = ContentScale.Crop,
@@ -529,7 +532,7 @@ fun ArticleScreen(
                                     modifier = Modifier.padding(top = 10.dp)
                                 ) {
                                     emojiPack.emojis.forEach { emoji ->
-                                        AsyncImage(
+                                        AutoLoadAsyncImage(
                                             model = emoji.url,
                                             contentDescription = emoji.shortcode,
                                             modifier = Modifier.size(40.dp)
@@ -803,7 +806,7 @@ private fun ArticleParagraph(block: MdBlock.Paragraph, emojiMap: Map<String, Str
 @Composable
 private fun ArticleImage(block: MdBlock.Image) {
     Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
-        AsyncImage(
+        AutoLoadAsyncImage(
             model = block.url,
             contentDescription = block.alt,
             contentScale = ContentScale.FillWidth,
@@ -912,22 +915,25 @@ private fun formatInlineWithEmoji(
         listOf<InlineSegment>(InlineSegment.TextSegment(text))
     }
 
+    val autoLoad = LocalMediaSettings.current.autoLoadMedia
     val usedEmojis = segments.filterIsInstance<InlineSegment.EmojiSegment>().distinctBy { it.shortcode }
-    val (annotated, inlineContent) = remember(text, linkColor, codeBackground, fontSize, emojiMap) {
+    val (annotated, inlineContent) = remember(text, linkColor, codeBackground, fontSize, emojiMap, autoLoad) {
         val contentMap = mutableMapOf<String, InlineTextContent>()
-        usedEmojis.forEach { emoji ->
-            contentMap[emoji.shortcode] = InlineTextContent(
-                placeholder = Placeholder(
-                    width = fontSize * 1.5f,
-                    height = fontSize * 1.3f,
-                    placeholderVerticalAlign = PlaceholderVerticalAlign.Center
-                )
-            ) {
-                AsyncImage(
-                    model = emoji.url,
-                    contentDescription = emoji.shortcode,
-                    modifier = Modifier.fillMaxSize()
-                )
+        if (autoLoad) {
+            usedEmojis.filter { isSafeImageModelUrl(it.url) }.forEach { emoji ->
+                contentMap[emoji.shortcode] = InlineTextContent(
+                    placeholder = Placeholder(
+                        width = fontSize * 1.5f,
+                        height = fontSize * 1.3f,
+                        placeholderVerticalAlign = PlaceholderVerticalAlign.Center
+                    )
+                ) {
+                    AsyncImage(
+                        model = emoji.url,
+                        contentDescription = emoji.shortcode,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
             }
         }
 

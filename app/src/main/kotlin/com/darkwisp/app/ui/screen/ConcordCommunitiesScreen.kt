@@ -463,14 +463,14 @@ fun ConcordCommunitiesScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(
                         value = name,
-                        onValueChange = { name = it },
+                        onValueChange = { if (!com.darkwisp.app.ui.component.NsecPasteGuard.blockIfNsec(name, it)) name = it },
                         label = { Text("Community name") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     OutlinedTextField(
                         value = description,
-                        onValueChange = { description = it },
+                        onValueChange = { if (!com.darkwisp.app.ui.component.NsecPasteGuard.blockIfNsec(description, it)) description = it },
                         label = { Text("Description (optional)") },
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -519,8 +519,13 @@ fun ConcordCommunitiesScreen(
                                 val pointer = iconUri?.let { uri ->
                                     val mime = context.contentResolver.getType(uri) ?: "image/jpeg"
                                     val bytes = withContext(Dispatchers.IO) {
-                                        context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                                            ?: throw IllegalStateException("Could not read the selected icon")
+                                        context.contentResolver.openInputStream(uri)?.use { stream ->
+                                            com.darkwisp.app.relay.HttpClientFactory.readBoundedBytes(
+                                                stream,
+                                                8 * 1024 * 1024,
+                                                "Community icon must be smaller than 8 MB",
+                                            )
+                                        } ?: throw IllegalStateException("Could not read the selected icon")
                                     }
                                     require(bytes.isNotEmpty() && bytes.size <= 8 * 1024 * 1024) {
                                         "Community icon must be smaller than 8 MB"
@@ -529,7 +534,7 @@ fun ConcordCommunitiesScreen(
                                     val nonce = RandomInstance.bytes(16)
                                     val cipher = AESGCM(key, nonce)
                                     val encrypted = cipher.encrypt(bytes)
-                                    val url = blossomRepository.uploadMedia(encrypted, "application/octet-stream", "bin", signer)
+                                    val url = blossomRepository.uploadEncryptedBlob(encrypted, signer)
                                     ImagePointer(
                                         url = url,
                                         key = key.toHexKey(),

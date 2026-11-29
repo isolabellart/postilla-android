@@ -127,6 +127,8 @@ import com.darkwisp.app.nostr.Filter
 import com.darkwisp.app.nostr.ClientMessage
 import com.darkwisp.app.nostr.NostrSigner
 import com.darkwisp.app.nostr.NostrEvent
+import com.darkwisp.app.ui.component.AutoLoadAsyncImage
+import com.darkwisp.app.ui.component.NsecPasteGuard
 import com.darkwisp.app.ui.component.ZapDialog
 import com.darkwisp.app.relay.RelayPool
 import com.darkwisp.app.relay.RelayConfig
@@ -422,7 +424,7 @@ fun MarketplaceScreen(
             item(key = "marketplace-search") {
                 OutlinedTextField(
                     value = searchQuery,
-                    onValueChange = viewModel::setSearchQuery,
+                    onValueChange = { new -> if (!NsecPasteGuard.blockIfNsec(searchQuery, new)) viewModel.setSearchQuery(new) },
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).height(56.dp),
                     singleLine = true,
                     maxLines = 1,
@@ -660,7 +662,7 @@ private fun StorefrontHeader(
                 .background(MaterialTheme.colorScheme.surfaceVariant)
         ) {
             if (!bannerUrl.isNullOrBlank()) {
-                AsyncImage(
+                AutoLoadAsyncImage(
                     model = bannerUrl,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
@@ -1413,7 +1415,7 @@ fun MarketplaceDetailScreen(
                                 }
                             }
                             if (contactExpanded) {
-                                OutlinedTextField(value = message, onValueChange = { message = it },
+                                OutlinedTextField(value = message, onValueChange = { if (!NsecPasteGuard.blockIfNsec(message, it)) message = it },
                                     modifier = Modifier.fillMaxWidth().bringIntoViewRequester(bringIntoViewRequester).onFocusChanged { state ->
                                         if (state.isFocused) detailScope.launch { delay(250); bringIntoViewRequester.bringIntoView() }
                                     }, minLines = 3, label = { Text(stringResource(R.string.marketplace_message_label)) })
@@ -1779,7 +1781,7 @@ fun MarketplaceDetailScreen(
                     }
                     OutlinedTextField(
                         value = commentText,
-                        onValueChange = { commentText = it },
+                        onValueChange = { if (!NsecPasteGuard.blockIfNsec(commentText, it)) commentText = it },
                         modifier = Modifier.fillMaxWidth(),
                         minLines = 2,
                         label = {
@@ -2044,11 +2046,12 @@ private fun ZoomableMarketplaceImage(
 ) {
     var showZoom by remember(imageUrl) { mutableStateOf(false) }
 
-    AsyncImage(
+    AutoLoadAsyncImage(
         model = imageUrl,
         contentDescription = contentDescription,
-        modifier = modifier.clickable { showZoom = true },
-        contentScale = contentScale
+        modifier = modifier,
+        contentScale = contentScale,
+        onClickWhenLoaded = { showZoom = true }
     )
 
     if (showZoom) {
@@ -2115,22 +2118,24 @@ private fun MarketplaceImageGallery(
 
     if (images.size == 1) {
         Box(Modifier.fillMaxWidth().height(280.dp), contentAlignment = Alignment.Center) {
-            AsyncImage(
+            AutoLoadAsyncImage(
                 model = images.first(),
                 contentDescription = contentDescription,
-                modifier = Modifier.fillMaxSize().clickable { zoomedIndex = 0 },
-                contentScale = ContentScale.Fit
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Fit,
+                onClickWhenLoaded = { zoomedIndex = 0 }
             )
         }
     } else {
         androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(images.size) { index ->
-                AsyncImage(
+                AutoLoadAsyncImage(
                     model = images[index],
                     contentDescription = contentDescription,
                     modifier = Modifier.width(280.dp).height(280.dp)
-                        .clip(RoundedCornerShape(8.dp)).clickable { zoomedIndex = index },
-                    contentScale = ContentScale.Fit
+                        .clip(RoundedCornerShape(8.dp)),
+                    contentScale = ContentScale.Fit,
+                    onClickWhenLoaded = { zoomedIndex = index }
                 )
             }
         }

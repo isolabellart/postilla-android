@@ -194,7 +194,7 @@ fun MarketplaceEditorScreen(
                     item {
                         OutlinedTextField(
                             value = title,
-                            onValueChange = { title = it },
+                            onValueChange = { if (!com.darkwisp.app.ui.component.NsecPasteGuard.blockIfNsec(title, it)) title = it },
                             modifier = Modifier.fillMaxWidth(),
                             label = { Text(stringResource(R.string.marketplace_title_field)) },
                             singleLine = true
@@ -203,7 +203,7 @@ fun MarketplaceEditorScreen(
                     item {
                         OutlinedTextField(
                             value = summary,
-                            onValueChange = { summary = it },
+                            onValueChange = { if (!com.darkwisp.app.ui.component.NsecPasteGuard.blockIfNsec(summary, it)) summary = it },
                             modifier = Modifier.fillMaxWidth(),
                             label = { Text(stringResource(R.string.marketplace_summary_field)) },
                             singleLine = false,
@@ -214,7 +214,7 @@ fun MarketplaceEditorScreen(
                     item {
                         OutlinedTextField(
                             value = description,
-                            onValueChange = { description = it },
+                            onValueChange = { if (!com.darkwisp.app.ui.component.NsecPasteGuard.blockIfNsec(description, it)) description = it },
                             modifier = Modifier.fillMaxWidth(),
                             label = { Text(stringResource(R.string.marketplace_description_field)) },
                             minLines = 5
@@ -483,7 +483,8 @@ fun MarketplaceEditorScreen(
                                     format = format,
                                     visibility = visibility,
                                     productType = existingEvent?.takeIf { it.kind == Nip99.KIND_LISTING }?.let { Nip99.productType(it) } ?: "simple",
-                                    preservedTags = preservedTags
+                                    preservedTags = preservedTags,
+                                    includeClientTag = com.darkwisp.app.repo.InterfacePreferences(context).isClientTagEnabled()
                                 )
                                 // All newly saved Marketplace listings use the canonical NIP-99 kind.
                                 val eventKind = Nip99.KIND_LISTING

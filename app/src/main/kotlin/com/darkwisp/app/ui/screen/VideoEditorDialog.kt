@@ -179,7 +179,16 @@ fun VideoEditorDialog(
                                 }
                                 IconButton(onClick = {
                                     runCatching {
-                                        context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(android.net.Uri.parse(video.url), video.mimeType ?: "video/*"))
+                                        require(com.darkwisp.app.ui.component.isSafeExternalWebUrl(video.url)) {
+                                            "Unsupported video URL scheme"
+                                        }
+                                        val safeMime = video.mimeType
+                                            ?.substringBefore(';')
+                                            ?.trim()
+                                            ?.lowercase()
+                                            ?.takeIf { it.startsWith("video/") }
+                                            ?: "video/*"
+                                        context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(android.net.Uri.parse(video.url.trim()), safeMime))
                                     }.onFailure { error = it.localizedMessage ?: context.getString(R.string.postilla_video_open_failed) }
                                 }) { Icon(Icons.Filled.PlayArrow, contentDescription = stringResource(R.string.postilla_video_preview)) }
                                 if (videoFiles.size > 1) {
@@ -205,17 +214,17 @@ fun VideoEditorDialog(
                     Divider()
                     Text(stringResource(R.string.video_edit_title_label), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     OutlinedTextField(
-                        value = title, onValueChange = { title = it.take(200) },
+                        value = title, onValueChange = { if (!com.darkwisp.app.ui.component.NsecPasteGuard.blockIfNsec(title, it)) title = it.take(200) },
                         label = { Text(stringResource(R.string.video_edit_title_label)) },
                         enabled = !saving, singleLine = true, modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
-                        value = description, onValueChange = { description = it.take(10_000) },
+                        value = description, onValueChange = { if (!com.darkwisp.app.ui.component.NsecPasteGuard.blockIfNsec(description, it)) description = it.take(10_000) },
                         label = { Text(stringResource(R.string.video_edit_description_label)) },
                         enabled = !saving, minLines = 3, maxLines = 6, modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
-                        value = tagsText, onValueChange = { tagsText = it.take(500) },
+                        value = tagsText, onValueChange = { if (!com.darkwisp.app.ui.component.NsecPasteGuard.blockIfNsec(tagsText, it)) tagsText = it.take(500) },
                         label = { Text(stringResource(R.string.video_edit_tags_label)) },
                         supportingText = { Text(stringResource(R.string.video_edit_tags_hint)) },
                         enabled = !saving, singleLine = true, modifier = Modifier.fillMaxWidth()

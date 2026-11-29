@@ -990,7 +990,7 @@ fun RichContent(
                                 val displayUrl = linkUrl.removePrefix("https://").removePrefix("http://")
                                 withLink(
                                     LinkAnnotation.Clickable("url") {
-                                        uriHandler.openUri(linkUrl)
+                                        safeOpenUri(uriHandler, linkUrl)
                                     }
                                 ) {
                                     withStyle(SpanStyle(color = effectiveLinkColor, textDecoration = linkDecoration)) {
@@ -1009,7 +1009,7 @@ fun RichContent(
                                         if (isRelay) {
                                             curRelayClick.value?.invoke(linkUrl)
                                         } else {
-                                            uriHandler.openUri(linkUrl)
+                                            safeOpenUri(uriHandler, linkUrl)
                                         }
                                     }
                                 ) {
@@ -1801,7 +1801,7 @@ private fun CurationSetCard(
         color = MaterialTheme.colorScheme.surface,
         modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp).clickable {
             if (onCurationClick != null) onCurationClick(author, dTag, relayHints)
-            else uriHandler.openUri("https://njump.me/" + address)
+            else safeOpenUri(uriHandler, "https://njump.me/" + address)
         }
     ) {
         if (curation?.image != null) {
@@ -1825,7 +1825,7 @@ private fun CurationSetCard(
                     "Open on njump.me",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.clickable { uriHandler.openUri("https://njump.me/" + address) }
+                    modifier = Modifier.clickable { safeOpenUri(uriHandler, "https://njump.me/" + address) }
                 )
             }
         }
@@ -1870,7 +1870,7 @@ private fun GenericAddressableCard(
     }
     val image = remember(event) {
         event?.tags?.firstOrNull { it.size >= 2 && (it[0] == "image" || it[0] == "thumb") }?.get(1)
-            ?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
+            ?.takeIf { it.startsWith("https://", ignoreCase = true) }
     }
     val address = remember(kind, author, dTag, relayHints) {
         Nip19.naddrEncode(dTag, author, kind, relayHints)
@@ -1881,7 +1881,7 @@ private fun GenericAddressableCard(
         color = MaterialTheme.colorScheme.surface,
         modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp).clickable {
             if (onAddressClick != null) onAddressClick(kind, author, dTag)
-            else uriHandler.openUri("https://njump.me/" + address)
+            else safeOpenUri(uriHandler, "https://njump.me/" + address)
         }
     ) {
         Column {
@@ -1904,7 +1904,7 @@ private fun GenericAddressableCard(
                         "Not available from current relays · Open on njump.me",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.clickable { uriHandler.openUri("https://njump.me/" + address) }
+                        modifier = Modifier.clickable { safeOpenUri(uriHandler, "https://njump.me/" + address) }
                     )
                 }
             }
@@ -3562,11 +3562,11 @@ private fun LinkPreview(url: String) {
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(vertical = 4.dp)
-                .clickable { uriHandler.openUri(url) }
+                .clickable { safeOpenUri(uriHandler, url) }
         ) {
             Column {
                 data.image?.let { imageUrl ->
-                    AsyncImage(
+                    AutoLoadAsyncImage(
                         model = imageUrl,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
@@ -3637,7 +3637,7 @@ private fun LinkPreview(url: String) {
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .padding(vertical = 2.dp)
-                    .clickable { uriHandler.openUri(url) }
+                    .clickable { safeOpenUri(uriHandler, url) }
             )
         }
     }

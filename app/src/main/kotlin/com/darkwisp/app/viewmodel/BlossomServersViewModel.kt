@@ -72,13 +72,17 @@ class BlossomServersViewModel(app: Application) : AndroidViewModel(app) {
     fun addServer() {
         val raw = _newServerUrl.value.trim().trimEnd('/')
         if (raw.isBlank()) return
-        if (raw.startsWith("http://")) {
+        if (raw.startsWith("http://", ignoreCase = true)) {
             _error.value = "Only HTTPS servers are supported"
             return
         }
-        val url = if (raw.startsWith("https://")) raw else "https://$raw"
+        val url = if (raw.startsWith("https://", ignoreCase = true)) raw else "https://$raw"
+        if (!Blossom.isValidServerUrl(url)) {
+            _error.value = "Invalid HTTPS Blossom server URL"
+            return
+        }
         val current = servers.value.toMutableList()
-        if (current.contains(url)) {
+        if (current.any { normalizeServerUrl(it) == normalizeServerUrl(url) }) {
             _error.value = "Server already added"
             return
         }

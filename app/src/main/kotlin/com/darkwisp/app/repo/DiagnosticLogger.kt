@@ -58,8 +58,11 @@ object DiagnosticLogger {
         }
     }
 
+    private fun diagnosticsDir(context: Context): File =
+        File(context.filesDir, "diagnostics").apply { mkdirs() }
+
     fun getLogFile(context: Context): File {
-        return File(context.filesDir, LOG_FILE_NAME)
+        return File(diagnosticsDir(context), LOG_FILE_NAME)
     }
 
     fun clear(context: Context) {
@@ -77,7 +80,7 @@ object DiagnosticLogger {
                 val file = getLogFile(context)
                 // Rotate if over max size
                 if (file.exists() && file.length() > MAX_SIZE) {
-                    val backup = File(context.filesDir, "$LOG_FILE_NAME.old")
+                    val backup = File(diagnosticsDir(context), "$LOG_FILE_NAME.old")
                     file.renameTo(backup)
                 }
                 writer = BufferedWriter(FileWriter(getLogFile(context), true))

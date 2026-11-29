@@ -214,8 +214,10 @@ fun TranslationSettingsSection(interfacePrefs: InterfacePreferences) {
                     OutlinedTextField(
                         value = apiKey,
                         onValueChange = {
-                            apiKey = it
-                            feedback = null
+                            if (!NsecPasteGuard.blockIfNsec(apiKey, it)) {
+                                apiKey = it
+                                feedback = null
+                            }
                         },
                         modifier = Modifier.fillMaxWidth(),
                         label = { Text(stringResource(R.string.translation_deepl_api_key)) },

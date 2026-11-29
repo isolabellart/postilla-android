@@ -166,6 +166,7 @@ class BlossomRepository(private val context: Context, pubkeyHex: String? = null)
         mimeType: String,
         unsupportedStatusCodes: Set<Int> = emptySet()
     ): String? {
+        require(url.startsWith("https://", ignoreCase = true)) { "Blossom endpoint must use HTTPS" }
         val request = Request.Builder()
             .url(url)
             .put(body)
@@ -176,18 +177,56 @@ class BlossomRepository(private val context: Context, pubkeyHex: String? = null)
         return httpClient.newCall(request).execute().use { response ->
             when {
                 response.isSuccessful -> {
-                    val responseBody = response.body?.string()
-                        ?: throw Exception("Empty response")
+                    val bodyObj = response.body ?: throw Exception("Empty response")
+                    if (bodyObj.contentLength() > MAX_BLOSSOM_JSON_BYTES) throw Exception("Response too large")
+                    val responseBody = bodyObj.byteStream().use { stream ->
+                        com.darkwisp.app.relay.HttpClientFactory.readBoundedBytes(stream, MAX_BLOSSOM_JSON_BYTES)
+                    }.toString(Charsets.UTF_8)
                     val responseJson = json.parseToJsonElement(responseBody)
-                    (responseJson as? kotlinx.serialization.json.JsonObject)
+                    val returnedUrl = (responseJson as? kotlinx.serialization.json.JsonObject)
                         ?.get("url")
                         ?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }
                         ?: throw Exception("No url in response")
+                    require(returnedUrl.startsWith("https://", ignoreCase = true)) { "Blossom server returned non-HTTPS URL" }
+                    returnedUrl
                 }
                 response.code in unsupportedStatusCodes -> null
                 else -> throw Exception("Upload failed: ${response.code} ${response.message}")
             }
         }
+    }
+
+    /**
+     * Upload an already-encrypted binary blob directly to `/upload` (skipping `/media`)
+     * so servers do not attempt media metadata inspection or transcoding on ciphertext.
+     */
+    suspend fun uploadEncryptedBlob(
+        encryptedBytes: ByteArray,
+        signer: NostrSigner? = null
+    ): String = withContext(Dispatchers.IO) {
+        val sha256Hex = Blossom.sha256Hex(encryptedBytes)
+        val authHeader = if (signer != null) {
+            Blossom.createUploadAuth(signer, sha256Hex)
+        } else {
+            val keypair = keyRepo.getKeypair() ?: throw IllegalStateException("Not logged in")
+            Blossom.createUploadAuth(keypair.privkey, keypair.pubkey, sha256Hex)
+        }
+        val body = encryptedBytes.toRequestBody("application/octet-stream".toMediaType())
+        val serverList = loadServers().map { url ->
+            if (url.trimEnd('/').equals("https://nostr.build", ignoreCase = true)) {
+                "https://blossom.band"
+            } else url
+        }
+        val candidates = (serverList + Blossom.DEFAULT_SERVER).filter(Blossom::isValidServerUrl).distinct()
+        var lastException: Exception? = null
+        for (server in candidates) {
+            try {
+                return@withContext uploadToServerRaw(server, body, authHeader)
+            } catch (e: Exception) {
+                lastException = e
+            }
+        }
+        throw lastException ?: Exception("Upload failed: no servers available")
     }
 
     data class EncryptedUploadResult(
@@ -253,6 +292,7 @@ class BlossomRepository(private val context: Context, pubkeyHex: String? = null)
         body: okhttp3.RequestBody,
         authHeader: String
     ): String {
+        require(Blossom.isValidServerUrl(server)) { "Blossom server must use HTTPS" }
         val url = server.trimEnd('/') + "/upload"
         val request = Request.Builder()
             .url(url)
@@ -261,21 +301,27 @@ class BlossomRepository(private val context: Context, pubkeyHex: String? = null)
             .header("Content-Type", "application/octet-stream")
             .build()
 
-        val response = httpClient.newCall(request).execute()
-        if (response.isSuccessful) {
-            val responseBody = response.body?.string()
-                ?: throw Exception("Empty response")
+        return httpClient.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                throw Exception("Upload failed: ${response.code} ${response.message}")
+            }
+            val bodyObj = response.body ?: throw Exception("Empty response")
+            if (bodyObj.contentLength() > MAX_BLOSSOM_JSON_BYTES) throw Exception("Response too large")
+            val responseBody = bodyObj.byteStream().use { stream ->
+                com.darkwisp.app.relay.HttpClientFactory.readBoundedBytes(stream, MAX_BLOSSOM_JSON_BYTES)
+            }.toString(Charsets.UTF_8)
             val responseJson = json.parseToJsonElement(responseBody)
             val urlField = (responseJson as? kotlinx.serialization.json.JsonObject)
                 ?.get("url")
                 ?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }
                 ?: throw Exception("No url in response")
-            return urlField
+            require(urlField.startsWith("https://", ignoreCase = true)) { "Blossom server returned non-HTTPS URL" }
+            urlField
         }
-        throw Exception("Upload failed: ${response.code} ${response.message}")
     }
 
     companion object {
+        private const val MAX_BLOSSOM_JSON_BYTES = 512 * 1024
         private fun prefsName(pubkeyHex: String?): String =
             if (pubkeyHex != null) "wisp_prefs_$pubkeyHex" else "wisp_prefs"
     }

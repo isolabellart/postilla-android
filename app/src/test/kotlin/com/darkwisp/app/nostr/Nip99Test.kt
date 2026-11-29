@@ -526,4 +526,22 @@ class Nip99Test {
         assertEquals(1, tags.count { it.firstOrNull() == "price" })
     }
 
+    @Test
+    fun `buildTags omits client tag when includeClientTag is false`() {
+        val tags = Nip99.buildTags(
+            dTag = "private-listing",
+            title = "Private Listing",
+            summary = "",
+            publishedAt = null,
+            amount = "100",
+            currency = "EUR",
+            location = "",
+            category = "",
+            images = emptyList(),
+            status = "active",
+            includeClientTag = false
+        )
+        assertFalse(tags.any { it.firstOrNull() == "client" })
+    }
+
 }

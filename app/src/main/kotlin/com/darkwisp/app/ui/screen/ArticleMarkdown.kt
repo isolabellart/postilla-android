@@ -34,8 +34,8 @@ import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.darkwisp.app.ui.component.AutoLoadAsyncImage
 import com.darkwisp.app.ui.component.LaTeXFormula
-import coil3.compose.AsyncImage
 
 internal enum class ArticleMarkdownFormat {
     HEADING_1, HEADING_2, HEADING_3, HEADING_4, HEADING_5, HEADING_6,
@@ -172,7 +172,7 @@ private val headingRegex = Regex("""^(#{1,6})\s+(.+)$""")
 private val orderedListRegex = Regex("""^(\d+)[.)]\s+(.+)$""")
 private val unorderedListRegex = Regex("""^[-*+]\s+(.+)$""")
 private val taskRegex = Regex("""^[-*+]\s+\[([ xX])]\s+(.+)$""")
-private val imageRegex = Regex("""^!\[([^\]]*)]\((https?://\S+?)(?:\s+"[^"]*")?\)\s*$""")
+private val imageRegex = Regex("""^!\[([^\]]*)]\((https://\S+?)(?:\s+"[^"]*")?\)\s*$""")
 private val nostrRegex = Regex("""^(?:nostr:)?(?:note1|nevent1|nprofile1|npub1|naddr1)[a-z0-9]+$""", RegexOption.IGNORE_CASE)
 private val footnoteDefinitionRegex = Regex("""^\[\^([^\]]+)]\s*:\s*(.+)$""")
 private val inlineRegex = Regex("""(\*\*.+?\*\*|~~.+?~~|\u0060[^\u0060]+\u0060|\[[^\]]+]\(https?://[^)]+\)|(?<!\*)\*[^*\n]+\*)""")
@@ -459,7 +459,7 @@ internal fun ArticleMarkdownPreview(markdown: String, modifier: Modifier = Modif
                 is ArticleMarkdownBlock.ListItem -> ArticleMarkdownListItem(block)
                 is ArticleMarkdownBlock.TaskItem -> ArticleMarkdownTaskItem(block)
                 is ArticleMarkdownBlock.Table -> ArticleMarkdownTable(block)
-                is ArticleMarkdownBlock.Image -> AsyncImage(model = block.url, contentDescription = block.alt, contentScale = ContentScale.FillWidth, modifier = Modifier.fillMaxWidth())
+                is ArticleMarkdownBlock.Image -> AutoLoadAsyncImage(model = block.url, contentDescription = block.alt, contentScale = ContentScale.FillWidth, modifier = Modifier.fillMaxWidth())
                 is ArticleMarkdownBlock.NostrEmbed -> {
                     val link = "https://njump.me/" + block.address.removePrefix("nostr:")
                     Text(buildAnnotatedString { withLink(LinkAnnotation.Url(link)) { append(block.address) } }, color = MaterialTheme.colorScheme.primary)

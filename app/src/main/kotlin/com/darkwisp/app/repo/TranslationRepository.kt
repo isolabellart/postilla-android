@@ -10,6 +10,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -61,6 +62,13 @@ class TranslationRepository(context: Context) {
     /** Separates cached results by the active engine and resolved target language. */
     fun getCacheNamespace(): String =
         "${interfacePrefs.getTranslationEngine().key}:${interfacePrefs.getResolvedTranslationTargetLanguage()}"
+
+    fun currentEngine(): InterfacePreferences.TranslationEngine =
+        interfacePrefs.getTranslationEngine()
+
+    fun close() {
+        scope.cancel()
+    }
 
     fun translate(eventId: String, content: String) =
         translateInternal(eventId, content, forceDeepL = false)

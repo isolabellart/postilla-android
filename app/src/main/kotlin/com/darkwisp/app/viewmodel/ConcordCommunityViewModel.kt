@@ -273,18 +273,40 @@ class ConcordCommunityViewModel(app: Application) : AndroidViewModel(app) {
         if (signer?.pubkeyHex == signerPubkey) return
         communityWarmupJob?.cancel()
         communityWarmupJob = null
+        activityWatcherJobs.values.forEach { it.cancel() }
+        activityWatcherJobs.clear()
         synchronized(pendingChannelRefresh) { pendingChannelRefresh.clear() }
         signerPubkey = signer?.pubkeyHex
         memberships.clear()
         _channels.value = emptyList()
         _channelsByCommunity.value = emptyMap()
         _channelSyncByCommunity.value = emptyMap()
+        _channelLatestActivity.value = emptyMap()
+        _messageExpirationByCommunity.value = emptyMap()
+        _integrationSettingsByCommunity.value = emptyMap()
+        _communityPausedByCommunity.value = emptyMap()
+        _channelLayoutByCommunity.value = emptyMap()
+        _visibilityByCommunity.value = emptyMap()
+        _adminStateByCommunity.value = emptyMap()
+        _reportsByCommunity.value = emptyMap()
         _members.value = MembersState()
         _membersByCommunity.value = emptyMap()
         _directInvites.value = DirectInvitesState()
         _inviteLinksByCommunity.value = emptyMap()
         _rolesByCommunity.value = emptyMap()
         _communityIcons.value = emptyMap()
+        _communityBanners.value = emptyMap()
+        _discoveredIcons.value = emptyMap()
+        _discoveredBanners.value = emptyMap()
+        _directInviteIcons.value = emptyMap()
+        bannerLoads.clear()
+        discoveredBannerLoads.clear()
+        directInviteIconLoads.clear()
+        discoveredIconLoads.clear()
+        _creation.value = CreationState()
+        _join.value = JoinState()
+        _invite.value = InviteState()
+        _restoringGeneralChannel.value = null
         if (signer != null) {
             refreshLocalCommunities(signer)
             refreshDirectInvites(signer)

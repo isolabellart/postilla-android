@@ -326,7 +326,8 @@ object Nip99 {
         format: String = "digital",
         visibility: String = "on-sale",
         productType: String = "simple",
-        preservedTags: List<List<String>> = emptyList()
+        preservedTags: List<List<String>> = emptyList(),
+        includeClientTag: Boolean = true
     ): List<List<String>> {
         require(stock == null || stock >= 0) { "Stock cannot be negative" }
         val sold = normalizeMarketplaceValue(status) in setOf("sold", "sold_out", "out_of_stock")
@@ -375,7 +376,7 @@ object Nip99 {
             .forEach { result.add(listOf("image", it)) }
         val regeneratedTags = setOf("d", "title", "summary", "published_at", "status", "type", "visibility", "stock", "location", "price", "t", "image", "client")
         preservedTags.filter { it.size >= 2 && it[0] !in regeneratedTags }.forEach { result.add(it) }
-        result.add(NostrClientTag.tag)
+        if (includeClientTag) result.add(NostrClientTag.tag)
         return result
     }
 }

@@ -27,4 +27,25 @@ class BlossomAuthTest {
         assertEquals("expiration", tags[2][0])
         assertTrue(tags[2][1].toLong() > System.currentTimeMillis() / 1000)
     }
+
+    @Test
+    fun serverListParserFiltersOutInsecureOrCredentialedUrls() {
+        val event = NostrEvent(
+            id = "blossom-id",
+            pubkey = "ab".repeat(32),
+            created_at = 1_800_000_000L,
+            kind = Blossom.KIND_SERVER_LIST,
+            tags = listOf(
+                listOf("server", "http://cleartext.example"),
+                listOf("server", "https://user:pass@credentialed.example"),
+                listOf("server", "https://blossom.band"),
+                listOf("server", "javascript:alert(1)")
+            ),
+            content = "",
+            sig = "sig"
+        )
+
+        val servers = Blossom.parseServerList(event)
+        assertEquals(listOf("https://blossom.band"), servers)
+    }
 }

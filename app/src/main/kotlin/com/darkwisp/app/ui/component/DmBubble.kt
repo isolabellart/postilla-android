@@ -865,11 +865,29 @@ private fun EncryptedMediaContent(
             loading = true
             try {
                 val decrypted = withContext(Dispatchers.IO) {
-                    val request = Request.Builder().url(metadata.fileUrl).build()
-                    val response = mediaHttpClient.newCall(request).execute()
-                    if (!response.isSuccessful) throw Exception("HTTP ${response.code}")
-                    val encryptedBytes = response.body?.bytes() ?: throw Exception("Empty response")
-                    EncryptedMedia.decryptFile(encryptedBytes, metadata.keyHex, metadata.nonceHex)
+                    require(metadata.fileUrl.startsWith("https://", ignoreCase = true)) {
+                        "Encrypted media URL must use HTTPS"
+                    }
+                    val encryptedBytes = com.darkwisp.app.relay.HttpClientFactory.fetchBoundedBytes(
+                        url = metadata.fileUrl,
+                        maxBytes = 25 * 1024 * 1024,
+                        client = mediaHttpClient,
+                        limitErrorMessage = "Encrypted media exceeds 25 MB limit"
+                    )
+                    if (metadata.encryptedHash.isNotBlank()) {
+                        val encSha = com.darkwisp.app.nostr.Blossom.sha256Hex(encryptedBytes)
+                        require(encSha.equals(metadata.encryptedHash, ignoreCase = true)) {
+                            "Encrypted media hash mismatch"
+                        }
+                    }
+                    val plain = EncryptedMedia.decryptFile(encryptedBytes, metadata.keyHex, metadata.nonceHex)
+                    if (metadata.originalHash.isNotBlank()) {
+                        val origSha = com.darkwisp.app.nostr.Blossom.sha256Hex(plain)
+                        require(origSha.equals(metadata.originalHash, ignoreCase = true)) {
+                            "Decrypted media hash mismatch"
+                        }
+                    }
+                    plain
                 }
                 val bmp = BitmapFactory.decodeByteArray(decrypted, 0, decrypted.size)
                 if (bmp != null) {
