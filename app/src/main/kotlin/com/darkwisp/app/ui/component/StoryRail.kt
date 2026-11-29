@@ -179,7 +179,7 @@ fun StoryRail(
                     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(64.dp)) {
                         StoryRingAvatar(
                             imageUrl = myProfile?.picture,
-                            size = 40.dp,
+                            size = 38.dp,
                             hasStories = false,
                             hasUnseen = false,
                             showAddBadge = true,
@@ -200,7 +200,7 @@ fun StoryRail(
                         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(64.dp)) {
                             StoryRingAvatar(
                                 imageUrl = myProfile?.picture,
-                                size = 40.dp,
+                                size = 38.dp,
                                 hasStories = true,
                                 hasUnseen = myGroup.hasUnseen,
                                 showAddBadge = false,
@@ -226,12 +226,12 @@ fun StoryRail(
 
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.width(72.dp)
+                    modifier = Modifier.width(64.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         StoryRingAvatar(
                             imageUrl = profile?.picture,
-                            size = 58.dp,
+                            size = 38.dp,
                             hasStories = true,
                             hasUnseen = group.hasUnseen,
                             onClick = { onOpenGroup(group) }
@@ -255,7 +255,7 @@ fun StoryRail(
                             }
                         }
                     }
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(2.dp))
                     Text(
                         text = label,
                         style = MaterialTheme.typography.labelSmall,
@@ -278,12 +278,11 @@ fun StoryRail(
                             .width(64.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .clickable(onClick = onOpenManager)
-                            .padding(vertical = 4.dp)
-                    ) {
+                            ) {
                         Surface(
                             shape = CircleShape,
                             color = MaterialTheme.colorScheme.surfaceVariant,
-                            modifier = Modifier.size(56.dp)
+                            modifier = Modifier.size(38.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
@@ -294,7 +293,7 @@ fun StoryRail(
                                 )
                             }
                         }
-                        Spacer(Modifier.height(4.dp))
+                        Spacer(Modifier.height(2.dp))
                         Text(
                             text = if (dueCount > 0) stringResource(R.string.story_rail_cleanup_count, dueCount) else stringResource(R.string.story_rail_archive),
                             style = MaterialTheme.typography.labelSmall,
@@ -387,8 +386,6 @@ fun StoryManagementSheet(
             statusBanner?.let { msg ->
                 Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
             }
-
-            HorizontalDivider()
 
             if (trackedStories.isEmpty()) {
                 Text(

@@ -296,11 +296,21 @@ class BlossomRepository(private val context: Context, pubkeyHex: String? = null)
             .delete()
             .header("Authorization", authHeader)
             .build()
-        runCatching {
-            httpClient.newCall(request).execute().use { response ->
-                response.isSuccessful || response.code == 404
-            }
-        }.getOrDefault(false)
+        val deletionClient = com.darkwisp.app.relay.HttpClientFactory.createHttpClient(
+            connectTimeoutSeconds = 30,
+            readTimeoutSeconds = 60,
+            writeTimeoutSeconds = 60,
+            followRedirects = false
+        )
+        try {
+            runCatching {
+                deletionClient.newCall(request).execute().use { response ->
+                    response.isSuccessful || response.code == 404
+                }
+            }.getOrDefault(false)
+        } finally {
+            com.darkwisp.app.relay.HttpClientFactory.safeShutdownClient(deletionClient)
+        }
     }
 
     companion object {
