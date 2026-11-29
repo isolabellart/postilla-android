@@ -93,6 +93,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.coroutines.Dispatchers
@@ -385,6 +386,8 @@ data class CommunityAdminSnapshot(
     val guestbookActivity: List<GuestbookEntry> = emptyList(),
 )
 
+data class CommunityChannelPlacement(val section: String = "", val order: Int = 0)
+
 data class CommunityIntegrationSettings(
     val githubRepo: String = "",
     val releaseUrl: String = "",
@@ -479,6 +482,7 @@ class ConcordCommunityRepository(
         val messageExpirationSeconds: Long = 0L,
         val integrations: CommunityIntegrationSettings = CommunityIntegrationSettings(),
         val postillaPaused: Boolean = false,
+        val channelLayout: Map<String, CommunityChannelPlacement> = emptyMap(),
     ) {
         val isControlReadComplete: Boolean get() = controlRead.isComplete
         val hasControlReadQuorum: Boolean get() = controlRead.hasQuorum
@@ -957,6 +961,76 @@ class ConcordCommunityRepository(
         return runCatching {
             ConcordJson.instance.parseToJsonElement(content).jsonObject["message_expiration"]?.jsonPrimitive?.longOrNull
         }.getOrNull()?.takeIf { it > 0L } ?: 0L
+    }
+
+    private fun channelLayout(
+        membership: ConcordCommunityListEntry,
+        control: ControlPlaneSnapshot,
+    ): Map<String, CommunityChannelPlacement> {
+        val heads = ConcordCommunityState.authorizedHeads(control.editions, membership.id.hexToByteArray(), membership.owner)
+        val content = heads[membership.id]?.known?.content ?: return emptyMap()
+        return runCatching {
+            val root = ConcordJson.instance.parseToJsonElement(content).jsonObject
+            root["postilla_channel_layout"]?.jsonObject?.mapValues { (_, value) ->
+                val placement = value.jsonObject
+                CommunityChannelPlacement(
+                    section = placement["section"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                    order = placement["order"]?.jsonPrimitive?.intOrNull ?: 0,
+                )
+            }.orEmpty()
+        }.getOrDefault(emptyMap())
+    }
+
+    /** Postilla-only hierarchical ordering; standard Concord channel IDs and permissions remain untouched. */
+    suspend fun updateCommunityChannelLayout(
+        signer: PostillaQuartzSigner,
+        communityId: String,
+        placements: Map<String, CommunityChannelPlacement>,
+    ) {
+        require(placements.size <= 200) { "Too many channels in the layout" }
+        placements.forEach { (id, placement) ->
+            require(id.hexToByteArray().size == 32) { "Invalid channel ID in layout" }
+            require(placement.section.length <= 48) { "Channel section name is too long" }
+            require(placement.order in 0..1000) { "Channel order is outside the allowed range" }
+        }
+        val membership = loadLocalMemberships(signer).firstOrNull { it.id.equals(communityId, ignoreCase = true) }
+            ?: throw IllegalArgumentException("Community membership is not available")
+        val control = loadControlPlaneSnapshot(membership, requireAllResponders = true)
+        require(!control.state.dissolved) { "This community has been dissolved" }
+        require(
+            control.state.authority.isOwner(signer.pubKey) ||
+                control.state.authority.hasPermission(signer.pubKey, ConcordPermissions.MANAGE_CHANNELS),
+        ) { "This account cannot organize Community channels" }
+        val heads = ConcordCommunityState.authorizedHeads(control.editions, membership.id.hexToByteArray(), membership.owner)
+        val currentHead = heads[membership.id]
+        val baseContent = currentHead?.known?.content ?: ConcordJson.encodePreserving(
+            MetadataEntity.serializer(),
+            control.state.metadata ?: MetadataEntity(),
+            null,
+        )
+        val currentObject = ConcordJson.instance.parseToJsonElement(baseContent).jsonObject
+        val layoutObject = JsonObject(
+            placements.mapValues { (_, placement) ->
+                JsonObject(
+                    mapOf(
+                        "section" to JsonPrimitive(placement.section.trim()),
+                        "order" to JsonPrimitive(placement.order),
+                    ),
+                )
+            },
+        )
+        val updatedObject = JsonObject(currentObject + ("postilla_channel_layout" to layoutObject))
+        publishControlEdition(
+            signer = signer,
+            membership = membership,
+            control = control,
+            entityKind = ControlEntityKind.METADATA,
+            entityId = membership.id.hexToByteArray(),
+            content = updatedObject.toString(),
+            permission = ConcordPermissions.MANAGE_CHANNELS,
+            previousVersion = currentHead?.version,
+            previousHash = currentHead?.hashHex,
+        )
     }
 
     private fun postillaPaused(
@@ -3312,6 +3386,7 @@ class ConcordCommunityRepository(
             messageExpirationSeconds = messageExpirationSeconds(membership, control),
             integrations = integrationSettings(membership, control),
             postillaPaused = postillaPaused(membership, control),
+            channelLayout = channelLayout(membership, control),
         )
     }
 
