@@ -8,6 +8,8 @@ import com.darkwisp.app.nostr.ClientMessage
 import com.darkwisp.app.nostr.Filter
 import com.darkwisp.app.nostr.NostrEvent
 import com.darkwisp.app.nostr.Nip88
+import com.darkwisp.app.nostr.Bolt11
+import java.security.MessageDigest
 import com.darkwisp.app.relay.RelayPool
 import com.vitorpamplona.quartz.concord.cord03Channels.ChannelChat
 import com.vitorpamplona.quartz.concord.cord03Channels.tags.MsTag
@@ -134,6 +136,10 @@ data class ConcordChatMessage(
     val createdAt: Long,
     val imageAttachments: List<ConcordImageAttachment> = emptyList(),
     val fileAttachments: List<ConcordFileAttachment> = emptyList(),
+    val zapPaymentHash: String? = null,
+    val zapTargetEventId: String? = null,
+    val zapRecipientPubkey: String? = null,
+    val zapAmountMsats: Long? = null,
     val kind: Int = 9,
     val replyToId: String? = null,
     val rootId: String? = null,
@@ -275,7 +281,7 @@ class ConcordChatRepository(
         createdAt: Long = System.currentTimeMillis() / 1000,
     ): ConcordChatMessage? {
         val message = text.trim()
-        require(message.isNotEmpty() || imetas.isNotEmpty() || kind == Nip88.KIND_POLL_RESPONSE || kind == 1740) { "Message cannot be empty" }
+        require(message.isNotEmpty() || imetas.isNotEmpty() || kind == Nip88.KIND_POLL_RESPONSE || kind == 1740 || kind == 9735) { "Message cannot be empty" }
         val channelEpoch = privateChannelEpoch ?: epoch
         val channelKey = channelKey(communityRootHex, channelIdHex, epoch, privateChannelKeyHex, privateChannelEpoch)
         val expirationAt = expirationSeconds?.takeIf { it > 0L && kind != 5 && kind != 1740 }?.let { createdAt + it }
@@ -1075,6 +1081,26 @@ class ConcordChatRepository(
             .apply()
     }
 
+    /** Verify a CORD private zap locally: BOLT11 amount and SHA-256(preimage) must match. */
+    private fun verifyPrivateZapRumor(rumor: Event): String? {
+        if (rumor.kind != 9735) return null
+        val bolt11 = rumor.tags.firstOrNull { it.firstOrNull() == "bolt11" }?.getOrNull(1) ?: return null
+        val preimage = rumor.tags.firstOrNull { it.firstOrNull() == "preimage" }?.getOrNull(1) ?: return null
+        val amount = rumor.tags.firstOrNull { it.firstOrNull() == "amount" }?.getOrNull(1)?.toLongOrNull() ?: return null
+        val target = rumor.tags.firstOrNull { it.firstOrNull() == "e" }?.getOrNull(1) ?: return null
+        val recipient = rumor.tags.firstOrNull { it.firstOrNull() == "p" }?.getOrNull(1) ?: return null
+        val targetKind = rumor.tags.firstOrNull { it.firstOrNull() == "k" }?.getOrNull(1)?.toIntOrNull() ?: return null
+        if (!Regex("^[0-9a-f]{64}$").matches(preimage)) return null
+        if (!Regex("^[0-9a-f]{64}$").matches(target) || !Regex("^[0-9a-f]{64}$").matches(recipient)) return null
+        if (targetKind < 0 || amount <= 0L) return null
+        val decoded = Bolt11.decode(bolt11) ?: return null
+        if (decoded.isExpired() || decoded.amountSats == null || decoded.amountSats * 1000L != amount) return null
+        val paymentHash = decoded.paymentHash?.lowercase() ?: return null
+        val digest = MessageDigest.getInstance("SHA-256").digest(preimage.hexToByteArray())
+            .joinToString("") { "%02x".format(it) }
+        return paymentHash.takeIf { it.equals(digest, ignoreCase = true) }
+    }
+
     private fun isExpiredRumor(
         outer: NostrEvent,
         planes: List<ConcordChatReadPlane>,
@@ -1171,7 +1197,7 @@ class ConcordChatRepository(
                             envelope,
                             channelIdHex,
                             plane.channelEpoch,
-                            ChannelChat.CHAT_KINDS + setOf(Nip88.KIND_POLL, Nip88.KIND_POLL_RESPONSE, 1740),
+                            ChannelChat.CHAT_KINDS + setOf(Nip88.KIND_POLL, Nip88.KIND_POLL_RESPONSE, 1740, 9735),
                         ) ?: return@runCatching null
                         acceptReadPlanePost(rumor, channelIdHex, plane)
                     } else {
@@ -1180,7 +1206,7 @@ class ConcordChatRepository(
                             channelIdHex,
                             plane.channelEpoch,
                             writer.window.epoch,
-                            ChannelChat.CHAT_KINDS + setOf(Nip88.KIND_POLL, Nip88.KIND_POLL_RESPONSE, 1740),
+                            ChannelChat.CHAT_KINDS + setOf(Nip88.KIND_POLL, Nip88.KIND_POLL_RESPONSE, 1740, 9735),
                         ) ?: return@runCatching null
                         acceptWriterPost(rumor, channelIdHex, plane, writer)
                     }
@@ -1188,6 +1214,7 @@ class ConcordChatRepository(
             }
             .firstOrNull() ?: return null
 
+        val zapPaymentHash = if (opened.kind == 9735) verifyPrivateZapRumor(opened) ?: return null else null
         val expiresAt = opened.tags.firstOrNull { it.firstOrNull() == "expiration" }?.getOrNull(1)?.toLongOrNull()
         if (expiresAt != null && expiresAt <= System.currentTimeMillis() / 1000) return null
 
@@ -1222,6 +1249,10 @@ class ConcordChatRepository(
             createdAt = opened.createdAt,
             imageAttachments = ChannelChat.encryptedImagesOf(opened).filter { it.mimeType?.startsWith("image/", ignoreCase = true) != false },
             fileAttachments = fileAttachments,
+            zapPaymentHash = zapPaymentHash,
+            zapTargetEventId = opened.tags.firstOrNull { it.firstOrNull() == "e" }?.getOrNull(1).takeIf { opened.kind == 9735 },
+            zapRecipientPubkey = opened.tags.firstOrNull { it.firstOrNull() == "p" }?.getOrNull(1).takeIf { opened.kind == 9735 },
+            zapAmountMsats = opened.tags.firstOrNull { it.firstOrNull() == "amount" }?.getOrNull(1)?.toLongOrNull().takeIf { opened.kind == 9735 },
             kind = opened.kind,
             replyToId = replyTo,
             rootId = root,
