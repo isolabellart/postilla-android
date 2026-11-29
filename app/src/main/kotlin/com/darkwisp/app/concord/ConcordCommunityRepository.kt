@@ -429,6 +429,9 @@ class ConcordCommunityRepository(
         val inviteUrl: String,
         val linkSigner: String,
         val communityId: String,
+        val owner: String,
+        val rootEpoch: Long,
+        val sharerRank: Int,
         val name: String,
         val description: String?,
         val icon: ImagePointer?,
@@ -3098,6 +3101,14 @@ class ConcordCommunityRepository(
             token = parsed.fragment.token,
         )
         val invite = (status as? InviteBundleStatus.Live)?.invite ?: return null
+        val linkSigner = parsed.linkSignerPubKey.lowercase()
+        val creatorPubkey = invite.creatorNpub?.let { npub ->
+            (Nip19Parser.uriToRoute(npub)?.entity as? NPub)?.hex?.lowercase()
+        }
+        // Armada only lists an invite when its signer is the owner or the creator
+        // explicitly recorded in the verified CORD-05 bundle.
+        if (linkSigner != invite.owner.lowercase() && linkSigner != creatorPubkey) return null
+        val sharerRank = if (linkSigner == invite.owner.lowercase()) 0 else 1
         // The invite carries the join material and avatar fallback; descriptive metadata
         // and the banner live in the public Control Plane and must be read from its
         // authenticated owner-rooted edition, not guessed from the listing announcement.
@@ -3122,8 +3133,11 @@ class ConcordCommunityRepository(
         val metadata = controlPreview?.state?.metadata
         return PublicCommunityPreview(
             inviteUrl = inviteUrl,
-            linkSigner = parsed.linkSignerPubKey.lowercase(),
+            linkSigner = linkSigner,
             communityId = invite.communityId,
+            owner = invite.owner.lowercase(),
+            rootEpoch = invite.rootEpoch,
+            sharerRank = sharerRank,
             name = metadata?.name?.takeIf { it.isNotBlank() } ?: invite.name.ifBlank { invite.communityId.take(12) },
             description = metadata?.description,
             icon = metadata?.icon ?: invite.icon,
