@@ -1183,23 +1183,22 @@ class ConcordCommunityRepository(
             label = "community-moderation-reports",
             requireAllResponders = false,
         )
-        return fetched.events.mapNotNull { event ->
+        return fetched.mapNotNull { event ->
             runCatching {
-                val verified = Event.fromJson(event.toJson())
-                if (!verified.verify()) return@runCatching null
-                val tags = verified.tags
+                if (!event.verifySignature()) return@runCatching null
+                val tags = event.tags
                 val communityTag = tags.firstOrNull { it.size >= 2 && it[0] == "d" }?.get(1)
                 if (!communityTag.equals(communityId, ignoreCase = true)) return@runCatching null
                 val eTag = tags.firstOrNull { it.size >= 2 && it[0] == "e" } ?: return@runCatching null
                 val pTag = tags.firstOrNull { it.size >= 2 && it[0] == "p" } ?: return@runCatching null
                 CommunityReport(
-                    reportEventId = verified.id,
-                    reporterPubkey = verified.pubKey,
+                    reportEventId = event.id,
+                    reporterPubkey = event.pubkey,
                     reportedPubkey = pTag[1],
                     targetEventId = eTag[1],
                     category = eTag.getOrNull(2) ?: pTag.getOrNull(2) ?: "unspecified",
-                    reason = verified.content,
-                    createdAt = verified.createdAt,
+                    reason = event.content,
+                    createdAt = event.created_at,
                 )
             }.getOrNull()
         }.sortedByDescending { it.createdAt }
@@ -1240,7 +1239,7 @@ class ConcordCommunityRepository(
             label = "community-admin-guestbook",
             requireAllResponders = false,
         )
-        val activity = fetched.events.mapNotNull { outer ->
+        val activity = fetched.mapNotNull { outer ->
             runCatching {
                 val opened = ConcordStreamEnvelope.open(Event.fromJson(outer.toJson()), guestbookKey)
                 Guestbook.parse(opened.rumor)
