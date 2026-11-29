@@ -224,7 +224,7 @@ fun Nip29GroupsScreen(
                             items(joinedGroups, key = { "${it.relayUrl}|${it.groupId}" }) { group ->
                                 val key = "${group.relayUrl}|${group.groupId}"
                                 GroupEntryRow(group.relayUrl, group.groupId, group.metadata, group.members, key in savedKeys,
-                                    { toggleSaved(key) }, { onOpenGroup(group.relayUrl, group.groupId) },
+                                    { toggleSaved(key) }, { onOpenGroup(group.relayUrl, group.groupId, null) },
                                     { relay, id -> viewModel.fetchGroupPreview(relay, id) }, eventRepository)
                             }
                             items(savedOnly, key = { "${it.relayUrl}|${it.groupId}" }) { saved ->
