@@ -28,6 +28,7 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 
 class NwcRepository(private val context: Context, private val relayPool: RelayPool? = null, pubkeyHex: String? = null) : WalletProvider {
+    override val supportsPreimage: Boolean = true
     private val TAG = "NwcRepository"
 
     private val masterKey = MasterKey.Builder(context)
