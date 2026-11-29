@@ -206,6 +206,29 @@ class SocialActionManager(
         publishMuteList()
     }
 
+    /**
+     * Publish a NIP-56 report for a message explicitly selected by the user.
+     * Concord message identifiers are private rumor IDs; the caller must obtain
+     * confirmation before invoking this because the report itself is public.
+     */
+    fun reportConcordMessage(authorPubkey: String, rumorId: String, rumorKind: Int = 9, reason: String = "spam") {
+        val signer = getSigner() ?: return
+        val author = authorPubkey.trim().lowercase()
+        val eventId = rumorId.trim().lowercase()
+        if (author.isBlank() || eventId.isBlank()) return
+        scope.launch {
+            val tags = listOf(
+                listOf("e", eventId, reason),
+                listOf("p", author, reason),
+                listOf("k", rumorKind.toString()),
+            )
+            val report = signer.signEvent(kind = 1984, content = "", tags = tags)
+            relayPool.publishWithConfirmation(report.id) {
+                relayPool.sendToWriteRelays(ClientMessage.event(report))
+            }
+        }
+    }
+
     fun unblockUser(pubkey: String) {
         muteRepo.unblockUser(pubkey)
         publishMuteList()
