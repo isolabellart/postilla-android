@@ -211,7 +211,7 @@ class SocialActionManager(
      * Concord message identifiers are private rumor IDs; the caller must obtain
      * confirmation before invoking this because the report itself is public.
      */
-    fun reportConcordMessage(authorPubkey: String, rumorId: String, rumorKind: Int = 9, reason: String = "spam") {
+    fun reportConcordMessage(communityId: String, authorPubkey: String, rumorId: String, rumorKind: Int = 9, reason: String = "spam") {
         val signer = getSigner() ?: return
         val author = authorPubkey.trim().lowercase()
         val eventId = rumorId.trim().lowercase()
@@ -221,6 +221,7 @@ class SocialActionManager(
                 listOf("e", eventId, reason),
                 listOf("p", author, reason),
                 listOf("k", rumorKind.toString()),
+                listOf("d", communityId.trim().lowercase()),
             )
             val report = signer.signEvent(kind = 1984, content = "", tags = tags)
             relayPool.publishWithConfirmation(report.id) {
