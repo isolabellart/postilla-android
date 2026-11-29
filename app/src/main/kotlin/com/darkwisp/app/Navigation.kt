@@ -2176,6 +2176,25 @@ fun WispNavHost(
         ) { backStackEntry ->
             val communityId = backStackEntry.arguments?.getString("communityId") ?: return@composable
             var concordZapTargetPubkey by remember(communityId) { mutableStateOf<String?>(null) }
+            var concordZapTargetChannelId by remember(communityId) { mutableStateOf("") }
+            var concordZapTargetMessageId by remember(communityId) { mutableStateOf("") }
+            var concordZapTargetKind by remember(communityId) { mutableStateOf(9) }
+            var concordZapProgress by remember(communityId) { mutableStateOf(false) }
+            var concordZapError by remember(communityId) { mutableStateOf<String?>(null) }
+            var showConcordZapError by remember(communityId) { mutableStateOf(false) }
+            var showPendingConcordZap by remember(communityId) { mutableStateOf(false) }
+            data class PendingConcordZap(
+                val recipient: String,
+                val channelId: String,
+                val targetId: String,
+                val targetKind: Int,
+                val amountMsats: Long,
+                val bolt11: String,
+                val preimage: String,
+                val comment: String,
+            )
+            var pendingConcordZap by remember(communityId) { mutableStateOf<PendingConcordZap?>(null) }
+            val concordZapScope = rememberCoroutineScope()
             val concordResolvedEmojis by feedViewModel.customEmojiRepo.resolvedEmojis.collectAsState()
             val concordUnicodeEmojis by feedViewModel.customEmojiRepo.sortedUnicodeEmojis.collectAsState()
             var showConcordEmojiLibrary by remember(communityId) { mutableStateOf(false) }
@@ -2185,27 +2204,130 @@ fun WispNavHost(
                 ZapDialog(
                     isWalletConnected = feedViewModel.activeWalletProvider.hasConnection(),
                     onDismiss = { concordZapTargetPubkey = null },
-                    onZap = { amountMsats, message, isAnonymous, _ ->
+                    onZap = { amountMsats, message, _, _ ->
                         val recipient = concordZapTargetPubkey ?: return@ZapDialog
+                        val targetChannel = concordZapTargetChannelId
+                        val targetMessage = concordZapTargetMessageId
+                        val targetKind = concordZapTargetKind
                         concordZapTargetPubkey = null
-                        // Concord messages are encrypted stream rumors, not public note events.
-                        // Zap the author without attaching the hidden message ID to a public receipt.
-                        feedViewModel.socialActions.sendZapToPubkey(
-                            pubkey = recipient,
-                            amountMsats = amountMsats,
-                            message = message,
-                            isAnonymous = isAnonymous,
-                            rumorId = null,
-                            isPrivate = false,
-                        )
+                        concordZapScope.launch {
+                            concordZapProgress = true
+                            concordZapError = null
+                            try {
+                                val profile = feedViewModel.eventRepo.getProfileData(recipient)
+                                    ?: throw IllegalStateException("Profilo destinatario non disponibile")
+                                val lud16 = profile.lud16?.takeIf { it.isNotBlank() }
+                                    ?: throw IllegalStateException("Il destinatario non ha un indirizzo Lightning (lud16)")
+                                val payment = feedViewModel.zapSender.payConcordPrivateZap(lud16, amountMsats).getOrThrow()
+                                val sent = runCatching {
+                                    concordCommunityViewModel.sendPrivateZapReceipt(
+                                        communityId = communityId,
+                                        channelId = targetChannel,
+                                        recipientPubkey = recipient,
+                                        targetEventId = targetMessage,
+                                        targetKind = targetKind,
+                                        amountMsats = payment.amountMsats,
+                                        bolt11 = payment.bolt11,
+                                        preimage = payment.preimage,
+                                        comment = message,
+                                        signer = activeSigner,
+                                    )
+                                }.getOrNull()
+                                if (sent == null) {
+                                    pendingConcordZap = PendingConcordZap(
+                                        recipient = recipient,
+                                        channelId = targetChannel,
+                                        targetId = targetMessage,
+                                        targetKind = targetKind,
+                                        amountMsats = payment.amountMsats,
+                                        bolt11 = payment.bolt11,
+                                        preimage = payment.preimage,
+                                        comment = message,
+                                    )
+                                    showPendingConcordZap = true
+                                } else {
+                                    android.widget.Toast.makeText(context, "Zap privato inviato", android.widget.Toast.LENGTH_SHORT).show()
+                                }
+                            } catch (error: Exception) {
+                                concordZapError = error.message ?: "Invio dello Zap privato non riuscito"
+                                showConcordZapError = true
+                            } finally {
+                                concordZapProgress = false
+                            }
+                        }
                     },
                     onGoToWallet = { navController.navigate(Routes.WALLET) },
                     zapPrefsRepo = feedViewModel.zapPrefs,
-                    canPrivateZap = false,
+                    canPrivateZap = feedViewModel.activeWalletProvider.supportsPreimage,
+                    forcePrivate = true,
                     recipientPubkey = recipientPubkey,
                     recipientHasLud16 = zapRecipientHasLud16(feedViewModel, recipientPubkey),
                     fetchPaymentTargets = feedViewModel::fetchPaymentTargets,
                     profileLookup = { feedViewModel.profileRepo.get(it) },
+                )
+            }
+
+            if (concordZapProgress) {
+                androidx.compose.material3.AlertDialog(
+                    onDismissRequest = {},
+                    title = { Text("Invio Zap privato") },
+                    text = { Column { CircularProgressIndicator(); Text("Pagamento Lightning e verifica della preimage…") } },
+                    confirmButton = {},
+                )
+            }
+
+            if (showPendingConcordZap && pendingConcordZap != null) {
+                val pending = pendingConcordZap!!
+                androidx.compose.material3.AlertDialog(
+                    onDismissRequest = { showPendingConcordZap = false },
+                    title = { Text("Pagamento completato") },
+                    text = { Text("Il wallet ha regolato il pagamento, ma Postilla non ha ancora ricevuto conferma della pubblicazione della ricevuta privata. Puoi ritentare senza pagare di nuovo.") },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                concordZapScope.launch {
+                                    concordZapProgress = true
+                                    try {
+                                        val sent = concordCommunityViewModel.sendPrivateZapReceipt(
+                                            communityId = communityId,
+                                            channelId = pending.channelId,
+                                            recipientPubkey = pending.recipient,
+                                            targetEventId = pending.targetId,
+                                            targetKind = pending.targetKind,
+                                            amountMsats = pending.amountMsats,
+                                            bolt11 = pending.bolt11,
+                                            preimage = pending.preimage,
+                                            comment = pending.comment,
+                                            signer = activeSigner,
+                                        )
+                                        if (sent != null) {
+                                            pendingConcordZap = null
+                                            showPendingConcordZap = false
+                                            android.widget.Toast.makeText(context, "Ricevuta Zap privata pubblicata", android.widget.Toast.LENGTH_SHORT).show()
+                                        } else {
+                                            concordZapError = "Nessun relay ha confermato la ricevuta. Riprova più tardi."
+                                            showConcordZapError = true
+                                        }
+                                    } catch (error: Exception) {
+                                        concordZapError = error.message ?: "Pubblicazione della ricevuta non riuscita"
+                                        showConcordZapError = true
+                                    } finally {
+                                        concordZapProgress = false
+                                    }
+                                }
+                            },
+                        ) { Text("Riprova pubblicazione") }
+                    },
+                    dismissButton = { TextButton(onClick = { showPendingConcordZap = false }) { Text("Più tardi") } },
+                )
+            }
+
+            if (showConcordZapError) {
+                androidx.compose.material3.AlertDialog(
+                    onDismissRequest = { showConcordZapError = false },
+                    title = { Text("Zap privato") },
+                    text = { Text(concordZapError ?: "Operazione non riuscita") },
+                    confirmButton = { TextButton(onClick = { showConcordZapError = false }) { Text("Chiudi") } },
                 )
             }
 
@@ -2217,7 +2339,14 @@ fun WispNavHost(
                 translationRepository = feedViewModel.translationRepo,
                 blossomRepository = feedViewModel.blossomRepo,
                 onBack = { navController.popBackStack() },
-                onZapAuthor = { concordZapTargetPubkey = it },
+                onZapMessage = { community, channel, recipient, messageId, kind ->
+                    if (community == communityId) {
+                        concordZapTargetChannelId = channel
+                        concordZapTargetMessageId = messageId
+                        concordZapTargetKind = kind
+                        concordZapTargetPubkey = recipient
+                    }
+                },
                 onOpenProfile = { navController.navigate("profile/$it") },
                 onBlockAuthor = { feedViewModel.blockUser(it) },
                 onReportMessage = { community, author, rumorId, kind ->
