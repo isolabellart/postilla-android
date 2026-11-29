@@ -200,6 +200,8 @@ fun ConcordRoomScreen(
     val inviteLinksByCommunity by viewModel.inviteLinksByCommunity.collectAsState()
     val inviteLinksState = inviteLinksByCommunity[communityId] ?: ConcordCommunityViewModel.InviteLinksState(communityId = communityId)
     val communityIcons by viewModel.communityIcons.collectAsState()
+    val communityBanners by viewModel.communityBanners.collectAsState()
+    val hubDirectory by viewModel.hubDirectory.collectAsState()
     val communityIcon = communityIcons[communityId]
     val community = communities.firstOrNull { it.id == communityId }
     val isCommunityAdmin = rolesState.canManageRoles || membersState.members.any { it.pubkey == signer?.pubkeyHex && it.isOwner }
@@ -550,6 +552,10 @@ fun ConcordRoomScreen(
 
     LaunchedEffect(communityId, selectedChannelId) {
         if (selectedChannelId.isNotBlank()) viewModel.markChannelRead(communityId, selectedChannelId)
+    }
+
+    LaunchedEffect(communityId) {
+        viewModel.loadCommunityBanner(communityId)
     }
 
     LaunchedEffect(communityId, community) {
@@ -2119,16 +2125,22 @@ fun ConcordRoomScreen(
 
     if (showCommunityInfoDialog) {
         val owner = membersState.members.firstOrNull { it.isOwner }
+        val ownerProfile = owner?.let { eventRepository.getProfileData(it.pubkey) }
+        val publiclyDiscovered = hubDirectory.entries.any { it.preview.communityId.equals(communityId, ignoreCase = true) }
         AlertDialog(
             onDismissRequest = { showCommunityInfoDialog = false },
             title = { Text(community?.name ?: "Community") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.heightIn(max = 520.dp)) {
+                    communityBanners[communityId]?.let {
+                        AsyncImage(model = it, contentDescription = "Banner Community", modifier = Modifier.fillMaxWidth().height(116.dp), contentScale = ContentScale.Crop)
+                    }
                     communityIcon?.let {
                         AsyncImage(model = it, contentDescription = "Avatar Community", modifier = Modifier.size(72.dp))
                     }
                     Text(community?.description?.takeIf { it.isNotBlank() } ?: "Nessuna descrizione disponibile")
-                    Text("Proprietario: " + (owner?.pubkey?.take(16)?.plus("…") ?: "Non ancora sincronizzato"))
+                    Text("Proprietario: " + (ownerProfile?.displayString ?: owner?.pubkey?.take(16)?.plus("…") ?: "Non ancora sincronizzato"))
+                    Text("Directory pubblica: " + if (publiclyDiscovered) "Presente" else "Non presente nei relay consultati")
                     Text("Membri: " + if (membersState.members.isNotEmpty()) membersState.members.size.toString() else "Non disponibili")
                     Text("Canali: " + visibleChannels.joinToString(" · ") { it.name }.ifBlank { "Non disponibili" })
                     Text("Messaggi effimeri: " + when (messageExpirationByCommunity[communityId] ?: 0L) { 86_400L -> "1 giorno"; 604_800L -> "7 giorni"; 2_592_000L -> "30 giorni"; else -> "Disattivati" })
