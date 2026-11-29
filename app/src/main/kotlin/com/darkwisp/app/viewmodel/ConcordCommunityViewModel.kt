@@ -943,6 +943,7 @@ class ConcordCommunityViewModel(app: Application) : AndroidViewModel(app) {
         imetas: List<IMetaTag> = emptyList(),
         replyTo: ConcordChatMessage? = null,
         inlineReply: Boolean = false,
+        kind: Int = 9,
     ): ConcordChatMessage? {
         val activeSigner = signer ?: return null
         val requestedOwner = activeSigner.pubkeyHex.lowercase()
@@ -991,6 +992,7 @@ class ConcordCommunityViewModel(app: Application) : AndroidViewModel(app) {
             channelIdHex = channelId,
             epoch = entry.rootEpoch,
             text = text,
+            kind = kind,
             privateChannelKeyHex = channelInfo.privateKeyHex,
             privateChannelEpoch = channelInfo.privateChannelEpoch,
             communityRelays = communityRelayTargets(communityId, entry),
