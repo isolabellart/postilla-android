@@ -91,6 +91,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.coroutines.Dispatchers
@@ -368,6 +369,11 @@ internal fun concordHasDirectInviteKeyCatchUp(
     invite: CommunityInvite,
 ): Boolean = ConcordInviteVend.catchUpChannelIds(held, invite).isNotEmpty()
 
+data class CommunityIntegrationSettings(
+    val githubRepo: String = "",
+    val releaseUrl: String = "",
+)
+
 class ConcordCommunityRepository(
     context: Context,
     private val relayPool: RelayPool,
@@ -455,6 +461,7 @@ class ConcordCommunityRepository(
         /** Current relay hints from an authenticated, folded Control Plane snapshot. */
         val communityRelays: List<String> = emptyList(),
         val messageExpirationSeconds: Long = 0L,
+        val integrations: CommunityIntegrationSettings = CommunityIntegrationSettings(),
     ) {
         val isControlReadComplete: Boolean get() = controlRead.isComplete
         val hasControlReadQuorum: Boolean get() = controlRead.hasQuorum
@@ -933,6 +940,90 @@ class ConcordCommunityRepository(
         return runCatching {
             ConcordJson.instance.parseToJsonElement(content).jsonObject["message_expiration"]?.jsonPrimitive?.longOrNull
         }.getOrNull()?.takeIf { it > 0L } ?: 0L
+    }
+
+    private fun integrationSettings(
+        membership: ConcordCommunityListEntry,
+        control: ControlPlaneSnapshot,
+    ): CommunityIntegrationSettings {
+        val heads = ConcordCommunityState.authorizedHeads(
+            control.editions,
+            membership.id.hexToByteArray(),
+            membership.owner,
+        )
+        val content = heads[membership.id]?.known?.content ?: return CommunityIntegrationSettings()
+        return runCatching {
+            val root = ConcordJson.instance.parseToJsonElement(content).jsonObject
+            val integration = root["integrations"]?.jsonObject
+            CommunityIntegrationSettings(
+                githubRepo = integration?.get("github_repo")?.jsonPrimitive?.contentOrNull.orEmpty(),
+                releaseUrl = integration?.get("release_url")?.jsonPrimitive?.contentOrNull.orEmpty(),
+            )
+        }.getOrDefault(CommunityIntegrationSettings())
+    }
+
+    /** Postilla extension: preserve integration settings as unknown metadata for other Concord clients. */
+    suspend fun updateCommunityIntegrations(
+        signer: PostillaQuartzSigner,
+        communityId: String,
+        githubRepo: String,
+        releaseUrl: String,
+    ) {
+        val normalizedRepo = githubRepo.trim().trimEnd('/')
+        val normalizedRelease = releaseUrl.trim()
+        if (normalizedRepo.isNotBlank()) {
+            require(Regex("^https://github\\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$").matches(normalizedRepo)) {
+                "Inserisci un repository GitHub pubblico nel formato https://github.com/proprietario/repository"
+            }
+        }
+        if (normalizedRelease.isNotBlank()) {
+            require(normalizedRepo.isNotBlank() && normalizedRelease.startsWith("$normalizedRepo/")) {
+                "Il collegamento alle release deve appartenere al repository GitHub indicato"
+            }
+            require(normalizedRelease.startsWith("https://github.com/")) { "Il collegamento alle release deve usare HTTPS su github.com" }
+        }
+
+        val membership = loadLocalMemberships(signer).firstOrNull { it.id.equals(communityId, ignoreCase = true) }
+            ?: throw IllegalArgumentException("Community membership is not available")
+        val control = loadControlPlaneSnapshot(membership, requireAllResponders = true)
+        require(!control.state.dissolved) { "This community has been dissolved" }
+        require(
+            control.state.authority.isOwner(signer.pubKey) ||
+                control.state.authority.hasPermission(signer.pubKey, ConcordPermissions.MANAGE_METADATA),
+        ) { "This account cannot manage Community metadata" }
+        val heads = ConcordCommunityState.authorizedHeads(control.editions, membership.id.hexToByteArray(), membership.owner)
+        val currentHead = heads[membership.id]
+        val baseContent = currentHead?.known?.content ?: ConcordJson.encodePreserving(
+            MetadataEntity.serializer(),
+            control.state.metadata ?: MetadataEntity(),
+            null,
+        )
+        val currentObject = ConcordJson.instance.parseToJsonElement(baseContent).jsonObject
+        val updatedObject = if (normalizedRepo.isBlank() && normalizedRelease.isBlank()) {
+            JsonObject(currentObject - "integrations")
+        } else {
+            JsonObject(
+                currentObject + (
+                    "integrations" to JsonObject(
+                        mapOf(
+                            "github_repo" to JsonPrimitive(normalizedRepo),
+                            "release_url" to JsonPrimitive(normalizedRelease),
+                        ),
+                    )
+                ),
+            )
+        }
+        publishControlEdition(
+            signer = signer,
+            membership = membership,
+            control = control,
+            entityKind = ControlEntityKind.METADATA,
+            entityId = membership.id.hexToByteArray(),
+            content = updatedObject.toString(),
+            permission = ConcordPermissions.MANAGE_METADATA,
+            previousVersion = currentHead?.version,
+            previousHash = currentHead?.hashHex,
+        )
     }
 
     /** Read the CORD-08 community-wide Chat-plane timer from the authenticated metadata edition. */
@@ -3056,6 +3147,7 @@ class ConcordCommunityRepository(
             communityDescription = control.state.metadata?.description,
             communityRelays = currentCommunityRelays,
             messageExpirationSeconds = messageExpirationSeconds(membership, control),
+            integrations = integrationSettings(membership, control),
         )
     }
 
