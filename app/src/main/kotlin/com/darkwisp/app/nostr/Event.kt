@@ -112,6 +112,12 @@ data class NostrEvent(
 
         fun fromJson(jsonStr: String): NostrEvent = json.decodeFromString(jsonStr)
 
+        fun parseVerifiedOrNull(
+            jsonStr: String,
+            verifier: (NostrEvent) -> Boolean = { it.verifySignature() }
+        ): NostrEvent? =
+            runCatching { fromJson(jsonStr).takeIf(verifier) }.getOrNull()
+
         fun fromJsonArray(array: JsonArray): NostrEvent {
             return NostrEvent(
                 id = array.jsonArray[0].let {
@@ -217,6 +223,9 @@ fun String.toNpub(): String = Nip19.npubEncode(hexToByteArray())
 fun String.hexToByteArray(): ByteArray {
     require(length % 2 == 0) { "Hex string must have even length" }
     return ByteArray(length / 2) { i ->
-        ((Character.digit(this[i * 2], 16) shl 4) + Character.digit(this[i * 2 + 1], 16)).toByte()
+        val hi = Character.digit(this[i * 2], 16)
+        val lo = Character.digit(this[i * 2 + 1], 16)
+        require(hi >= 0 && lo >= 0) { "Invalid hex character at index ${i * 2}" }
+        ((hi shl 4) + lo).toByte()
     }
 }

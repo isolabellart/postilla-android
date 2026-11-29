@@ -51,12 +51,7 @@ class ZapSender(
         }
         val invoice = Nip57.fetchConcordPrivateZapInvoice(payInfo.callback, amountMsats, http)
             ?: throw IllegalStateException("Il server LNURL non ha restituito una fattura")
-        val decoded = Bolt11.decode(invoice)
-            ?: throw IllegalStateException("Fattura Lightning non valida")
-        require(!decoded.isExpired()) { "La fattura Lightning è già scaduta" }
-        require(decoded.amountSats != null && decoded.amountSats * 1000L == amountMsats) {
-            "L'importo della fattura non corrisponde allo Zap richiesto"
-        }
+        val decoded = verifyZapInvoice(invoice, amountMsats).getOrThrow()
         val paymentHash = decoded.paymentHash?.lowercase()
             ?: throw IllegalStateException("La fattura non contiene un payment hash")
         val payment = wallet.payInvoice(invoice).getOrThrow()
@@ -116,6 +111,18 @@ class ZapSender(
                 }
             }
             prefs?.edit()?.putString(paymentHash, recipientPubkey)?.apply()
+        }
+
+        internal fun verifyZapInvoice(bolt11: String, expectedAmountMsats: Long): Result<Bolt11.DecodedInvoice> {
+            val decoded = Bolt11.decode(bolt11)
+                ?: return Result.failure(IllegalStateException("Fattura Lightning non valida"))
+            if (decoded.isExpired()) {
+                return Result.failure(IllegalStateException("La fattura Lightning è già scaduta"))
+            }
+            if (decoded.amountMsats == null || decoded.amountMsats != expectedAmountMsats) {
+                return Result.failure(IllegalStateException("L'importo della fattura non corrisponde allo Zap richiesto"))
+            }
+            return Result.success(decoded)
         }
 
         private fun recordZap(bolt11: String, recipientPubkey: String) {
@@ -247,6 +254,8 @@ class ZapSender(
         // 3. Fetch invoice from LNURL callback
         val bolt11 = Nip57.fetchInvoice(payInfo.callback, amountMsats, zapRequest, httpClient())
             ?: return Result.failure(Exception("Could not get invoice from lightning provider"))
+
+        verifyZapInvoice(bolt11, amountMsats).onFailure { return Result.failure(it) }
 
         // 4. Record zap recipient for transaction history display
         recordZap(bolt11, recipientPubkey)

@@ -480,8 +480,8 @@ class UserProfileViewModel(app: Application) : AndroidViewModel(app) {
                             // Show the reposted event in profile's root notes and retain the
                             // wrapper IDs/timestamps so a later kind-5 deletion can undo it.
                             if (event.content.isNotBlank()) {
-                                try {
-                                    val inner = NostrEvent.fromJson(event.content)
+                                val inner = NostrEvent.parseVerifiedOrNull(event.content)
+                                if (inner != null) {
                                     eventRepo.cacheEvent(inner)
                                     _repostEventTargets[event.id] = inner.id
                                     _repostEventIdsByTarget.getOrPut(inner.id) { mutableSetOf() }.add(event.id)
@@ -494,7 +494,7 @@ class UserProfileViewModel(app: Application) : AndroidViewModel(app) {
                                     current.add(inner)
                                     current.sortByDescending { _repostSortTime[it.id] ?: it.created_at }
                                     _rootNotes.value = current
-                                } catch (_: Exception) {}
+                                }
                             }
                         }
                         3 -> {
@@ -677,21 +677,17 @@ class UserProfileViewModel(app: Application) : AndroidViewModel(app) {
                 6 -> {
                     if (event.id in _deletedRepostEventIds || event.content.isBlank()) continue
                     if (event.created_at < oldestNoteTimestamp) oldestNoteTimestamp = event.created_at
-                    try {
-                        val inner = NostrEvent.fromJson(event.content)
-                        if (!eventRepo.isEventVisibleToUser(inner)) continue
-                        eventRepo.cacheEvent(inner)
-                        _repostEventTargets[event.id] = inner.id
-                        _repostEventIdsByTarget.getOrPut(inner.id) { mutableSetOf() }.add(event.id)
-                        val times = _repostEventTimes.getOrPut(inner.id) { mutableMapOf() }
-                        times[event.id] = event.created_at
-                        _repostAuthors[inner.id] = event.pubkey
-                        _repostSortTime[inner.id] = times.values.maxOrNull() ?: event.created_at
-                        roots.removeAll { it.id == inner.id }
-                        roots.add(inner)
-                    } catch (_: Exception) {
-                        // Ignore malformed cached repost wrappers; the relay fetch can still supply valid content.
-                    }
+                    val inner = NostrEvent.parseVerifiedOrNull(event.content) ?: continue
+                    if (!eventRepo.isEventVisibleToUser(inner)) continue
+                    eventRepo.cacheEvent(inner)
+                    _repostEventTargets[event.id] = inner.id
+                    _repostEventIdsByTarget.getOrPut(inner.id) { mutableSetOf() }.add(event.id)
+                    val times = _repostEventTimes.getOrPut(inner.id) { mutableMapOf() }
+                    times[event.id] = event.created_at
+                    _repostAuthors[inner.id] = event.pubkey
+                    _repostSortTime[inner.id] = times.values.maxOrNull() ?: event.created_at
+                    roots.removeAll { it.id == inner.id }
+                    roots.add(inner)
                 }
             }
         }

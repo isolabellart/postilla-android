@@ -9,7 +9,10 @@ object Bolt11 {
         val paymentHash: String?,
         val description: String?,
         val expiry: Long,
-        val timestamp: Long
+        val timestamp: Long,
+        val amountMsats: Long? = amountSats?.let {
+            runCatching { Math.multiplyExact(it, 1000L) }.getOrNull()
+        }
     ) {
         fun isExpired(): Boolean {
             val now = System.currentTimeMillis() / 1000
@@ -39,7 +42,8 @@ object Bolt11 {
         if (dataLen < 7 + 104) return null
 
         // Parse amount from HRP
-        val amountSats = parseHrpAmount(hrp)
+        val amountMsats = parseHrpAmountMsats(hrp)
+        val amountSats = amountMsats?.div(1000L)
 
         // Timestamp: first 7 x 5-bit values = 35-bit big-endian unix timestamp
         var timestamp = 0L
@@ -90,22 +94,25 @@ object Bolt11 {
             paymentHash = paymentHash,
             description = description,
             expiry = expiry,
-            timestamp = timestamp
+            timestamp = timestamp,
+            amountMsats = amountMsats
         )
     }
 
-    private fun parseHrpAmount(hrp: String): Long? {
+    private fun parseHrpAmountMsats(hrp: String): Long? {
         val match = hrpAmountRegex.find(hrp) ?: return null
         val amount = match.groupValues[1].toLongOrNull() ?: return null
         val multiplier = match.groupValues[2]
-        return when (multiplier) {
-            "m" -> amount * 100_000
-            "u" -> amount * 100
-            "n" -> amount / 10
-            "p" -> amount / 10_000
-            "" -> amount * 100_000_000
-            else -> null
-        }
+        return runCatching {
+            when (multiplier) {
+                "m" -> Math.multiplyExact(amount, 100_000_000L)
+                "u" -> Math.multiplyExact(amount, 100_000L)
+                "n" -> Math.multiplyExact(amount, 100L)
+                "p" -> if (amount % 10L == 0L) amount / 10L else return null
+                "" -> Math.multiplyExact(amount, 100_000_000_000L)
+                else -> null
+            }
+        }.getOrNull()
     }
 
     /** Convert 5-bit values to 8-bit byte array (bech32 to bytes) */

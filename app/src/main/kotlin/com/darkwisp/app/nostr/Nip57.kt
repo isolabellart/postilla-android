@@ -1,5 +1,7 @@
 package com.darkwisp.app.nostr
 
+import com.darkwisp.app.relay.HttpClientFactory
+import com.darkwisp.app.relay.RelayConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -7,9 +9,10 @@ import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import java.net.URLEncoder
 import java.security.MessageDigest
 
 object Nip57 {
@@ -27,43 +30,33 @@ object Nip57 {
         return event.tags.firstOrNull { it.size >= 2 && it[0] == "e" }?.get(1)
     }
 
+    internal fun parseVerifiedZapRequest(
+        event: NostrEvent,
+        verifier: (NostrEvent) -> Boolean = { it.verifySignature() }
+    ): NostrEvent? {
+        val description = event.tags.firstOrNull { it.size >= 2 && it[0] == "description" }?.get(1)
+            ?: return null
+        return NostrEvent.parseVerifiedOrNull(description, verifier)?.takeIf { it.kind == 9734 }
+    }
+
     /**
      * Extract the zapper's pubkey from a kind 9735 zap receipt.
      * The description tag contains the serialized kind 9734 zap request whose pubkey is the sender.
      */
-    fun getZapperPubkey(event: NostrEvent): String? {
-        val description = event.tags.firstOrNull { it.size >= 2 && it[0] == "description" }?.get(1)
-            ?: return null
-        return try {
-            val zapRequest = NostrEvent.fromJson(description)
-            zapRequest.pubkey.takeIf { it.isNotBlank() }
-        } catch (_: Exception) {
-            null
-        }
-    }
+    fun getZapperPubkey(event: NostrEvent): String? =
+        parseVerifiedZapRequest(event)?.pubkey?.takeIf { it.isNotBlank() }
 
-    fun getZapMessage(event: NostrEvent): String {
-        val description = event.tags.firstOrNull { it.size >= 2 && it[0] == "description" }?.get(1)
-            ?: return ""
-        return try {
-            val zapRequest = NostrEvent.fromJson(description)
-            zapRequest.content
-        } catch (_: Exception) {
-            ""
-        }
-    }
+    fun getZapMessage(event: NostrEvent): String =
+        parseVerifiedZapRequest(event)?.content.orEmpty()
 
     /** Extract the relay URLs from the embedded 9734 zap request's "relays" tag. */
-    fun getZapRequestRelays(event: NostrEvent): List<String> {
-        val description = event.tags.firstOrNull { it.size >= 2 && it[0] == "description" }?.get(1)
-            ?: return emptyList()
-        return try {
-            val zapRequest = NostrEvent.fromJson(description)
-            zapRequest.tags.firstOrNull { it.size >= 2 && it[0] == "relays" }?.drop(1) ?: emptyList()
-        } catch (_: Exception) {
-            emptyList()
-        }
-    }
+    fun getZapRequestRelays(event: NostrEvent): List<String> =
+        parseVerifiedZapRequest(event)
+            ?.tags
+            ?.firstOrNull { it.size >= 2 && it[0] == "relays" }
+            ?.drop(1)
+            ?.filter { RelayConfig.isValidUrl(it) }
+            .orEmpty()
 
     fun getZapAmountSats(event: NostrEvent): Long {
         val bolt11 = event.tags.firstOrNull { it.size >= 2 && it[0] == "bolt11" }?.get(1)
@@ -90,26 +83,68 @@ object Nip57 {
         val nostrPubkey: String?
     )
 
+    private const val MAX_LNURL_RESPONSE_BYTES = 512 * 1024
+
+    internal fun buildLud16Url(lud16: String): HttpUrl? {
+        val parts = lud16.trim().split("@", limit = 2)
+        if (parts.size != 2) return null
+        val user = parts[0].trim()
+        val domain = parts[1].trim()
+        if (user.isEmpty() || domain.isEmpty()) return null
+        if (domain.any { it == '/' || it == '?' || it == '#' || it == ':' || it.isWhitespace() }) return null
+        return runCatching {
+            HttpUrl.Builder()
+                .scheme("https")
+                .host(domain)
+                .addPathSegment(".well-known")
+                .addPathSegment("lnurlp")
+                .addPathSegment(user)
+                .build()
+        }.getOrNull()
+    }
+
+    internal fun buildLnurlCallbackUrl(
+        callbackUrl: String,
+        amountMsats: Long,
+        zapRequestJson: String? = null
+    ): HttpUrl? {
+        val parsed = callbackUrl.trim().toHttpUrlOrNull() ?: return null
+        if (!HttpClientFactory.isAllowedHttpUrl(parsed)) return null
+        return parsed.newBuilder()
+            .addQueryParameter("amount", amountMsats.toString())
+            .apply {
+                if (zapRequestJson != null) {
+                    addQueryParameter("nostr", zapRequestJson)
+                }
+            }
+            .build()
+    }
+
     suspend fun resolveLud16(lud16: String, httpClient: OkHttpClient): LnurlPayInfo? {
         return withContext(Dispatchers.IO) {
             try {
-                val parts = lud16.split("@", limit = 2)
-                if (parts.size != 2) return@withContext null
-                val (user, domain) = parts
-                val url = "https://$domain/.well-known/lnurlp/$user"
+                val url = buildLud16Url(lud16) ?: return@withContext null
                 val request = Request.Builder().url(url).build()
-                val response = httpClient.newCall(request).execute()
-                if (!response.isSuccessful) return@withContext null
-                val body = response.body?.string() ?: return@withContext null
-                val obj = json.parseToJsonElement(body).jsonObject
-                val allowsNostr = obj["allowsNostr"]?.jsonPrimitive?.boolean ?: false
-                LnurlPayInfo(
-                    callback = obj["callback"]?.jsonPrimitive?.content ?: return@withContext null,
-                    minSendable = obj["minSendable"]?.jsonPrimitive?.long ?: 1000,
-                    maxSendable = obj["maxSendable"]?.jsonPrimitive?.long ?: 100_000_000_000,
-                    allowsNostr = allowsNostr,
-                    nostrPubkey = obj["nostrPubkey"]?.jsonPrimitive?.content
-                )
+                httpClient.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) return@withContext null
+                    val bodyObj = response.body ?: return@withContext null
+                    if (bodyObj.contentLength() > MAX_LNURL_RESPONSE_BYTES) return@withContext null
+                    val body = bodyObj.byteStream().use { stream ->
+                        HttpClientFactory.readBoundedBytes(stream, MAX_LNURL_RESPONSE_BYTES)
+                    }.toString(Charsets.UTF_8)
+                    val obj = json.parseToJsonElement(body).jsonObject
+                    val callback = obj["callback"]?.jsonPrimitive?.content ?: return@withContext null
+                    val callbackHttpUrl = callback.trim().toHttpUrlOrNull() ?: return@withContext null
+                    if (!HttpClientFactory.isAllowedHttpUrl(callbackHttpUrl)) return@withContext null
+                    val allowsNostr = obj["allowsNostr"]?.jsonPrimitive?.boolean ?: false
+                    LnurlPayInfo(
+                        callback = callback,
+                        minSendable = obj["minSendable"]?.jsonPrimitive?.long ?: 1000,
+                        maxSendable = obj["maxSendable"]?.jsonPrimitive?.long ?: 100_000_000_000,
+                        allowsNostr = allowsNostr,
+                        nostrPubkey = obj["nostrPubkey"]?.jsonPrimitive?.content
+                    )
+                }
             } catch (_: Exception) {
                 null
             }
@@ -301,71 +336,52 @@ object Nip57 {
         return runCatching { NostrEvent.fromJson(description) }.getOrNull()
     }
 
-    suspend fun fetchSimpleInvoice(
+    private suspend fun fetchLnurlInvoice(
         callbackUrl: String,
         amountMsats: Long,
+        zapRequestJson: String?,
         httpClient: OkHttpClient
     ): String? {
         return withContext(Dispatchers.IO) {
             try {
-                val separator = if (callbackUrl.contains("?")) "&" else "?"
-                val url = "${callbackUrl}${separator}amount=$amountMsats"
+                require(amountMsats > 0)
+                val url = buildLnurlCallbackUrl(callbackUrl, amountMsats, zapRequestJson)
+                    ?: return@withContext null
                 val request = Request.Builder().url(url).build()
-                val response = httpClient.newCall(request).execute()
-                if (!response.isSuccessful) return@withContext null
-                val body = response.body?.string() ?: return@withContext null
-                val obj = json.parseToJsonElement(body).jsonObject
-                obj["pr"]?.jsonPrimitive?.content
+                httpClient.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) return@withContext null
+                    val bodyObj = response.body ?: return@withContext null
+                    if (bodyObj.contentLength() > MAX_LNURL_RESPONSE_BYTES) return@withContext null
+                    val body = bodyObj.byteStream().use { stream ->
+                        HttpClientFactory.readBoundedBytes(stream, MAX_LNURL_RESPONSE_BYTES)
+                    }.toString(Charsets.UTF_8)
+                    val obj = json.parseToJsonElement(body).jsonObject
+                    obj["pr"]?.jsonPrimitive?.content
+                }
             } catch (_: Exception) {
                 null
             }
         }
     }
 
+    suspend fun fetchSimpleInvoice(
+        callbackUrl: String,
+        amountMsats: Long,
+        httpClient: OkHttpClient
+    ): String? = fetchLnurlInvoice(callbackUrl, amountMsats, zapRequestJson = null, httpClient = httpClient)
+
     suspend fun fetchInvoice(
         callbackUrl: String,
         amountMsats: Long,
         zapRequest: NostrEvent,
         httpClient: OkHttpClient
-    ): String? {
-        return withContext(Dispatchers.IO) {
-            try {
-                val zapRequestJson = zapRequest.toJson()
-                val encoded = URLEncoder.encode(zapRequestJson, "UTF-8")
-                val separator = if (callbackUrl.contains("?")) "&" else "?"
-                val url = "${callbackUrl}${separator}amount=$amountMsats&nostr=$encoded"
-                val request = Request.Builder().url(url).build()
-                val response = httpClient.newCall(request).execute()
-                if (!response.isSuccessful) return@withContext null
-                val body = response.body?.string() ?: return@withContext null
-                val obj = json.parseToJsonElement(body).jsonObject
-                obj["pr"]?.jsonPrimitive?.content
-            } catch (_: Exception) {
-                null
-            }
-        }
-    }
+    ): String? = fetchLnurlInvoice(callbackUrl, amountMsats, zapRequestJson = zapRequest.toJson(), httpClient = httpClient)
+
     /** CORD private zap invoice request: only amount is sent to the LNURL callback. */
     suspend fun fetchConcordPrivateZapInvoice(
         callbackUrl: String,
         amountMsats: Long,
         httpClient: OkHttpClient,
-    ): String? {
-        return withContext(Dispatchers.IO) {
-            try {
-                require(amountMsats > 0)
-                val separator = if (callbackUrl.contains("?")) "&" else "?"
-                val url = "${callbackUrl}${separator}amount=$amountMsats"
-                val request = Request.Builder().url(url).build()
-                val response = httpClient.newCall(request).execute()
-                if (!response.isSuccessful) return@withContext null
-                val body = response.body?.string() ?: return@withContext null
-                val obj = json.parseToJsonElement(body).jsonObject
-                obj["pr"]?.jsonPrimitive?.content
-            } catch (_: Exception) {
-                null
-            }
-        }
-    }
+    ): String? = fetchLnurlInvoice(callbackUrl, amountMsats, zapRequestJson = null, httpClient = httpClient)
 
 }

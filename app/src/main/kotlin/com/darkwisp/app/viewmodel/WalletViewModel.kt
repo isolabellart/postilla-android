@@ -1389,12 +1389,16 @@ class WalletViewModel(
                     return@launch
                 }
 
-                val decoded = Bolt11.decode(invoice)
+                val decoded = ZapSender.verifyZapInvoice(invoice, amountMsats).getOrElse { err ->
+                    _sendError.value = err.message ?: "Invalid Lightning invoice"
+                    _isLoading.value = false
+                    return@launch
+                }
                 navigateTo(WalletPage.SendConfirm(
                     invoice = invoice,
-                    amountSats = decoded?.amountSats ?: amountSats,
-                    paymentHash = decoded?.paymentHash,
-                    description = decoded?.description ?: address
+                    amountSats = decoded.amountSats ?: (amountMsats / 1000L),
+                    paymentHash = decoded.paymentHash,
+                    description = decoded.description ?: address
                 ))
             } catch (e: Exception) {
                 _sendError.value = e.message ?: "Failed to resolve address"
