@@ -999,7 +999,7 @@ class ConcordCommunityRepository(
         require(!control.state.dissolved) { "This community has been dissolved" }
         require(
             control.state.authority.isOwner(signer.pubKey) ||
-                control.state.authority.hasPermission(signer.pubKey, ConcordPermissions.MANAGE_CHANNELS),
+                control.state.authority.hasPermission(signer.pubKey, ConcordPermissions.MANAGE_METADATA),
         ) { "This account cannot organize Community channels" }
         val heads = ConcordCommunityState.authorizedHeads(control.editions, membership.id.hexToByteArray(), membership.owner)
         val currentHead = heads[membership.id]
@@ -1027,7 +1027,7 @@ class ConcordCommunityRepository(
             entityKind = ControlEntityKind.METADATA,
             entityId = membership.id.hexToByteArray(),
             content = updatedObject.toString(),
-            permission = ConcordPermissions.MANAGE_CHANNELS,
+            permission = ConcordPermissions.MANAGE_METADATA,
             previousVersion = currentHead?.version,
             previousHash = currentHead?.hashHex,
         )
