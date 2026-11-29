@@ -3064,6 +3064,12 @@ class ConcordCommunityRepository(
         }
     }
 
+    suspend fun loadCommunityBanner(membership: ConcordCommunityListEntry): ByteArray? {
+        val pointer = loadControlPlaneSnapshot(membership, requireAllResponders = false).state.metadata?.banner
+            ?: return null
+        return loadInviteImage(pointer)
+    }
+
     data class CommunityChannel(
         val id: String,
         val name: String,
