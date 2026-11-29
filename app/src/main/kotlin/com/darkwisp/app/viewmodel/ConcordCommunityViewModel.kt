@@ -31,9 +31,18 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
 class ConcordCommunityViewModel(app: Application) : AndroidViewModel(app) {
+    data class DiscoveredCommunity(
+        val preview: ConcordCommunityRepository.PublicCommunityPreview,
+        val category: String = "",
+        val memberCount: Int? = null,
+        val official: Boolean = false,
+        val createdAt: Long = 0L,
+    )
+
     data class HubDirectoryState(
         val isLoading: Boolean = false,
         val listings: List<VectorHubListing> = emptyList(),
+        val entries: List<DiscoveredCommunity> = emptyList(),
         val error: String? = null,
     )
 
@@ -172,6 +181,9 @@ class ConcordCommunityViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _communityIcons = MutableStateFlow<Map<String, ByteArray>>(emptyMap())
     val communityIcons: StateFlow<Map<String, ByteArray>> = _communityIcons
+    private val _discoveredIcons = MutableStateFlow<Map<String, ByteArray>>(emptyMap())
+    val discoveredIcons: StateFlow<Map<String, ByteArray>> = _discoveredIcons
+    private val discoveredIconLoads = mutableSetOf<String>()
 
     private val _creation = MutableStateFlow(CreationState())
     val creation: StateFlow<CreationState> = _creation
@@ -244,20 +256,95 @@ class ConcordCommunityViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun refreshHubDirectory() {
+        val repo = repository ?: return
         val current = _hubDirectory.value
         if (current.isLoading) return
         _hubDirectory.value = current.copy(isLoading = true, error = null)
         viewModelScope.launch {
-            try {
-                val listings = hubRepository.fetchListings()
-                _hubDirectory.value = HubDirectoryState(listings = listings)
+            var vectorError: String? = null
+            var nostrError: String? = null
+            val vectorListings = try {
+                hubRepository.fetchListings()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                _hubDirectory.value = _hubDirectory.value.copy(
-                    isLoading = false,
-                    error = error.message ?: "Impossibile caricare il catalogo dei gruppi pubblici",
+                vectorError = error.message ?: "Vector Hub non disponibile"
+                emptyList()
+            }
+            val announcements = try {
+                repo.fetchPublicCommunityAnnouncements()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                nostrError = error.message ?: "Annunci Nostr non disponibili"
+                emptyList()
+            }
+
+            val linksBySigner = linkedMapOf<String, String>()
+            announcements.forEach { linksBySigner.putIfAbsent(it.linkSigner, it.inviteUrl) }
+            vectorListings.forEach { linksBySigner.putIfAbsent(it.linkSigner.lowercase(), it.inviteUrl) }
+            val vectorBySigner = vectorListings.associateBy { it.linkSigner.lowercase() }
+            val limiter = Semaphore(3)
+            val previews = coroutineScope {
+                linksBySigner.map { (linkSigner, inviteUrl) ->
+                    async {
+                        limiter.withPermit {
+                            try {
+                                linkSigner to repo.resolvePublicCommunityPreview(inviteUrl)
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                linkSigner to null
+                            }
+                        }
+                    }
+                }.awaitAll()
+            }
+            val entries = previews.mapNotNull { (linkSigner, preview) ->
+                preview ?: return@mapNotNull null
+                val listing = vectorBySigner[linkSigner]
+                DiscoveredCommunity(
+                    preview = preview,
+                    category = listing?.category.orEmpty(),
+                    memberCount = listing?.memberCount,
+                    official = listing?.official == true,
+                    createdAt = listing?.createdAt ?: announcements.firstOrNull { it.linkSigner == linkSigner }?.createdAt ?: 0L,
                 )
+            }.distinctBy { it.preview.communityId }.take(100)
+
+            val error = when {
+                vectorError != null && nostrError != null -> "$vectorError · $nostrError"
+                vectorError != null -> "Vector Hub non disponibile: mostro gli annunci Nostr raggiungibili."
+                nostrError != null -> "Scoperta Nostr parziale: mostro il catalogo Vector Hub."
+                else -> null
+            }
+            _hubDirectory.value = HubDirectoryState(
+                isLoading = false,
+                listings = vectorListings,
+                entries = entries,
+                error = error,
+            )
+        }
+    }
+
+    fun loadDiscoveredCommunityIcon(entry: DiscoveredCommunity) {
+        val pointer = entry.preview.icon ?: return
+        val key = entry.preview.communityId.lowercase()
+        if (_discoveredIcons.value.containsKey(key) || !discoveredIconLoads.add(key)) return
+        val repo = repository ?: run {
+            discoveredIconLoads.remove(key)
+            return
+        }
+        viewModelScope.launch {
+            try {
+                val bytes = repo.loadInviteImage(pointer)
+                if (bytes != null) _discoveredIcons.value = _discoveredIcons.value + (key to bytes)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // A failed preview image must not make the discovery entry unusable.
+            } finally {
+                discoveredIconLoads.remove(key)
             }
         }
     }
