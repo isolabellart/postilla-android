@@ -2551,13 +2551,13 @@ class ConcordCommunityRepository(
             RegexOption.IGNORE_CASE,
         )
         val bySigner = linkedMapOf<String, PublicInviteAnnouncement>()
-        events.sortedByDescending { it.createdAt }.forEach { event ->
+        events.sortedByDescending { it.created_at }.forEach { event ->
             val inviteUrl = linkPattern.find(event.content)?.value ?: event.content.trim()
             val parsed = ConcordInviteLink.parseUrl(inviteUrl) ?: return@forEach
             val signer = parsed.linkSignerPubKey.lowercase()
             bySigner.putIfAbsent(
                 signer,
-                PublicInviteAnnouncement(inviteUrl, signer, event.createdAt),
+                PublicInviteAnnouncement(inviteUrl, signer, event.created_at),
             )
         }
         return bySigner.values.toList()
