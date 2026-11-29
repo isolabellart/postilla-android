@@ -1526,6 +1526,374 @@ fun ConcordRoomScreen(
             }
         }
     }
+    if (selectedMessageForActions != null) {
+        val target = selectedMessageForActions!!
+        ModalBottomSheet(
+            onDismissRequest = {
+                selectedMessageForActions = null
+                messageReactionPickerExpanded = false
+                showModerationActions = false
+            },
+            containerColor = MaterialTheme.colorScheme.surface,
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 620.dp)
+                    .padding(horizontal = 12.dp).padding(bottom = 18.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    "Azioni messaggio",
+                    modifier = Modifier.padding(start = 14.dp, top = 2.dp, bottom = 8.dp),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Box {
+                    DropdownMenuItem(
+                        text = { Text("Emoji") },
+                        leadingIcon = { Icon(Icons.Outlined.FavoriteBorder, contentDescription = null) },
+                        enabled = selectedChannelCanReact && signer != null,
+                        onClick = { messageReactionPickerExpanded = true },
+                    )
+                    if (messageReactionPickerExpanded) {
+                        EmojiReactionPopup(
+                            onSelect = { emoji ->
+                                scope.launch {
+                                    val ok = viewModel.sendChannelReaction(communityId, selectedChannelId, target, emoji, signer)
+                                    if (!ok) sendError = "La reazione non è stata confermata da un relay"
+                                }
+                                selectedMessageForActions = null
+                                messageReactionPickerExpanded = false
+                            },
+                            onDismiss = { messageReactionPickerExpanded = false },
+                            resolvedEmojis = resolvedEmojis,
+                            unicodeEmojis = unicodeEmojis,
+                            onOpenEmojiLibrary = onOpenEmojiLibrary,
+                        )
+                    }
+                }
+                DropdownMenuItem(
+                    text = { Text("Rispondi") },
+                    leadingIcon = { Icon(Icons.AutoMirrored.Outlined.Reply, contentDescription = null) },
+                    onClick = { replyToMessage = target; inlineReplyMode = false; selectedMessageForActions = null },
+                )
+                DropdownMenuItem(
+                    text = { Text("Rispondi nel thread") },
+                    leadingIcon = { Icon(Icons.Outlined.ModeComment, contentDescription = null) },
+                    onClick = { selectedThreadRoot = target; showThreadDialog = true; selectedMessageForActions = null },
+                )
+                DropdownMenuItem(
+                    text = { Text("Invia zap all'autore") },
+                    leadingIcon = { Icon(painterResource(R.drawable.ic_bolt), contentDescription = null) },
+                    enabled = signer != null && !ownMessage,
+                    onClick = { onZapAuthor(target.authorPubkey); selectedMessageForActions = null },
+                )
+                DropdownMenuItem(
+                    text = { Text("Copia testo") },
+                    leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null) },
+                    enabled = target.content.isNotBlank(),
+                    onClick = {
+                        val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                        clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("Concord message", target.content))
+                        selectedMessageForActions = null
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text("Copia link messaggio") },
+                    leadingIcon = { Icon(Icons.Default.Link, contentDescription = null) },
+                    onClick = {
+                        val encoded = Nip19.neventEncode(
+                            target.id.hexToByteArray(),
+                            author = target.authorPubkey.hexToByteArray(),
+                        )
+                        val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                        clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("Nostr message", "nostr:$encoded"))
+                        selectedMessageForActions = null
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text("Visualizza JSON") },
+                    leadingIcon = { Icon(Icons.Default.Code, contentDescription = null) },
+                    onClick = { selectedMessageForActions = null; showMessageJson = true },
+                )
+                DropdownMenuItem(
+                    text = { Text("Visualizza profilo") },
+                    leadingIcon = { Icon(Icons.Default.Person, contentDescription = null) },
+                    onClick = { selectedMessageForActions = null; onOpenProfile(target.authorPubkey) },
+                )
+                DropdownMenuItem(
+                    text = { Text("Copia npub") },
+                    leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null) },
+                    onClick = {
+                        val npub = Nip19.npubEncode(target.authorPubkey.hexToByteArray())
+                        val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                        clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("npub", npub))
+                        selectedMessageForActions = null
+                    },
+                )
+                HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+                Box {
+                    DropdownMenuItem(
+                        text = { Text("Moderazione") },
+                        leadingIcon = { Icon(Icons.Default.Security, contentDescription = null) },
+                        trailingIcon = { Icon(Icons.Default.MoreVert, contentDescription = null) },
+                        onClick = { showModerationActions = true },
+                    )
+                    DropdownMenu(
+                        expanded = showModerationActions,
+                        onDismissRequest = { showModerationActions = false },
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Nascondi messaggio") },
+                            leadingIcon = { Icon(Icons.Default.VisibilityOff, contentDescription = null) },
+                            onClick = {
+                                hiddenMessageIds = hiddenMessageIds + target.id
+                                selectedMessageForActions = null
+                                showModerationActions = false
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Segnala messaggio", color = MaterialTheme.colorScheme.error) },
+                            leadingIcon = { Icon(Icons.Default.Flag, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                            enabled = signer != null,
+                            onClick = {
+                                reportTargetMessage = target
+                                showReportMessageConfirm = true
+                                selectedMessageForActions = null
+                                showModerationActions = false
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Blocca persona", color = MaterialTheme.colorScheme.error) },
+                            leadingIcon = { Icon(Icons.Default.Block, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                            enabled = signer != null && target.authorPubkey != signer.pubkeyHex,
+                            onClick = {
+                                blockTargetMessage = target
+                                showBlockAuthorConfirm = true
+                                selectedMessageForActions = null
+                                showModerationActions = false
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showMessageJson) {
+        val jsonMessage = reportTargetMessage ?: blockTargetMessage
+        AlertDialog(
+            onDismissRequest = { showMessageJson = false },
+            title = { Text("JSON del messaggio") },
+            text = {
+                androidx.compose.foundation.text.selection.SelectionContainer {
+                    Text(
+                        selectedMessageForActions?.rawRumorJson
+                            ?: jsonMessage?.rawRumorJson
+                            ?: "Il messaggio selezionato non è più disponibile nella schermata.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            },
+            confirmButton = { TextButton(onClick = { showMessageJson = false }) { Text("Chiudi") } },
+        )
+    }
+
+    if (showReportMessageConfirm && reportTargetMessage != null) {
+        AlertDialog(
+            onDismissRequest = { showReportMessageConfirm = false; reportTargetMessage = null },
+            title = { Text("Segnalare questo messaggio?") },
+            text = {
+                Text(
+                    "La segnalazione NIP-56 sarà pubblicata sui relay Nostr generali e renderà visibili l'identità dell'autore e l'identificativo del messaggio privato. Non verrà pubblicato il testo del messaggio. Procedere solo se lo desideri.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    reportTargetMessage?.let { onReportMessage(it.authorPubkey, it.id, it.kind) }
+                    showReportMessageConfirm = false
+                    reportTargetMessage = null
+                }) { Text("Invia segnalazione", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { showReportMessageConfirm = false; reportTargetMessage = null }) { Text("Annulla") } },
+        )
+    }
+
+    if (showBlockAuthorConfirm && blockTargetMessage != null) {
+        AlertDialog(
+            onDismissRequest = { showBlockAuthorConfirm = false; blockTargetMessage = null },
+            title = { Text("Bloccare questa persona?") },
+            text = { Text("L'account verrà aggiunto alla tua lista Nostr di utenti bloccati. Potrai gestirlo successivamente dalle impostazioni di sicurezza.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    blockTargetMessage?.let { onBlockAuthor(it.authorPubkey) }
+                    showBlockAuthorConfirm = false
+                    blockTargetMessage = null
+                }) { Text("Blocca", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { showBlockAuthorConfirm = false; blockTargetMessage = null }) { Text("Annulla") } },
+        )
+    }
+
+    if (showManageCommunityDialog) {
+        AlertDialog(
+            onDismissRequest = { showManageCommunityDialog = false },
+            title = { Text("Gestisci Community") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        if (isCommunityAdmin) "Panoramica amministratore" else "Informazioni per i membri",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    TextButton(onClick = { showManageCommunityDialog = false; showCommunityInfoDialog = true }) { Text("Informazioni Community") }
+                    TextButton(onClick = { showManageCommunityDialog = false; scope.launch { drawerState.open() } }) { Text("Canali") }
+                    TextButton(onClick = { showManageCommunityDialog = false; showSyncDialog = true }) { Text("Relay e sincronizzazione") }
+                    if (isCommunityAdmin) {
+                        HorizontalDivider()
+                        TextButton(onClick = {
+                            showManageCommunityDialog = false
+                            metadataDraftName = community?.name.orEmpty()
+                            metadataDraftDescription = community?.description.orEmpty()
+                            metadataDraftRelays = community?.relays.orEmpty().joinToString("\n")
+                            metadataIconUri = null
+                            metadataBannerUri = null
+                            managementError = null
+                            showEditMetadataDialog = true
+                        }) { Text("Impostazioni e aspetto") }
+                        TextButton(onClick = { showManageCommunityDialog = false; showMembersDialog = true; viewModel.loadMembers(communityId, signer) }) { Text("Gestione membri") }
+                        TextButton(onClick = { showManageCommunityDialog = false; showRolesDialog = true; viewModel.refreshRoles(communityId, signer) }) { Text("Ruoli e permessi") }
+                        TextButton(onClick = { showManageCommunityDialog = false; showInviteLinksDialog = true; viewModel.refreshInviteLinks(communityId, signer) }) { Text("Link di invito") }
+                        TextButton(onClick = { showManageCommunityDialog = false; newChannelName = ""; newChannelPrivate = false; showCreateChannelDialog = true }) { Text("Crea canale") }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showManageCommunityDialog = false }) { Text("Chiudi") } },
+        )
+    }
+
+    if (showCommunityInfoDialog) {
+        val owner = membersState.members.firstOrNull { it.isOwner }
+        AlertDialog(
+            onDismissRequest = { showCommunityInfoDialog = false },
+            title = { Text(community?.name ?: "Community") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.heightIn(max = 520.dp)) {
+                    communityIcon?.let {
+                        AsyncImage(model = it, contentDescription = "Avatar Community", modifier = Modifier.size(72.dp))
+                    }
+                    Text(community?.description?.takeIf { it.isNotBlank() } ?: "Nessuna descrizione disponibile")
+                    Text("Proprietario: " + (owner?.pubkey?.take(16)?.plus("…") ?: "Non ancora sincronizzato"))
+                    Text("Membri: " + if (membersState.members.isNotEmpty()) membersState.members.size.toString() else "Non disponibili")
+                    Text("Canali: " + visibleChannels.joinToString(" · ") { it.name }.ifBlank { "Non disponibili" })
+                    Text("Relay: " + (community?.relays?.joinToString("\n") ?: "Non disponibili"), style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showCommunityInfoDialog = false; viewModel.loadMembers(communityId, signer) }) { Text("Aggiorna") }
+            },
+            dismissButton = { TextButton(onClick = { showCommunityInfoDialog = false }) { Text("Chiudi") } },
+        )
+    }
+
+    if (showSyncDialog) {
+        AlertDialog(
+            onDismissRequest = { showSyncDialog = false },
+            title = { Text("Sincronizzazione e relay") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Text("Control Plane: ${channelSync.controlResponded}/${channelSync.controlRequested} relay hanno risposto")
+                    Text("Quorum verificato: " + if (channelSync.controlComplete) "Sì" else "No")
+                    channelSync.writerAccessRequested?.let { requested ->
+                        Text("Writer access: ${channelSync.writerAccessResponded ?: 0}/$requested relay")
+                    }
+                    Text("Ultima sincronizzazione: " + (channelSync.lastSyncAtMs?.let { java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date(it)) } ?: "Mai"))
+                    HorizontalDivider()
+                    Text("Relay Community", style = MaterialTheme.typography.labelMedium)
+                    community?.relays.orEmpty().forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
+                    channelSync.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { viewModel.refreshChannels(communityId); showSyncDialog = false }) { Text("Risincronizza") }
+            },
+            dismissButton = { TextButton(onClick = { showSyncDialog = false }) { Text("Chiudi") } },
+        )
+    }
+
+    if (showMentionsDialog) {
+        val myPubkey = signer?.pubkeyHex.orEmpty()
+        val mentions = timelineMessages.filter { message ->
+            myPubkey.isNotBlank() && message.rawRumorJson.contains("""["p","$myPubkey""")
+        }
+        AlertDialog(
+            onDismissRequest = { showMentionsDialog = false },
+            title = { Text("Menzioni") },
+            text = {
+                if (mentions.isEmpty()) Text("Nessuna menzione trovata nei messaggi sincronizzati.")
+                else LazyColumn(modifier = Modifier.heightIn(max = 420.dp)) {
+                    items(mentions, key = { it.id }) { message ->
+                        TextButton(onClick = { showMentionsDialog = false; selectedThreadRoot = message; showThreadDialog = true }) {
+                            Text(message.content.take(100).ifBlank { "Messaggio con menzione" }, maxLines = 2)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showMentionsDialog = false }) { Text("Chiudi") } },
+        )
+    }
+
+    if (showThreadsDialog) {
+        val roots = timelineMessages.filter { root ->
+            messages.any { it.kind == 1111 && (it.rootId == root.id || it.replyToId == root.id) }
+        }
+        AlertDialog(
+            onDismissRequest = { showThreadsDialog = false },
+            title = { Text("Thread") },
+            text = {
+                if (roots.isEmpty()) Text("Nessun thread disponibile nella cronologia sincronizzata.")
+                else LazyColumn(modifier = Modifier.heightIn(max = 420.dp)) {
+                    items(roots, key = { it.id }) { root ->
+                        val count = messages.count { it.kind == 1111 && (it.rootId == root.id || it.replyToId == root.id) }
+                        TextButton(onClick = { selectedThreadRoot = root; showThreadsDialog = false; showThreadDialog = true }) {
+                            Text("${root.content.take(72)} · $count risposte", maxLines = 2)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showThreadsDialog = false }) { Text("Chiudi") } },
+        )
+    }
+
+    if (showLeaveDialog) {
+        AlertDialog(
+            onDismissRequest = { showLeaveDialog = false },
+            title = { Text("Abbandonare la Community?") },
+            text = { Text("Postilla pubblicherà la tua uscita nel Guestbook Concord e rimuoverà la Community dalla tua lista personale. Non è un ban e potrai rientrare con un nuovo invito.") },
+            confirmButton = {
+                TextButton(
+                    enabled = signer != null && !managementBusy,
+                    onClick = {
+                        scope.launch {
+                            managementBusy = true
+                            managementError = null
+                            try {
+                                viewModel.leaveCommunity(communityId, signer)
+                                showLeaveDialog = false
+                                onBack()
+                            } catch (error: Exception) {
+                                managementError = error.message ?: "Non è stato possibile abbandonare la Community"
+                            } finally {
+                                managementBusy = false
+                            }
+                        }
+                    },
+                ) { Text(if (managementBusy) "Uscita…" else "Abbandona", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { showLeaveDialog = false }) { Text("Annulla") } },
+        )
+    }
+
     if (showThreadDialog && selectedThreadRoot != null) {
         AlertDialog(
             onDismissRequest = { showThreadDialog = false },
