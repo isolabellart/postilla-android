@@ -35,8 +35,8 @@ import com.darkwisp.app.nostr.Blossom
 import com.vitorpamplona.crypto.aes.AESGCM
 import com.vitorpamplona.crypto.random.RandomInstance
 import com.vitorpamplona.quartz.concord.cord02Community.ImagePointer
-import com.vitorpamplona.quartz.nip01Core.core.toHexKey
 import com.vitorpamplona.quartz.nip01Core.core.hexToByteArray
+import com.vitorpamplona.quartz.nip01Core.core.toHexKey
 import com.vitorpamplona.quartz.nip01Core.core.toHexKey
 import com.vitorpamplona.quartz.concord.cord03Channels.ChannelChat
 import com.vitorpamplona.quartz.nip92IMeta.IMetaTagBuilder
@@ -61,6 +61,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -1969,7 +1970,7 @@ fun ConcordRoomScreen(
                     text = { Text("Invia zap all'autore") },
                     leadingIcon = { Icon(painterResource(R.drawable.ic_bolt), contentDescription = null) },
                     enabled = signer != null && target.authorPubkey != signer.pubkeyHex,
-                    onClick = { onZapAuthor(target.authorPubkey); selectedMessageForActions = null },
+                    onClick = { onZapMessage(communityId, selectedChannelId, target.authorPubkey, target.id, target.kind); selectedMessageForActions = null },
                 )
                 DropdownMenuItem(
                     text = { Text("Copia testo") },
