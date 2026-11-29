@@ -3,6 +3,7 @@ package com.darkwisp.app.ui.screen
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -12,6 +13,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Photo
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.res.painterResource
 import coil3.compose.AsyncImage
 import com.darkwisp.app.R
@@ -21,6 +24,7 @@ import com.vitorpamplona.crypto.aes.AESGCM
 import com.vitorpamplona.crypto.random.RandomInstance
 import com.vitorpamplona.quartz.concord.cord02Community.ImagePointer
 import com.vitorpamplona.quartz.nip01Core.core.toHexKey
+import com.vitorpamplona.quartz.nip01Core.core.hexToByteArray
 import com.vitorpamplona.quartz.concord.cord03Channels.ChannelChat
 import com.darkwisp.app.repo.EventRepository
 import com.darkwisp.app.repo.BlossomRepository
@@ -57,6 +61,15 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.MarkChatRead
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Group
@@ -79,6 +92,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.rememberDrawerState
@@ -95,6 +109,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -112,6 +127,7 @@ import androidx.compose.ui.unit.dp
 import com.darkwisp.app.concord.ConcordChatMessage
 import com.darkwisp.app.concord.ConcordCommunityRepository
 import com.darkwisp.app.nostr.NostrSigner
+import com.darkwisp.app.nostr.Nip19
 import com.darkwisp.app.ui.theme.WispThemeColors
 import com.vitorpamplona.quartz.concord.cord04Roles.ConcordPermissions
 import kotlinx.coroutines.CancellationException
@@ -131,6 +147,9 @@ fun ConcordRoomScreen(
     resolvedEmojis: Map<String, String> = emptyMap(),
     unicodeEmojis: List<String> = emptyList(),
     onOpenEmojiLibrary: (() -> Unit)? = null,
+    onOpenProfile: (String) -> Unit = {},
+    onBlockAuthor: (String) -> Unit = {},
+    onReportMessage: (String, String, Int) -> Unit = { _, _, _ -> },
 ) {
     val communities by viewModel.communities.collectAsState()
     val channelsByCommunity by viewModel.channelsByCommunity.collectAsState()
@@ -181,6 +200,9 @@ fun ConcordRoomScreen(
     val scope = rememberCoroutineScope()
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val channelLatestActivity by viewModel.channelLatestActivity.collectAsState()
+    val channelReadAt by viewModel.channelReadAt.collectAsState()
     var text by rememberSaveable(communityId) { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
     var sendError by remember { mutableStateOf<String?>(null) }
@@ -190,7 +212,20 @@ fun ConcordRoomScreen(
     var showThreadDialog by rememberSaveable(communityId) { mutableStateOf(false) }
     var loadingOlder by remember { mutableStateOf(false) }
     var suppressAutoScroll by remember { mutableStateOf(false) }
-    val timelineMessages = messages.filter { it.kind == 9 }
+    var hiddenMessageIds by remember(communityId) { mutableStateOf<Set<String>>(emptySet()) }
+    var selectedMessageForActions by remember(communityId) { mutableStateOf<ConcordChatMessage?>(null) }
+    var showMessageJson by remember(communityId) { mutableStateOf(false) }
+    var showReportMessageConfirm by remember(communityId) { mutableStateOf(false) }
+    var showBlockAuthorConfirm by remember(communityId) { mutableStateOf(false) }
+    var showModerationActions by remember(communityId) { mutableStateOf(false) }
+    var showCommunityMenu by rememberSaveable(communityId) { mutableStateOf(false) }
+    var showManageCommunityDialog by rememberSaveable(communityId) { mutableStateOf(false) }
+    var showCommunityInfoDialog by rememberSaveable(communityId) { mutableStateOf(false) }
+    var showSyncDialog by rememberSaveable(communityId) { mutableStateOf(false) }
+    var reportTargetMessage by remember(communityId) { mutableStateOf<ConcordChatMessage?>(null) }
+    var blockTargetMessage by remember(communityId) { mutableStateOf<ConcordChatMessage?>(null) }
+    var messageReactionPickerExpanded by remember(communityId) { mutableStateOf(false) }
+    val timelineMessages = messages.filter { it.kind == 9 && it.id !in hiddenMessageIds }
     val selectedThreadReplies = messages.filter {
         it.kind == 1111 && selectedThreadRoot != null &&
             (it.rootId == selectedThreadRoot?.id || it.replyToId == selectedThreadRoot?.id)
@@ -342,6 +377,18 @@ fun ConcordRoomScreen(
                 }
             }
         }
+    }
+
+    DisposableEffect(communityId) {
+        onDispose { viewModel.stopChannelActivityWatchers(communityId) }
+    }
+
+    LaunchedEffect(communityId, channels) {
+        viewModel.startChannelActivityWatchers(communityId)
+    }
+
+    LaunchedEffect(communityId, selectedChannelId) {
+        if (selectedChannelId.isNotBlank()) viewModel.markChannelRead(communityId, selectedChannelId)
     }
 
     LaunchedEffect(communityId, community) {
