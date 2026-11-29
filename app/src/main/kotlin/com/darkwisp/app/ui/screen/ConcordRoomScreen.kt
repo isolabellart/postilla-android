@@ -1002,46 +1002,6 @@ fun ConcordRoomScreen(
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
-                    if (selectedChannel != null && !selectedChannelCanSend) {
-                        val accessMessage = when {
-                            !selectedChannel.canSendMessages ->
-                                "This account does not have SEND_MESSAGES permission in this channel."
-                            selectedChannel.writeRestricted &&
-                                selectedChannel.writerCredential?.canSendMessages != true ->
-                                "Writer access is not ready for this account yet."
-                            selectedChannel.isPrivate && selectedChannel.privateKeyHex.isNullOrBlank() ->
-                                "The private channel key is not available on this account."
-                            channelSync.isLoading ->
-                                "Concord is still synchronizing this channel."
-                            !channelSync.controlReady ->
-                                "A verified Control Plane snapshot is not available yet."
-                            !channelSync.controlComplete ->
-                                "The Control Plane relay quorum is not verified. Sending is paused."
-                            else -> "Channel access is not ready for this account."
-                        }
-                        Surface(
-                            color = MaterialTheme.colorScheme.surfaceVariant,
-                            shape = RoundedCornerShape(10.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 4.dp, top = 3.dp, bottom = 3.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Text(
-                                    accessMessage,
-                                    modifier = Modifier.weight(1f),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    maxLines = 2,
-                                )
-                                TextButton(
-                                    enabled = !channelSync.isLoading,
-                                    onClick = { viewModel.refreshChannels(communityId) },
-                                ) { Text("Retry") }
-                            }
-                        }
-                    }
                     sendError?.let {
                         Text(
                             it,
@@ -1052,12 +1012,9 @@ fun ConcordRoomScreen(
                     }
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        shape = RoundedCornerShape(18.dp),
-                        border = BorderStroke(
-                            1.dp,
-                            MaterialTheme.colorScheme.outlineVariant,
-                        ),
+                        color = Color.Transparent,
+                        shape = RoundedCornerShape(0.dp),
+                        border = null,
                     ) {
                         Column(
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 5.dp),
@@ -1130,8 +1087,7 @@ fun ConcordRoomScreen(
                                 Box(
                                     modifier = Modifier.weight(1f)
                                         .heightIn(min = 42.dp, max = 112.dp)
-                                        .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(18.dp))
-                                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                                        .padding(horizontal = 4.dp, vertical = 7.dp),
                                     contentAlignment = Alignment.CenterStart,
                                 ) {
                                     BasicTextField(
@@ -1175,14 +1131,12 @@ fun ConcordRoomScreen(
                                     }
                                 }
                                 if (text.isNotBlank()) {
-                                    Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.primary) {
-                                        IconButton(
-                                            enabled = !sending && signer != null && selectedChannelAccessible && selectedChannelCanSend,
-                                            onClick = { submitTextMessage() },
-                                        ) {
-                                            if (sending) CircularProgressIndicator(modifier = Modifier.size(20.dp))
-                                            else Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Invia messaggio", tint = MaterialTheme.colorScheme.onPrimary)
-                                        }
+                                    IconButton(
+                                        enabled = !sending && signer != null && selectedChannelAccessible && selectedChannelCanSend,
+                                        onClick = { submitTextMessage() },
+                                    ) {
+                                        if (sending) CircularProgressIndicator(modifier = Modifier.size(20.dp))
+                                        else Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Invia messaggio", tint = MaterialTheme.colorScheme.primary)
                                     }
                                 } else {
                                     Spacer(Modifier.size(44.dp))
@@ -1241,50 +1195,6 @@ fun ConcordRoomScreen(
                 managementError?.let {
                     Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-                }
-                if (selectedChannel != null) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            (if (selectedChannel.isPrivate) "🔒 " else "# ") + selectedChannel.name,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Box {
-                            IconButton(onClick = { showChannelMenu = true }) {
-                                Icon(Icons.Default.MoreVert, contentDescription = "Channel actions")
-                            }
-                            DropdownMenu(
-                                expanded = showChannelMenu,
-                                onDismissRequest = { showChannelMenu = false },
-                            ) {
-                                DropdownMenuItem(
-                                    text = { Text("Rename channel") },
-                                    leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
-                                    enabled = signer != null,
-                                    onClick = {
-                                        showChannelMenu = false
-                                        renamedChannelName = selectedChannel.name
-                                        showManageChannelDialog = true
-                                        managementError = null
-                                    },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Delete channel") },
-                                    leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null) },
-                                    enabled = signer != null && !selectedChannel.name.equals("general", ignoreCase = true),
-                                    onClick = {
-                                        showChannelMenu = false
-                                        showDeleteChannelDialog = true
-                                        managementError = null
-                                    },
-                                )
-                            }
-                        }
-                    }
                 }
                 if (communityPaused) {
                     Text(
