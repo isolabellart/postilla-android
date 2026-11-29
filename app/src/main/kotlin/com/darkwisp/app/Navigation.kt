@@ -2220,8 +2220,8 @@ fun WispNavHost(
                 onZapAuthor = { concordZapTargetPubkey = it },
                 onOpenProfile = { navController.navigate("profile/$it") },
                 onBlockAuthor = { feedViewModel.blockUser(it) },
-                onReportMessage = { author, rumorId, kind ->
-                    feedViewModel.reportConcordMessage(author, rumorId, kind)
+                onReportMessage = { community, author, rumorId, kind ->
+                    feedViewModel.reportConcordMessage(community, author, rumorId, kind)
                 },
                 resolvedEmojis = concordResolvedEmojis,
                 unicodeEmojis = concordUnicodeEmojis,
