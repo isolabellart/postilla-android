@@ -146,6 +146,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.darkwisp.app.concord.ConcordChatMessage
+import com.darkwisp.app.concord.ConcordFileAttachment
 import com.darkwisp.app.concord.ConcordCommunityRepository
 import com.darkwisp.app.nostr.NostrSigner
 import com.darkwisp.app.nostr.NostrEvent
@@ -1397,6 +1398,8 @@ fun ConcordRoomScreen(
                         .collectAsState(initial = TranslationState())
                     var decryptedImage by remember(message.id) { mutableStateOf<ByteArray?>(null) }
                     var imageLoadFailed by remember(message.id) { mutableStateOf(false) }
+                    var downloadingFile by remember(message.id) { mutableStateOf(false) }
+                    var fileOpenError by remember(message.id) { mutableStateOf<String?>(null) }
                     LaunchedEffect(message.id, message.imageAttachments) {
                         val attachment = message.imageAttachments.firstOrNull()
                         if (attachment != null && decryptedImage == null && !imageLoadFailed) {
@@ -1623,6 +1626,76 @@ fun ConcordRoomScreen(
                                             CircularProgressIndicator(modifier = Modifier.size(16.dp))
                                             Text("Decrypting image…", modifier = Modifier.padding(start = 8.dp),
                                                 style = MaterialTheme.typography.labelSmall)
+                                        }
+                                    }
+                                }
+                                if (message.fileAttachments.isNotEmpty()) {
+                                    message.fileAttachments.forEach { attachment ->
+                                        Surface(
+                                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.65f),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(10.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Icon(Icons.Default.AttachFile, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                Column(modifier = Modifier.weight(1f).padding(horizontal = 8.dp)) {
+                                                    Text(attachment.fileName, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, maxLines = 2)
+                                                    Text(
+                                                        attachment.sizeBytes?.let { String.format(java.util.Locale.getDefault(), "%.1f KB", it / 1024.0) } ?: attachment.mimeType,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    )
+                                                }
+                                                TextButton(
+                                                    enabled = !downloadingFile,
+                                                    onClick = {
+                                                        scope.launch {
+                                                            downloadingFile = true
+                                                            fileOpenError = null
+                                                            try {
+                                                                require(attachment.url.startsWith("https://", ignoreCase = true)) { "Il file deve essere scaricato da HTTPS" }
+                                                                require(attachment.algo.equals("aes-gcm", ignoreCase = true)) { "Algoritmo di cifratura non supportato" }
+                                                                val ciphertext = withContext(Dispatchers.IO) {
+                                                                    val connection = java.net.URL(attachment.url).openConnection()
+                                                                    connection.connectTimeout = 8_000
+                                                                    connection.readTimeout = 20_000
+                                                                    connection.getInputStream().use { it.readBytes() }.also {
+                                                                        require(it.size <= 20 * 1024 * 1024) { "File cifrato oltre il limite di 20 MB" }
+                                                                    }
+                                                                }
+                                                                val plain = AESGCM(attachment.key, attachment.nonce).decryptOrNull(ciphertext)
+                                                                    ?: throw IllegalStateException("Decifratura del file non riuscita")
+                                                                if (!attachment.originalHash.isNullOrBlank() &&
+                                                                    !Blossom.sha256Hex(plain).equals(attachment.originalHash, ignoreCase = true)
+                                                                ) throw IllegalStateException("Verifica d'integrità del file non riuscita")
+                                                                val directory = File(context.filesDir, "concord-attachments").apply { mkdirs() }
+                                                                val safeName = attachment.fileName.replace(Regex("[^A-Za-z0-9._-]"), "_").take(100).ifBlank { "allegato" }
+                                                                val output = File(directory, "${message.id.take(12)}-$safeName")
+                                                                withContext(Dispatchers.IO) { output.writeBytes(plain) }
+                                                                val contentUri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", output)
+                                                                val openIntent = Intent(Intent.ACTION_VIEW).apply {
+                                                                    setDataAndType(contentUri, attachment.mimeType)
+                                                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                                                }
+                                                                context.startActivity(Intent.createChooser(openIntent, "Apri allegato"))
+                                                            } catch (error: Exception) {
+                                                                fileOpenError = error.message ?: "Impossibile aprire il file"
+                                                            } finally {
+                                                                downloadingFile = false
+                                                            }
+                                                        }
+                                                    },
+                                                ) {
+                                                    if (downloadingFile) CircularProgressIndicator(modifier = Modifier.size(16.dp))
+                                                    else Text("Apri")
+                                                }
+                                            }
+                                        }
+                                        fileOpenError?.let {
+                                            Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
                                         }
                                     }
                                 }
