@@ -92,6 +92,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.coroutines.Dispatchers
@@ -462,6 +463,7 @@ class ConcordCommunityRepository(
         val communityRelays: List<String> = emptyList(),
         val messageExpirationSeconds: Long = 0L,
         val integrations: CommunityIntegrationSettings = CommunityIntegrationSettings(),
+        val postillaPaused: Boolean = false,
     ) {
         val isControlReadComplete: Boolean get() = controlRead.isComplete
         val hasControlReadQuorum: Boolean get() = controlRead.hasQuorum
@@ -940,6 +942,57 @@ class ConcordCommunityRepository(
         return runCatching {
             ConcordJson.instance.parseToJsonElement(content).jsonObject["message_expiration"]?.jsonPrimitive?.longOrNull
         }.getOrNull()?.takeIf { it > 0L } ?: 0L
+    }
+
+    private fun postillaPaused(
+        membership: ConcordCommunityListEntry,
+        control: ControlPlaneSnapshot,
+    ): Boolean {
+        val heads = ConcordCommunityState.authorizedHeads(
+            control.editions,
+            membership.id.hexToByteArray(),
+            membership.owner,
+        )
+        val content = heads[membership.id]?.known?.content ?: return false
+        return runCatching {
+            ConcordJson.instance.parseToJsonElement(content).jsonObject["postilla_paused"]?.jsonPrimitive?.booleanOrNull
+        }.getOrNull() ?: false
+    }
+
+    /** Postilla-only pause switch; it is an unknown metadata extension, not a CORD permission. */
+    suspend fun updateCommunityPaused(
+        signer: PostillaQuartzSigner,
+        communityId: String,
+        paused: Boolean,
+    ) {
+        val membership = loadLocalMemberships(signer).firstOrNull { it.id.equals(communityId, ignoreCase = true) }
+            ?: throw IllegalArgumentException("Community membership is not available")
+        val control = loadControlPlaneSnapshot(membership, requireAllResponders = true)
+        require(!control.state.dissolved) { "This community has been dissolved" }
+        require(
+            control.state.authority.isOwner(signer.pubKey) ||
+                control.state.authority.hasPermission(signer.pubKey, ConcordPermissions.MANAGE_METADATA),
+        ) { "This account cannot pause the Community" }
+        val heads = ConcordCommunityState.authorizedHeads(control.editions, membership.id.hexToByteArray(), membership.owner)
+        val currentHead = heads[membership.id]
+        val baseContent = currentHead?.known?.content ?: ConcordJson.encodePreserving(
+            MetadataEntity.serializer(),
+            control.state.metadata ?: MetadataEntity(),
+            null,
+        )
+        val currentObject = ConcordJson.instance.parseToJsonElement(baseContent).jsonObject
+        val updatedObject = JsonObject(currentObject + ("postilla_paused" to JsonPrimitive(paused)))
+        publishControlEdition(
+            signer = signer,
+            membership = membership,
+            control = control,
+            entityKind = ControlEntityKind.METADATA,
+            entityId = membership.id.hexToByteArray(),
+            content = updatedObject.toString(),
+            permission = ConcordPermissions.MANAGE_METADATA,
+            previousVersion = currentHead?.version,
+            previousHash = currentHead?.hashHex,
+        )
     }
 
     private fun integrationSettings(
@@ -3148,6 +3201,7 @@ class ConcordCommunityRepository(
             communityRelays = currentCommunityRelays,
             messageExpirationSeconds = messageExpirationSeconds(membership, control),
             integrations = integrationSettings(membership, control),
+            postillaPaused = postillaPaused(membership, control),
         )
     }
 
