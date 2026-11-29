@@ -553,6 +553,73 @@ class ConcordCommunityRepository(
         )
     }
 
+    /**
+     * Leave a Community as a member: publish the self-signed Guestbook LEAVE motion,
+     * then tombstone the private kind-33302 membership entry. Both writes are prepared
+     * from a safe list snapshot so an incomplete read can never erase other memberships.
+     */
+    suspend fun leaveCommunity(
+        signer: PostillaQuartzSigner,
+        communityId: String,
+        createdAt: Long = System.currentTimeMillis() / 1000,
+    ) {
+        val membership = loadLocalMemberships(signer).firstOrNull { it.id.equals(communityId, ignoreCase = true) }
+            ?: throw IllegalArgumentException("Community membership is not available")
+        val existingList = fetchCommunityList(signer)
+        requireSafeCommunityListForWrite(existingList, "Leaving the Community")
+        val control = loadControlPlaneSnapshot(membership, requireAllResponders = false)
+        val relays = concordEffectiveCommunityRelays(
+            metadataRelays = control.state.metadata?.relays.orEmpty(),
+            fallbackRelays = membership.relays,
+            controlReadHasQuorum = control.readSummary.hasQuorum,
+        )
+        require(relays.isNotEmpty()) { "No usable Community relay is available for the Guestbook leave motion" }
+
+        val guestbookKey = ConcordKeyDerivation.guestbookPlaneKey(
+            communityRoot = membership.root.hexToByteArray(),
+            communityId = membership.id.hexToByteArray(),
+            epoch = membership.rootEpoch,
+        )
+        val leaveRumor = Guestbook.leave(signer.pubKey, createdAt)
+        val leaveWrap = ConcordStreamEnvelope.wrap(
+            rumor = leaveRumor,
+            stream = guestbookKey,
+            authorSigner = signer,
+            encrypted = true,
+            createdAt = createdAt,
+        )
+        val leaveEvent = NostrEvent.fromJson(leaveWrap.toJson())
+
+        val nextResidue = existingList.document.residue.withTombstone(
+            communityId = membership.id,
+            removedAtMs = createdAt * 1000L,
+        )
+        val nextDocument = ConcordCommunityList.encodeInternal(
+            existingList.document.entries.filterNot { it.id.equals(membership.id, ignoreCase = true) },
+            nextResidue,
+        )
+        val listWrites = planCommunityListWrites(existingList, nextDocument, createdAt)
+        val listEvents = listWrites.map { write ->
+            ConcordCommunityListFragmentEvent.create(
+                signer = signer,
+                index = write.index,
+                plaintext = write.plaintext,
+                createdAt = write.createdAt,
+            ).let { NostrEvent.fromJson(it.toJson()) }
+        }
+
+        val allEvents = listOf(leaveEvent) + listEvents
+        journalEvents(membership.id, allEvents)
+        require(publishConfirmed(leaveEvent, relays)) {
+            "The Guestbook leave motion was not confirmed by any relay; membership was kept locally"
+        }
+        val failedListWrites = listEvents.filterNot { publishConfirmed(it, emptyList()) }
+        require(failedListWrites.isEmpty()) {
+            "The leave motion was published, but the private Community List tombstone was not confirmed. Refresh the list before trying again."
+        }
+        prefs.edit().remove(generalChannelKey(membership.id)).commit()
+    }
+
     private data class CommunityListSnapshot(
         val fragments: ConcordListFragmentSet,
         val document: ConcordCommunityListDocument,
