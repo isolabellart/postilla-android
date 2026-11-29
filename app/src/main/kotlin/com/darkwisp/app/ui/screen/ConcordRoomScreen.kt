@@ -1439,11 +1439,68 @@ fun ConcordRoomScreen(
                                         }
                                     }
                                 }
-                                if (visibleText.isNotBlank()) {
+                                if (message.kind == Nip88.KIND_POLL) {
+                                    val pollEvent = remember(message.id) { runCatching { NostrEvent.fromJson(message.rawRumorJson) }.getOrNull() }
+                                    val options = pollEvent?.let(Nip88::parsePollOptions).orEmpty()
+                                    val pollResponses = messages.filter { it.kind == Nip88.KIND_POLL_RESPONSE && it.replyToId == message.id }
+                                    val hasVoted = pollResponses.any { it.authorPubkey.equals(signer?.pubkeyHex, ignoreCase = true) }
+                                    val ended = pollEvent?.let(Nip88::isPollEnded) ?: false
+                                    if (visibleText.isNotBlank()) Text(visibleText, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                    if (options.isEmpty()) {
+                                        Text("Sondaggio non leggibile in questa versione.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    } else {
+                                        options.forEach { option ->
+                                            val voters = pollResponses.filter { response ->
+                                                runCatching {
+                                                    Nip88.getResponseOptionIds(NostrEvent.fromJson(response.rawRumorJson)).contains(option.id)
+                                                }.getOrDefault(false)
+                                            }.map { it.authorPubkey }.distinct()
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Text(option.label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                                                Text(voters.size.toString(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                if (!hasVoted && !ended && signer != null) {
+                                                    TextButton(
+                                                        enabled = !sending && selectedChannelCanSend,
+                                                        onClick = {
+                                                            val tags = Nip88.buildResponseTags(message.id, listOf(option.id))
+                                                                .map { it.toTypedArray() }.toTypedArray()
+                                                            scope.launch {
+                                                                sending = true
+                                                                sendError = null
+                                                                try {
+                                                                    val vote = viewModel.sendChannelMessage(
+                                                                        communityId = communityId,
+                                                                        channelId = selectedChannelId,
+                                                                        text = "",
+                                                                        signer = signer,
+                                                                        extraTags = tags,
+                                                                        kind = Nip88.KIND_POLL_RESPONSE,
+                                                                    ) ?: throw IllegalStateException("Il voto non è stato confermato da un relay")
+                                                                    if (messages.none { it.id == vote.id }) messages.add(vote)
+                                                                    messages.sortBy { it.orderingAtMs }
+                                                                } catch (error: Exception) {
+                                                                    sendError = error.message ?: "Invio del voto non riuscito"
+                                                                } finally {
+                                                                    sending = false
+                                                                }
+                                                            }
+                                                        },
+                                                    ) { Text("Vota") }
+                                                }
+                                            }
+                                        }
+                                        Text(
+                                            when { ended -> "Sondaggio concluso"; hasVoted -> "Hai già votato"; else -> "Sondaggio · scelta singola" },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                } else if (visibleText.isNotBlank()) {
                                     Text(
-                                        if (showTranslated && translation.status == TranslationStatus.DONE) {
-                                            translation.translatedText
-                                        } else visibleText,
+                                        if (showTranslated && translation.status == TranslationStatus.DONE) translation.translatedText else visibleText,
                                         style = MaterialTheme.typography.bodyMedium,
                                     )
                                 }
@@ -1969,6 +2026,87 @@ fun ConcordRoomScreen(
                 ) { Text(if (managementBusy) "Uscita…" else "Abbandona", color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = { TextButton(onClick = { showLeaveDialog = false }) { Text("Annulla") } },
+        )
+    }
+
+    if (showPollComposer) {
+        val validOptions = pollOptions.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        AlertDialog(
+            onDismissRequest = { showPollComposer = false },
+            title = { Text("Crea sondaggio") },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedTextField(
+                        value = pollQuestion,
+                        onValueChange = { pollQuestion = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Domanda") },
+                        minLines = 2,
+                    )
+                    pollOptions.forEachIndexed { index, option ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(
+                                value = option,
+                                onValueChange = { value -> pollOptions = pollOptions.toMutableList().also { it[index] = value } },
+                                modifier = Modifier.weight(1f),
+                                singleLine = true,
+                                label = { Text("Opzione ${index + 1}") },
+                            )
+                            IconButton(
+                                enabled = pollOptions.size > 2,
+                                onClick = { pollOptions = pollOptions.toMutableList().also { it.removeAt(index) } },
+                            ) { Icon(Icons.Default.Delete, contentDescription = "Rimuovi opzione") }
+                        }
+                    }
+                    TextButton(
+                        enabled = pollOptions.size < 8,
+                        onClick = { pollOptions = pollOptions + "" },
+                    ) { Text("Aggiungi opzione") }
+                    Text("Il sondaggio sarà a scelta singola e terminerà dopo 24 ore.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !sending && signer != null && selectedChannelCanSend &&
+                        pollQuestion.isNotBlank() && validOptions.size >= 2,
+                    onClick = {
+                        val options = validOptions.map { Nip88.PollOption(Nip88.generateOptionId(), it) }
+                        val tags = Nip88.buildPollTags(
+                            options = options,
+                            pollType = Nip88.PollType.SINGLECHOICE,
+                            endsAt = System.currentTimeMillis() / 1000 + 86_400,
+                            relayUrls = community?.relays.orEmpty(),
+                        ).map { it.toTypedArray() }.toTypedArray()
+                        scope.launch {
+                            sending = true
+                            sendError = null
+                            try {
+                                val sent = viewModel.sendChannelMessage(
+                                    communityId = communityId,
+                                    channelId = selectedChannelId,
+                                    text = pollQuestion.trim(),
+                                    signer = signer,
+                                    extraTags = tags,
+                                    kind = Nip88.KIND_POLL,
+                                ) ?: throw IllegalStateException("Il sondaggio non è stato confermato da un relay")
+                                if (messages.none { it.id == sent.id }) messages.add(sent)
+                                messages.sortBy { it.orderingAtMs }
+                                pollQuestion = ""
+                                pollOptions = listOf("", "")
+                                showPollComposer = false
+                            } catch (error: Exception) {
+                                sendError = error.message ?: "Invio del sondaggio non riuscito"
+                            } finally {
+                                sending = false
+                            }
+                        }
+                    },
+                ) { Text("Pubblica") }
+            },
+            dismissButton = { TextButton(onClick = { showPollComposer = false }) { Text("Annulla") } },
         )
     }
 
