@@ -89,6 +89,8 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.MarkChatRead
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Group
@@ -147,6 +149,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.darkwisp.app.concord.ConcordChatMessage
 import com.darkwisp.app.concord.ConcordFileAttachment
+import com.darkwisp.app.concord.CommunityChannelPlacement
 import com.darkwisp.app.concord.ConcordCommunityRepository
 import com.darkwisp.app.nostr.NostrSigner
 import com.darkwisp.app.nostr.NostrEvent
@@ -178,7 +181,13 @@ fun ConcordRoomScreen(
     val communities by viewModel.communities.collectAsState()
     val channelsByCommunity by viewModel.channelsByCommunity.collectAsState()
     val channels = channelsByCommunity[communityId].orEmpty()
-    val visibleChannels = channels.filter { it.canViewChannel }
+    val channelLayoutByCommunity by viewModel.channelLayoutByCommunity.collectAsState()
+    val channelLayout = channelLayoutByCommunity[communityId].orEmpty()
+    val visibleChannels = channels.filter { it.canViewChannel }.sortedWith(
+        compareBy<ConcordCommunityRepository.CommunityChannel> { channelLayout[it.id]?.section.orEmpty().lowercase() }
+            .thenBy { channelLayout[it.id]?.order ?: Int.MAX_VALUE }
+            .thenBy { it.name.lowercase() },
+    )
     val channelSyncByCommunity by viewModel.channelSyncByCommunity.collectAsState()
     val channelSync = channelSyncByCommunity[communityId] ?: ConcordCommunityViewModel.ChannelSyncState()
     val membersByCommunity by viewModel.membersByCommunity.collectAsState()
@@ -270,6 +279,9 @@ fun ConcordRoomScreen(
     var showPendingApprovalsDialog by rememberSaveable(communityId) { mutableStateOf(false) }
     var showSuspiciousDialog by rememberSaveable(communityId) { mutableStateOf(false) }
     var showReportsDialog by rememberSaveable(communityId) { mutableStateOf(false) }
+    var showChannelLayoutDialog by rememberSaveable(communityId) { mutableStateOf(false) }
+    var channelSectionDrafts by remember(communityId) { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var channelOrderDrafts by remember(communityId) { mutableStateOf<Map<String, Int>>(emptyMap()) }
     var integrationDraftRepo by rememberSaveable(communityId) { mutableStateOf("") }
     var integrationDraftRelease by rememberSaveable(communityId) { mutableStateOf("") }
     var reportTargetMessage by remember(communityId) { mutableStateOf<ConcordChatMessage?>(null) }
@@ -664,7 +676,19 @@ fun ConcordRoomScreen(
                             )
                         }
                     }
-                    items(visibleChannels, key = { "drawer-${it.id}" }) { channel ->
+                    visibleChannels.groupBy { channelLayout[it.id]?.section.orEmpty().trim() }
+                        .forEach { (sectionName, sectionChannels) ->
+                            if (sectionName.isNotBlank()) {
+                                item(key = "drawer-section-$sectionName") {
+                                    Text(
+                                        sectionName.uppercase(),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.padding(start = 22.dp, top = 10.dp, bottom = 4.dp),
+                                    )
+                                }
+                            }
+                            items(sectionChannels, key = { "drawer-${it.id}" }) { channel ->
                         NavigationDrawerItem(
                             label = {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -691,7 +715,8 @@ fun ConcordRoomScreen(
                             },
                             modifier = Modifier.padding(horizontal = 12.dp),
                         )
-                    }
+                            }
+                        }
                     item { HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant) }
                     item {
                         Text(
@@ -2081,6 +2106,7 @@ fun ConcordRoomScreen(
                         TextButton(onClick = { showManageCommunityDialog = false; showRolesDialog = true; viewModel.refreshRoles(communityId, signer) }) { Text("Ruoli e permessi") }
                         TextButton(onClick = { showManageCommunityDialog = false; showInviteLinksDialog = true; viewModel.refreshInviteLinks(communityId, signer) }) { Text("Link di invito") }
                         TextButton(onClick = { showManageCommunityDialog = false; newChannelName = ""; newChannelPrivate = false; showCreateChannelDialog = true }) { Text("Crea canale") }
+                        TextButton(onClick = { channelSectionDrafts = visibleChannels.associate { it.id to channelLayout[it.id]?.section.orEmpty() }; channelOrderDrafts = visibleChannels.associateIndexed { index, channel -> channel.id to (channelLayout[channel.id]?.order ?: index) }; showManageCommunityDialog = false; showChannelLayoutDialog = true }) { Text("Organizza canali") }
                         TextButton(onClick = { selectedMessageExpiration = messageExpirationByCommunity[communityId] ?: 0L; showManageCommunityDialog = false; showEphemeralDialog = true }) { Text("Messaggi effimeri") }
                         TextButton(onClick = { val saved = integrationSettingsByCommunity[communityId]; integrationDraftRepo = saved?.githubRepo.orEmpty(); integrationDraftRelease = saved?.releaseUrl.orEmpty(); showManageCommunityDialog = false; showIntegrationsDialog = true }) { Text("Integrazioni GitHub e release") }
                         TextButton(onClick = { showManageCommunityDialog = false; showPauseDialog = true }) { Text(if (communityPaused) "Riprendi Community" else "Metti in pausa Community") }
@@ -2140,6 +2166,89 @@ fun ConcordRoomScreen(
                 TextButton(onClick = { viewModel.refreshChannels(communityId); showSyncDialog = false }) { Text("Risincronizza") }
             },
             dismissButton = { TextButton(onClick = { showSyncDialog = false }) { Text("Chiudi") } },
+        )
+    }
+
+    if (showChannelLayoutDialog) {
+        val sortedForEdit = visibleChannels.sortedBy { channelOrderDrafts[it.id] ?: Int.MAX_VALUE }
+        AlertDialog(
+            onDismissRequest = { showChannelLayoutDialog = false },
+            title = { Text("Organizza canali") },
+            text = {
+                Column(modifier = Modifier.heightIn(max = 520.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Assegna una sezione e usa le frecce per riordinare i canali. Le sezioni sono un'estensione di visualizzazione Postilla; i canali Concord restano invariati.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    LazyColumn {
+                        items(sortedForEdit, key = { "layout-${it.id}" }) { channel ->
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(channel.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                    OutlinedTextField(
+                                        value = channelSectionDrafts[channel.id].orEmpty(),
+                                        onValueChange = { value -> channelSectionDrafts = channelSectionDrafts + (channel.id to value.take(48)) },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        singleLine = true,
+                                        label = { Text("Sezione (facoltativa)") },
+                                    )
+                                }
+                                Column {
+                                    IconButton(
+                                        enabled = sortedForEdit.indexOf(channel) > 0,
+                                        onClick = {
+                                            val index = sortedForEdit.indexOf(channel)
+                                            if (index > 0) {
+                                                val previous = sortedForEdit[index - 1]
+                                                val currentOrder = channelOrderDrafts[channel.id] ?: index
+                                                val previousOrder = channelOrderDrafts[previous.id] ?: (index - 1)
+                                                channelOrderDrafts = channelOrderDrafts + (channel.id to previousOrder) + (previous.id to currentOrder)
+                                            }
+                                        },
+                                    ) { Icon(Icons.Default.KeyboardArrowUp, contentDescription = "Sposta canale su") }
+                                    IconButton(
+                                        enabled = sortedForEdit.indexOf(channel) < sortedForEdit.lastIndex,
+                                        onClick = {
+                                            val index = sortedForEdit.indexOf(channel)
+                                            if (index < sortedForEdit.lastIndex) {
+                                                val next = sortedForEdit[index + 1]
+                                                val currentOrder = channelOrderDrafts[channel.id] ?: index
+                                                val nextOrder = channelOrderDrafts[next.id] ?: (index + 1)
+                                                channelOrderDrafts = channelOrderDrafts + (channel.id to nextOrder) + (next.id to currentOrder)
+                                            }
+                                        },
+                                    ) { Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Sposta canale giù") }
+                                }
+                            }
+                            HorizontalDivider()
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !managementBusy && signer != null,
+                    onClick = {
+                        val placements = visibleChannels.mapIndexed { index, channel ->
+                            channel.id to CommunityChannelPlacement(
+                                section = channelSectionDrafts[channel.id].orEmpty().trim(),
+                                order = channelOrderDrafts[channel.id] ?: index,
+                            )
+                        }.toMap()
+                        scope.launch {
+                            managementBusy = true
+                            managementError = null
+                            try {
+                                viewModel.updateCommunityChannelLayout(communityId, placements, signer)
+                                showChannelLayoutDialog = false
+                                viewModel.refreshChannels(communityId)
+                            } catch (error: Exception) {
+                                managementError = error.message ?: "Salvataggio ordine canali non riuscito"
+                            } finally {
+                                managementBusy = false
+                            }
+                        }
+                    },
+                ) { Text(if (managementBusy) "Salvataggio…" else "Salva ordine") }
+            },
+            dismissButton = { TextButton(onClick = { showChannelLayoutDialog = false }) { Text("Annulla") } },
         )
     }
 
