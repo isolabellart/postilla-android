@@ -163,7 +163,7 @@ fun ConcordRoomScreen(
     onOpenEmojiLibrary: (() -> Unit)? = null,
     onOpenProfile: (String) -> Unit = {},
     onBlockAuthor: (String) -> Unit = {},
-    onReportMessage: (String, String, Int) -> Unit = { _, _, _ -> },
+    onReportMessage: (String, String, String, Int) -> Unit = { _, _, _, _ -> },
 ) {
     val communities by viewModel.communities.collectAsState()
     val channelsByCommunity by viewModel.channelsByCommunity.collectAsState()
@@ -1885,7 +1885,7 @@ fun ConcordRoomScreen(
             },
             confirmButton = {
                 TextButton(onClick = {
-                    reportTargetMessage?.let { onReportMessage(it.authorPubkey, it.id, it.kind) }
+                    reportTargetMessage?.let { onReportMessage(communityId, it.authorPubkey, it.id, it.kind) }
                     showReportMessageConfirm = false
                     reportTargetMessage = null
                 }) { Text("Invia segnalazione", color = MaterialTheme.colorScheme.error) }
