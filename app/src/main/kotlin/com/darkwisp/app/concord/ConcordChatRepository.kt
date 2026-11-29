@@ -244,6 +244,7 @@ class ConcordChatRepository(
         epoch: Long,
         text: String,
         kind: Int = 9,
+        expirationSeconds: Long? = null,
         privateChannelKeyHex: String? = null,
         privateChannelEpoch: Long? = null,
         communityRelays: List<String> = emptyList(),
@@ -255,10 +256,12 @@ class ConcordChatRepository(
         createdAt: Long = System.currentTimeMillis() / 1000,
     ): ConcordChatMessage? {
         val message = text.trim()
-        require(message.isNotEmpty() || imetas.isNotEmpty() || kind == Nip88.KIND_POLL_RESPONSE) { "Message cannot be empty" }
+        require(message.isNotEmpty() || imetas.isNotEmpty() || kind == Nip88.KIND_POLL_RESPONSE || kind == 1740) { "Message cannot be empty" }
         val channelEpoch = privateChannelEpoch ?: epoch
         val channelKey = channelKey(communityRootHex, channelIdHex, epoch, privateChannelKeyHex, privateChannelEpoch)
-        val messageTags = writerExtraTags(extraTags, writerCredential, kind = kind)
+        val expirationAt = expirationSeconds?.takeIf { it > 0L && kind != 5 && kind != 1740 }?.let { createdAt + it }
+        val outgoingTags = if (expirationAt != null) extraTags + arrayOf(arrayOf("expiration", expirationAt.toString())) else extraTags
+        val messageTags = writerExtraTags(outgoingTags, writerCredential, kind = kind)
         val parent = replyTo?.rawRumorJson?.takeIf { it.isNotBlank() }?.let(Event::fromJson)
 
         val rumor = when {
@@ -335,6 +338,7 @@ class ConcordChatRepository(
             channelKey = channelKey,
             writerCredential = writerCredential,
             createdAt = createdAt,
+            expirationAt = expirationAt,
         )
         val outcome = publish(event, communityRelays)
         if (!outcome) return null
@@ -435,6 +439,7 @@ class ConcordChatRepository(
         channelKey: GroupKey,
         writerCredential: ConcordChatWriterCredential?,
         createdAt: Long,
+        expirationAt: Long? = null,
     ): Pair<NostrEvent, ConcordChatReadPlane> {
         // Restricted channels route normal posts to the writer address. A reaction stays
         // on the read address unless the Channel is locked, in which case every kind rides
@@ -516,6 +521,7 @@ class ConcordChatRepository(
         }
 
         val seal = ConcordStreamEnvelope.seal(rumor, stream, signer, encrypted = true)
+        val outerTags = expirationAt?.let { arrayOf(arrayOf("expiration", it.toString())) } ?: emptyArray()
         val wrap = if (writer == null) {
             ConcordStreamEnvelope.wrap(
                 rumor = rumor,
@@ -523,6 +529,7 @@ class ConcordChatRepository(
                 authorSigner = signer,
                 encrypted = true,
                 createdAt = createdAt,
+                outerTags = outerTags,
             )
         } else {
             ConcordStreamEnvelope.wrapSeal(
@@ -530,6 +537,7 @@ class ConcordChatRepository(
                 signerKey = stream,
                 readConversationKey = channelKey.conversationKey,
                 createdAt = createdAt,
+                outerTags = outerTags,
             )
         }
         val event = NostrEvent.fromJson(wrap.toJson())
@@ -1091,7 +1099,7 @@ class ConcordChatRepository(
                             envelope,
                             channelIdHex,
                             plane.channelEpoch,
-                            ChannelChat.CHAT_KINDS + setOf(Nip88.KIND_POLL, Nip88.KIND_POLL_RESPONSE),
+                            ChannelChat.CHAT_KINDS + setOf(Nip88.KIND_POLL, Nip88.KIND_POLL_RESPONSE, 1740),
                         ) ?: return@runCatching null
                         acceptReadPlanePost(rumor, channelIdHex, plane)
                     } else {
@@ -1100,13 +1108,16 @@ class ConcordChatRepository(
                             channelIdHex,
                             plane.channelEpoch,
                             writer.window.epoch,
-                            ChannelChat.CHAT_KINDS + setOf(Nip88.KIND_POLL, Nip88.KIND_POLL_RESPONSE),
+                            ChannelChat.CHAT_KINDS + setOf(Nip88.KIND_POLL, Nip88.KIND_POLL_RESPONSE, 1740),
                         ) ?: return@runCatching null
                         acceptWriterPost(rumor, channelIdHex, plane, writer)
                     }
                 }.getOrNull()
             }
             .firstOrNull() ?: return null
+
+        val expiresAt = opened.tags.firstOrNull { it.firstOrNull() == "expiration" }?.getOrNull(1)?.toLongOrNull()
+        if (expiresAt != null && expiresAt <= System.currentTimeMillis() / 1000) return null
 
         val replyTo = opened.tags.firstOrNull { it.firstOrNull() == "e" }?.getOrNull(1)
             ?: opened.tags.firstOrNull { it.firstOrNull() == "q" }?.getOrNull(1)
