@@ -216,6 +216,9 @@ class ConcordCommunityViewModel(app: Application) : AndroidViewModel(app) {
     private val bannerLoads = mutableSetOf<String>()
     private val _discoveredIcons = MutableStateFlow<Map<String, ByteArray>>(emptyMap())
     val discoveredIcons: StateFlow<Map<String, ByteArray>> = _discoveredIcons
+    private val _discoveredBanners = MutableStateFlow<Map<String, ByteArray>>(emptyMap())
+    val discoveredBanners: StateFlow<Map<String, ByteArray>> = _discoveredBanners
+    private val discoveredBannerLoads = mutableSetOf<String>()
     private val _directInviteIcons = MutableStateFlow<Map<String, ByteArray>>(emptyMap())
     val directInviteIcons: StateFlow<Map<String, ByteArray>> = _directInviteIcons
     private val directInviteIconLoads = mutableSetOf<String>()
@@ -381,6 +384,29 @@ class ConcordCommunityViewModel(app: Application) : AndroidViewModel(app) {
                 entries = entries,
                 error = error,
             )
+        }
+    }
+
+    fun loadDiscoveredCommunityBanner(entry: DiscoveredCommunity) {
+        val pointer = entry.preview.banner ?: return
+        val key = entry.preview.communityId.lowercase()
+        if (_discoveredBanners.value.containsKey(key) || !discoveredBannerLoads.add(key)) return
+        val repo = repository ?: run {
+            discoveredBannerLoads.remove(key)
+            return
+        }
+        viewModelScope.launch {
+            try {
+                repo.loadInviteImage(pointer)?.let { bytes ->
+                    _discoveredBanners.value = _discoveredBanners.value + (key to bytes)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // A missing banner must not block directory discovery.
+            } finally {
+                discoveredBannerLoads.remove(key)
+            }
         }
     }
 
