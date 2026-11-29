@@ -11,6 +11,7 @@ import com.darkwisp.app.concord.VectorHubListing
 import com.vitorpamplona.quartz.nip92IMeta.IMetaTag
 import com.vitorpamplona.quartz.concord.cord02Community.ImagePointer
 import com.darkwisp.app.concord.ConcordCommunityRepository
+import com.darkwisp.app.concord.CommunityIntegrationSettings
 import com.darkwisp.app.concord.concordNormalizeRelayTargets
 import com.darkwisp.app.concord.PostillaQuartzSigner
 import com.darkwisp.app.nostr.NostrSigner
@@ -173,6 +174,8 @@ class ConcordCommunityViewModel(app: Application) : AndroidViewModel(app) {
     val channelReadAt: StateFlow<Map<String, Long>> = _channelReadAt
     private val _messageExpirationByCommunity = MutableStateFlow<Map<String, Long>>(emptyMap())
     val messageExpirationByCommunity: StateFlow<Map<String, Long>> = _messageExpirationByCommunity
+    private val _integrationSettingsByCommunity = MutableStateFlow<Map<String, CommunityIntegrationSettings>>(emptyMap())
+    val integrationSettingsByCommunity: StateFlow<Map<String, CommunityIntegrationSettings>> = _integrationSettingsByCommunity
     private val memberships = linkedMapOf<String, ConcordCommunityListEntry>()
 
     private val _communities = MutableStateFlow<List<CommunityItem>>(emptyList())
@@ -744,6 +747,7 @@ class ConcordCommunityViewModel(app: Application) : AndroidViewModel(app) {
                 _channelsByCommunity.value = _channelsByCommunity.value + (communityId to snapshot.channels)
                 _channels.value = snapshot.channels
                 _messageExpirationByCommunity.value = _messageExpirationByCommunity.value + (communityId to snapshot.messageExpirationSeconds)
+                _integrationSettingsByCommunity.value = _integrationSettingsByCommunity.value + (communityId to snapshot.integrations)
                 startChannelActivityWatchers(communityId)
                 if (snapshot.communityName != null || snapshot.communityRelays.isNotEmpty()) {
                     _communities.value = _communities.value.map {
@@ -1024,6 +1028,25 @@ class ConcordCommunityViewModel(app: Application) : AndroidViewModel(app) {
             readPlanes = channel.readPlanes,
             communityRelays = communityRelayTargets(communityId, entry),
         ).orEmpty()
+    }
+
+    suspend fun updateCommunityIntegrations(
+        communityId: String,
+        githubRepo: String,
+        releaseUrl: String,
+        signer: NostrSigner?,
+    ) {
+        val activeSigner = requireCurrentWritableSigner(signer)
+        val repo = repository ?: throw IllegalStateException("Concord repository is not initialized")
+        repo.updateCommunityIntegrations(
+            PostillaQuartzSigner(activeSigner),
+            communityId,
+            githubRepo,
+            releaseUrl,
+        )
+        _integrationSettingsByCommunity.value = _integrationSettingsByCommunity.value + (
+            communityId to CommunityIntegrationSettings(githubRepo.trim().trimEnd('/'), releaseUrl.trim())
+        )
     }
 
     suspend fun updateCommunityMessageExpiration(
