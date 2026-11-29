@@ -254,6 +254,8 @@ class ConcordChatRepository(
     private val relayPool: RelayPool,
     context: Context,
 ) {
+    private val seenZapPaymentHashes = ConcurrentHashMap.newKeySet<String>()
+
     private val appContext = context.applicationContext
     private val historyPrefs = appContext.getSharedPreferences("concord_chat_history_v1", Context.MODE_PRIVATE)
     private val messageBox by lazy {
@@ -1242,7 +1244,7 @@ class ConcordChatRepository(
                 originalHash = meta.properties[OriginalHashTag.TAG_NAME]?.firstOrNull(),
             )
         }
-        return ConcordChatMessage(
+        val decodedMessage = ConcordChatMessage(
             id = opened.id,
             authorPubkey = opened.pubKey,
             content = opened.content,
@@ -1259,6 +1261,8 @@ class ConcordChatRepository(
             orderingAtMs = orderingAt,
             rawRumorJson = opened.toJson(),
         )
+        if (zapPaymentHash != null && !seenZapPaymentHashes.add(zapPaymentHash)) return null
+        return decodedMessage
     }
 
     private fun permissionAllows(
