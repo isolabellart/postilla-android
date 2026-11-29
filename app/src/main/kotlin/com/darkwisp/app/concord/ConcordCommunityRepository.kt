@@ -2520,9 +2520,9 @@ class ConcordCommunityRepository(
             linkSigner = parsed.linkSignerPubKey.lowercase(),
             communityId = invite.communityId,
             name = invite.name.ifBlank { invite.communityId.take(12) },
-            description = invite.description,
+            description = null,
             icon = invite.icon,
-            banner = invite.banner,
+            banner = null,
             channelCount = invite.channels.size,
             relays = invite.relays,
         )
