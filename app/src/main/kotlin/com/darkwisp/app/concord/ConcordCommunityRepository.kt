@@ -88,6 +88,9 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.coroutines.Dispatchers
@@ -451,6 +454,7 @@ class ConcordCommunityRepository(
         val communityDescription: String? = null,
         /** Current relay hints from an authenticated, folded Control Plane snapshot. */
         val communityRelays: List<String> = emptyList(),
+        val messageExpirationSeconds: Long = 0L,
     ) {
         val isControlReadComplete: Boolean get() = controlRead.isComplete
         val hasControlReadQuorum: Boolean get() = controlRead.hasQuorum
@@ -916,6 +920,82 @@ class ConcordCommunityRepository(
      * The current metadata is folded first and unknown fields are preserved, so an edit
      * from Postilla cannot erase another client's custom fields or the CORD-08 timer.
      */
+    private fun messageExpirationSeconds(
+        membership: ConcordCommunityListEntry,
+        control: ControlPlaneSnapshot,
+    ): Long {
+        val heads = ConcordCommunityState.authorizedHeads(
+            control.editions,
+            membership.id.hexToByteArray(),
+            membership.owner,
+        )
+        val content = heads[membership.id]?.known?.content ?: return 0L
+        return runCatching {
+            ConcordJson.instance.parseToJsonElement(content).jsonObject["message_expiration"]?.jsonPrimitive?.longOrNull
+        }.getOrNull()?.takeIf { it > 0L } ?: 0L
+    }
+
+    /** Read the CORD-08 community-wide Chat-plane timer from the authenticated metadata edition. */
+    suspend fun loadCommunityMessageExpiration(
+        signer: PostillaQuartzSigner,
+        communityId: String,
+    ): Long {
+        val membership = loadLocalMemberships(signer).firstOrNull { it.id.equals(communityId, ignoreCase = true) }
+            ?: throw IllegalArgumentException("Community membership is not available")
+        val control = loadControlPlaneSnapshot(membership, requireAllResponders = false)
+        require(control.readSummary.hasQuorum) {
+            "The Control Plane did not reach a verified relay quorum to read the disappearing-message timer"
+        }
+        return messageExpirationSeconds(membership, control)
+    }
+
+    /**
+     * CORD-08: update the top-level message_expiration field while preserving every
+     * known and unknown metadata field from the current authenticated edition.
+     */
+    suspend fun updateCommunityMessageExpiration(
+        signer: PostillaQuartzSigner,
+        communityId: String,
+        seconds: Long,
+    ) {
+        require(seconds == 0L || seconds == 86_400L || seconds == 604_800L || seconds == 2_592_000L) {
+            "Choose Off, 1 day, 7 days or 30 days"
+        }
+        val membership = loadLocalMemberships(signer).firstOrNull { it.id.equals(communityId, ignoreCase = true) }
+            ?: throw IllegalArgumentException("Community membership is not available")
+        val control = loadControlPlaneSnapshot(membership, requireAllResponders = true)
+        require(!control.state.dissolved) { "This community has been dissolved" }
+        require(
+            control.state.authority.isOwner(signer.pubKey) ||
+                control.state.authority.hasPermission(signer.pubKey, ConcordPermissions.MANAGE_METADATA),
+        ) { "This account cannot manage Community metadata" }
+
+        val heads = ConcordCommunityState.authorizedHeads(
+            control.editions,
+            membership.id.hexToByteArray(),
+            membership.owner,
+        )
+        val currentHead = heads[membership.id]
+        val baseContent = currentHead?.known?.content ?: ConcordJson.encodePreserving(
+            MetadataEntity.serializer(),
+            control.state.metadata ?: MetadataEntity(),
+            null,
+        )
+        val currentObject = ConcordJson.instance.parseToJsonElement(baseContent).jsonObject
+        val updatedObject = JsonObject(currentObject + ("message_expiration" to JsonPrimitive(seconds)))
+        publishControlEdition(
+            signer = signer,
+            membership = membership,
+            control = control,
+            entityKind = ControlEntityKind.METADATA,
+            entityId = membership.id.hexToByteArray(),
+            content = updatedObject.toString(),
+            permission = ConcordPermissions.MANAGE_METADATA,
+            previousVersion = currentHead?.version,
+            previousHash = currentHead?.hashHex,
+        )
+    }
+
     suspend fun updateCommunityMetadata(
         signer: PostillaQuartzSigner,
         communityId: String,
@@ -2953,6 +3033,7 @@ class ConcordCommunityRepository(
             communityName = control.state.metadata?.name?.takeIf { it.isNotBlank() },
             communityDescription = control.state.metadata?.description,
             communityRelays = currentCommunityRelays,
+            messageExpirationSeconds = messageExpirationSeconds(membership, control),
         )
     }
 
