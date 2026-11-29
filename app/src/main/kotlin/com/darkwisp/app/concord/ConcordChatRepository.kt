@@ -22,6 +22,11 @@ import com.vitorpamplona.quartz.utils.Secp256k1Instance
 import com.vitorpamplona.quartz.nip01Core.core.hexToByteArrayOrNull
 import com.vitorpamplona.quartz.concord.cord03Channels.ConcordImageAttachment
 import com.vitorpamplona.quartz.nip92IMeta.IMetaTag
+import com.vitorpamplona.quartz.nip92IMeta.IMetaTagBuilder
+import com.vitorpamplona.quartz.nip17Dm.files.tags.EncryptionAlgo
+import com.vitorpamplona.quartz.nip17Dm.files.tags.EncryptionKey
+import com.vitorpamplona.quartz.nip17Dm.files.tags.EncryptionNonce
+import com.vitorpamplona.quartz.nip94FileMetadata.tags.OriginalHashTag
 import com.vitorpamplona.quartz.concord.cord03Channels.ConcordChannelKeys
 import com.vitorpamplona.quartz.concord.crypto.GroupKey
 import com.vitorpamplona.quartz.concord.envelope.ConcordStreamEnvelope
@@ -109,12 +114,24 @@ internal fun concordScopedWriterRightsCoverKind(kind: Int, rights: ULong): Boole
     }
 }
 
+data class ConcordFileAttachment(
+    val url: String,
+    val mimeType: String,
+    val fileName: String,
+    val sizeBytes: Long?,
+    val algo: String,
+    val key: ByteArray,
+    val nonce: ByteArray,
+    val originalHash: String?,
+)
+
 data class ConcordChatMessage(
     val id: String,
     val authorPubkey: String,
     val content: String,
     val createdAt: Long,
     val imageAttachments: List<ConcordImageAttachment> = emptyList(),
+    val fileAttachments: List<ConcordFileAttachment> = emptyList(),
     val kind: Int = 9,
     val replyToId: String? = null,
     val rootId: String? = null,
@@ -1176,12 +1193,33 @@ class ConcordChatRepository(
             ?: opened.tags.firstOrNull { it.firstOrNull() == "q" }?.getOrNull(1)
         val root = opened.tags.firstOrNull { it.firstOrNull() == "E" }?.getOrNull(1)
         val orderingAt = ChannelChat.orderingMs(opened) ?: opened.createdAt * 1000L
+        val fileAttachments = opened.tags.mapNotNull { rawTag ->
+            if (rawTag.size < 2 || rawTag[0] != IMetaTag.TAG_NAME) return@mapNotNull null
+            val meta = IMetaTag.parse(rawTag) ?: return@mapNotNull null
+            val mime = meta.properties["m"]?.firstOrNull().orEmpty()
+            if (mime.startsWith("image/", ignoreCase = true)) return@mapNotNull null
+            val algo = meta.properties[EncryptionAlgo.TAG_NAME]?.firstOrNull() ?: return@mapNotNull null
+            val key = meta.properties[EncryptionKey.TAG_NAME]?.firstOrNull()?.let { runCatching { it.hexToByteArray() }.getOrNull() } ?: return@mapNotNull null
+            val nonce = meta.properties[EncryptionNonce.TAG_NAME]?.firstOrNull()?.let { runCatching { it.hexToByteArray() }.getOrNull() } ?: return@mapNotNull null
+            if (!algo.equals("aes-gcm", ignoreCase = true)) return@mapNotNull null
+            ConcordFileAttachment(
+                url = meta.url,
+                mimeType = mime.ifBlank { "application/octet-stream" },
+                fileName = meta.properties["name"]?.firstOrNull()?.takeIf { it.isNotBlank() } ?: "allegato",
+                sizeBytes = meta.properties["size"]?.firstOrNull()?.toLongOrNull(),
+                algo = algo,
+                key = key,
+                nonce = nonce,
+                originalHash = meta.properties[OriginalHashTag.TAG_NAME]?.firstOrNull(),
+            )
+        }
         return ConcordChatMessage(
             id = opened.id,
             authorPubkey = opened.pubKey,
             content = opened.content,
             createdAt = opened.createdAt,
             imageAttachments = ChannelChat.encryptedImagesOf(opened),
+            fileAttachments = fileAttachments,
             kind = opened.kind,
             replyToId = replyTo,
             rootId = root,
