@@ -33,7 +33,6 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.GroupAdd
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.MailOutline
-import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material3.CircularProgressIndicator
@@ -83,9 +82,6 @@ import com.darkwisp.app.ui.component.ProfilePicture
 import com.darkwisp.app.viewmodel.DmListViewModel
 import com.darkwisp.app.ui.theme.wispSwitchColors
 import com.darkwisp.app.viewmodel.GroupListViewModel
-import com.darkwisp.app.viewmodel.ConcordCommunityViewModel
-import com.darkwisp.app.repo.BlossomRepository
-import com.darkwisp.app.relay.RelayPool
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -94,16 +90,11 @@ import java.util.Locale
 @Composable
 fun DmListScreen(
     viewModel: DmListViewModel,
-    concordCommunityViewModel: ConcordCommunityViewModel,
-    relayPool: RelayPool,
     eventRepo: EventRepository,
-    blossomRepository: BlossomRepository,
     userPubkey: String? = null,
-    signer: NostrSigner? = null,
     onBack: (() -> Unit)? = null,
     onConversation: (DmConversation) -> Unit,
     onNewGroupDm: () -> Unit = {},
-    onConcordCommunity: (communityId: String) -> Unit = {},
     legacyDmEnabled: Boolean = true,
     onNewLegacyDm: () -> Unit = {}
 ) {
@@ -134,12 +125,6 @@ fun DmListScreen(
     LaunchedEffect(legacyDmEnabled) {
         if (!legacyDmEnabled && selectedTab == "classic") selectedTab = "private"
     }
-    // Concord membership is discovered from the user's encrypted community list;
-    // do not create or restore a parallel NIP-29 default room.
-    LaunchedEffect(userPubkey, signer) {
-        concordCommunityViewModel.init(relayPool, signer)
-    }
-
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
@@ -217,7 +202,6 @@ fun DmListScreen(
                 ) {
                     Icon(Icons.Outlined.MailOutline, contentDescription = stringResource(R.string.action_new_legacy_dm))
                 }
-                // Concord creation/join/invites are managed inside its own workspace.
             }
         }
     ) { padding ->
@@ -230,7 +214,7 @@ fun DmListScreen(
                     detectHorizontalDragGestures(
                         onHorizontalDrag = { _, amount -> drag += amount },
                         onDragEnd = {
-                            val tabs = if (legacyDmEnabled) listOf("private", "classic", "concord") else listOf("private", "concord")
+                            val tabs = if (legacyDmEnabled) listOf("private", "classic") else listOf("private")
                             val index = tabs.indexOf(selectedTab).coerceAtLeast(0)
                             if (drag < -70f && index < tabs.lastIndex) selectedTab = tabs[index + 1]
                             if (drag > 70f && index > 0) selectedTab = tabs[index - 1]
@@ -243,7 +227,7 @@ fun DmListScreen(
             val selectedTabIndex = when (selectedTab) {
                 "private" -> 0
                 "classic" -> 1
-                else -> if (legacyDmEnabled) 2 else 1
+                else -> 0
             }
             TabRow(selectedTabIndex = selectedTabIndex) {
                 Tab(
@@ -268,16 +252,6 @@ fun DmListScreen(
                         }
                     )
                 }
-                Tab(
-                    selected = selectedTab == "concord",
-                    onClick = { selectedTab = "concord" },
-                    text = {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Icon(Icons.Outlined.Groups, contentDescription = null, modifier = Modifier.size(17.dp))
-                            Text(stringResource(R.string.tab_concord_communities), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                )
             }
 
             when (selectedTab) {
@@ -296,15 +270,6 @@ fun DmListScreen(
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         selectedConversationKeys = if (key in selectedConversationKeys) selectedConversationKeys - key else selectedConversationKeys + key
                     }
-                )
-                "concord" -> ConcordCommunitiesScreen(
-                    viewModel = concordCommunityViewModel,
-                    relayPool = relayPool,
-                    signer = signer,
-                    blossomRepository = blossomRepository,
-                    eventRepository = eventRepo,
-                    onOpenCommunity = onConcordCommunity,
-                    embedded = true,
                 )
             }
         }

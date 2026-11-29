@@ -170,6 +170,7 @@ object Routes {
     const val DM_CONVERSATION = "dm/{pubkey}?prefill={prefill}&strictDm={strictDm}&protocol={protocol}"
     const val DM_CONVERSATION_GROUP = "dm/group/{conversationKey}"
     const val CONTACT_PICKER = "contact_picker?legacyDm={legacyDm}"
+    const val COMMUNITIES = "communities"
     const val CONCORD_ROOM = "concord_room/{communityId}"
     const val NOTIFICATIONS = "notifications"
     const val BLOSSOM_SERVERS = "blossom_servers"
@@ -980,7 +981,6 @@ fun WispNavHost(
                 onProfileClick = { pubkey ->
                     navController.navigate("profile/$pubkey")
                 },
-                onMarketplace = { navController.navigate(Routes.MARKETPLACE) },
                 onMyStorefront = {
                     feedViewModel.getUserPubkey()?.let { pubkey ->
                         navController.navigate("marketplace/seller/$pubkey")
@@ -991,6 +991,7 @@ fun WispNavHost(
                         navController.navigate("bookmark_set/$pubkey/dark-wisp-marketplace-watchlist")
                     }
                 },
+                onCommunities = { navController.navigate(Routes.COMMUNITIES) },
                 marketplaceWatchlistPriceTracker = marketplaceWatchlistPriceTracker,
                 onListingClick = { event -> navController.navigate(marketplaceAddressRoute(event)) },
                 onDms = {
@@ -2136,12 +2137,8 @@ fun WispNavHost(
             }
             DmListScreen(
                 viewModel = dmListViewModel,
-                concordCommunityViewModel = concordCommunityViewModel,
-                relayPool = feedViewModel.relayPool,
                 eventRepo = feedViewModel.eventRepo,
-                blossomRepository = feedViewModel.blossomRepo,
                 userPubkey = feedViewModel.getUserPubkey(),
-                signer = activeSigner,
                 onBack = null,
                 onConversation = { convo ->
                     if (convo.isGroup) {
@@ -2154,10 +2151,22 @@ fun WispNavHost(
                     navController.navigate("contact_picker?legacyDm=false")
                 },
                 legacyDmEnabled = legacyDmEnabled,
-                onNewLegacyDm = { navController.navigate("contact_picker?legacyDm=true") },
-                onConcordCommunity = { communityId ->
+                onNewLegacyDm = { navController.navigate("contact_picker?legacyDm=true") }
+            )
+        }
+
+        composable(Routes.COMMUNITIES) {
+            com.darkwisp.app.ui.screen.ConcordCommunitiesScreen(
+                viewModel = concordCommunityViewModel,
+                relayPool = feedViewModel.relayPool,
+                signer = activeSigner,
+                blossomRepository = feedViewModel.blossomRepo,
+                eventRepository = feedViewModel.eventRepo,
+                onOpenCommunity = { communityId ->
                     navController.navigate("concord_room/${android.net.Uri.encode(communityId)}")
-                }
+                },
+                onBack = null,
+                embedded = false,
             )
         }
 

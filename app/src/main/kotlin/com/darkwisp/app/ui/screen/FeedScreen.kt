@@ -191,9 +191,9 @@ fun FeedScreen(
     onRelays: () -> Unit,
     onProfileEdit: () -> Unit = {},
     onProfileClick: (String) -> Unit = {},
-    onMarketplace: () -> Unit = {},
     onMyStorefront: () -> Unit = {},
     onMarketplaceWatchlist: () -> Unit = {},
+    onCommunities: () -> Unit = {},
     marketplaceWatchlistPriceTracker: com.darkwisp.app.repo.MarketplaceWatchlistPriceTracker? = null,
     onListingClick: (NostrEvent) -> Unit = {},
     onDms: () -> Unit = {},
@@ -943,10 +943,6 @@ fun FeedScreen(
                 onFeed = {
                     scope.launch { drawerState.close() }
                 },
-                onMarketplace = {
-                    scope.launch { drawerState.close() }
-                    onMarketplace()
-                },
                 onMyStorefront = {
                     scope.launch { drawerState.close() }
                     onMyStorefront()
@@ -954,6 +950,10 @@ fun FeedScreen(
                 onMarketplaceWatchlist = {
                     scope.launch { drawerState.close() }
                     onMarketplaceWatchlist()
+                },
+                onCommunities = {
+                    scope.launch { drawerState.close() }
+                    onCommunities()
                 },
                 marketplaceWatchlistExists = marketplaceWatchlist != null,
                 marketplaceWatchlistCount = marketplaceWatchlistCount,

@@ -137,8 +137,8 @@ fun WispDrawerContent(
     onFeed: () -> Unit,
     onSearch: () -> Unit,
     onMessages: () -> Unit,
-    onMarketplace: () -> Unit = {},
     onMarketplaceWatchlist: () -> Unit = {},
+    onCommunities: () -> Unit = {},
     marketplaceWatchlistExists: Boolean = false,
     marketplaceWatchlistCount: Int = 0,
     marketplaceWatchlistAlertCount: Int = 0,
@@ -580,13 +580,6 @@ fun WispDrawerContent(
                 modifier = Modifier.height(48.dp).padding(horizontal = 12.dp)
             )
         }
-        NavigationDrawerItem(
-            icon = { PostillaDrawerIcon(Icons.Outlined.Storefront) },
-            label = { Text(stringResource(R.string.marketplace_title)) },
-            selected = false,
-            onClick = onMarketplace,
-            modifier = Modifier.height(48.dp).padding(horizontal = 12.dp)
-        )
         // Wallet lives in the mini-wallet widget near the top of the
         // drawer now.
         if (marketplaceWatchlistExists) {
@@ -621,6 +614,13 @@ fun WispDrawerContent(
                 modifier = Modifier.height(48.dp).padding(horizontal = 12.dp)
             )
         }
+        NavigationDrawerItem(
+            icon = { PostillaDrawerIcon(Icons.Outlined.People) },
+            label = { Text("Communities") },
+            selected = false,
+            onClick = onCommunities,
+            modifier = Modifier.height(48.dp).padding(horizontal = 12.dp)
+        )
         NavigationDrawerItem(
             icon = { PostillaDrawerIcon(Icons.Outlined.FormatListBulleted) },
             label = { Text(stringResource(R.string.drawer_lists)) },
