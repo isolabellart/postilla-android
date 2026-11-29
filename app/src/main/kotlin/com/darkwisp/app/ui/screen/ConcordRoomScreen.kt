@@ -2577,6 +2577,21 @@ fun ConcordRoomScreen(
 }
 
 
+private fun concordMessageTimeLabel(createdAt: Long): String =
+    runCatching {
+        java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
+            .format(java.util.Date(createdAt * 1000L))
+    }.getOrDefault("")
+
+/** The NIP-89/Nostr client tag is signed inside the rumor; absent tags stay honestly unknown. */
+private fun concordMessageClientLabel(rawRumorJson: String): String =
+    Regex("""\\["client","([^"]+)""")
+        .find(rawRumorJson)
+        ?.groupValues
+        ?.getOrNull(1)
+        ?.takeIf { it.isNotBlank() }
+        ?: "Client non indicato"
+
 private fun concordRolePermissionLabel(bit: Int): String = when (bit) {
     ConcordPermissions.MANAGE_ROLES -> "Manage roles"
     ConcordPermissions.MANAGE_CHANNELS -> "Manage channels"
