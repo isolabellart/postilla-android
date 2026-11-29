@@ -2,6 +2,8 @@ package com.darkwisp.app
 
 import com.darkwisp.app.nostr.NostrEvent
 import com.darkwisp.app.nostr.hexToByteArray
+import com.darkwisp.app.relay.RelayConfig
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
@@ -27,6 +29,13 @@ class EventSecurityRegressionTest {
         assertNotNull(NostrEvent.parseVerifiedOrNull(event.toJson(), verifier = { true }))
         assertNull(NostrEvent.parseVerifiedOrNull(event.copy(content = "tampered").toJson()))
         assertNull(NostrEvent.parseVerifiedOrNull("not-json"))
+    }
+
+    @Test
+    fun publicHostWithExplicitPortIsNotTreatedAsLocalRelay() {
+        assertFalse(RelayConfig.isLocalRelayUrl("ws://evil.example:8080"))
+        assertFalse(RelayConfig.isLocalRelayUrl("ws://relay.example:443"))
+        assert(RelayConfig.isLocalRelayUrl("ws://localhost:7777"))
     }
 
     @Test
