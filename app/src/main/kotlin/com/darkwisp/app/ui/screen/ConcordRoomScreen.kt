@@ -221,6 +221,7 @@ fun ConcordRoomScreen(
     var hiddenMessageIds by remember(communityId) { mutableStateOf<Set<String>>(emptySet()) }
     var selectedMessageForActions by remember(communityId) { mutableStateOf<ConcordChatMessage?>(null) }
     var showMessageJson by remember(communityId) { mutableStateOf(false) }
+    var jsonTargetMessage by remember(communityId) { mutableStateOf<ConcordChatMessage?>(null) }
     var showReportMessageConfirm by remember(communityId) { mutableStateOf(false) }
     var showBlockAuthorConfirm by remember(communityId) { mutableStateOf(false) }
     var showModerationActions by remember(communityId) { mutableStateOf(false) }
@@ -1585,7 +1586,7 @@ fun ConcordRoomScreen(
                 DropdownMenuItem(
                     text = { Text("Invia zap all'autore") },
                     leadingIcon = { Icon(painterResource(R.drawable.ic_bolt), contentDescription = null) },
-                    enabled = signer != null && !ownMessage,
+                    enabled = signer != null && target.authorPubkey != signer.pubkeyHex,
                     onClick = { onZapAuthor(target.authorPubkey); selectedMessageForActions = null },
                 )
                 DropdownMenuItem(
@@ -1614,7 +1615,7 @@ fun ConcordRoomScreen(
                 DropdownMenuItem(
                     text = { Text("Visualizza JSON") },
                     leadingIcon = { Icon(Icons.Default.Code, contentDescription = null) },
-                    onClick = { selectedMessageForActions = null; showMessageJson = true },
+                    onClick = { jsonTargetMessage = target; selectedMessageForActions = null; showMessageJson = true },
                 )
                 DropdownMenuItem(
                     text = { Text("Visualizza profilo") },
@@ -1681,7 +1682,7 @@ fun ConcordRoomScreen(
     }
 
     if (showMessageJson) {
-        val jsonMessage = reportTargetMessage ?: blockTargetMessage
+        val jsonMessage = jsonTargetMessage
         AlertDialog(
             onDismissRequest = { showMessageJson = false },
             title = { Text("JSON del messaggio") },
@@ -1695,7 +1696,7 @@ fun ConcordRoomScreen(
                     )
                 }
             },
-            confirmButton = { TextButton(onClick = { showMessageJson = false }) { Text("Chiudi") } },
+            confirmButton = { TextButton(onClick = { showMessageJson = false; jsonTargetMessage = null }) { Text("Chiudi") } },
         )
     }
 
@@ -2953,7 +2954,7 @@ private fun concordMessageTimeLabel(createdAt: Long): String =
 
 /** The NIP-89/Nostr client tag is signed inside the rumor; absent tags stay honestly unknown. */
 private fun concordMessageClientLabel(rawRumorJson: String): String =
-    Regex("""\\["client","([^"]+)""")
+    Regex("""\["client","([^"]+)""")
         .find(rawRumorJson)
         ?.groupValues
         ?.getOrNull(1)
