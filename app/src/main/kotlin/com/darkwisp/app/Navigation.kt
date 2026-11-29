@@ -2344,10 +2344,18 @@ fun WispNavHost(
                 onBack = { navController.popBackStack() },
                 onZapMessage = { community, channel, recipient, messageId, kind ->
                     if (community == communityId) {
-                        concordZapTargetChannelId = channel
-                        concordZapTargetMessageId = messageId
-                        concordZapTargetKind = kind
-                        concordZapTargetPubkey = recipient
+                        if (!feedViewModel.activeWalletProvider.supportsPreimage) {
+                            android.widget.Toast.makeText(
+                                context,
+                                "Gli Zap privati Concord richiedono un wallet NWC che restituisca la preimage. Spark non la espone ancora.",
+                                android.widget.Toast.LENGTH_LONG,
+                            ).show()
+                        } else {
+                            concordZapTargetChannelId = channel
+                            concordZapTargetMessageId = messageId
+                            concordZapTargetKind = kind
+                            concordZapTargetPubkey = recipient
+                        }
                     }
                 },
                 onOpenProfile = { navController.navigate("profile/$it") },
