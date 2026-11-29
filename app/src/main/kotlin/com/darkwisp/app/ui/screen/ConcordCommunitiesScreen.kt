@@ -33,6 +33,8 @@ import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -102,6 +104,7 @@ fun ConcordCommunitiesScreen(
     var showCreateDialog by rememberSaveable { mutableStateOf(false) }
     var showJoinDialog by rememberSaveable { mutableStateOf(false) }
     var showDirectInvitesDialog by rememberSaveable { mutableStateOf(false) }
+    var showAddMenu by remember { mutableStateOf(false) }
     var inviteUrl by rememberSaveable { mutableStateOf("") }
     var hubQuery by rememberSaveable { mutableStateOf("") }
     var name by rememberSaveable { mutableStateOf("") }
@@ -169,7 +172,7 @@ fun ConcordCommunitiesScreen(
         topBar = {
             if (!embedded) {
                 TopAppBar(
-                    title = { Text("Gruppi") },
+                    title = { Text("Communities") },
                     navigationIcon = {
                         if (onBack != null) {
                             IconButton(onClick = onBack) {
@@ -182,11 +185,26 @@ fun ConcordCommunitiesScreen(
             }
         },
         floatingActionButton = {
-            FloatingActionButton(
-                onClick = { showCreateDialog = true },
-                containerColor = MaterialTheme.colorScheme.primary,
-            ) {
-                Icon(Icons.Default.Add, contentDescription = "Create community")
+            Box {
+                FloatingActionButton(
+                    onClick = { showAddMenu = true },
+                    containerColor = MaterialTheme.colorScheme.primary,
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = "Community actions")
+                }
+                DropdownMenu(
+                    expanded = showAddMenu,
+                    onDismissRequest = { showAddMenu = false },
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Crea community") },
+                        onClick = { showAddMenu = false; showCreateDialog = true },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Unisciti a una community") },
+                        onClick = { showAddMenu = false; showJoinDialog = true },
+                    )
+                }
             }
         },
     ) { padding ->
@@ -217,8 +235,6 @@ fun ConcordCommunitiesScreen(
                     ) {
                         Text(if (directInvites.isLoading) "Inviti…" else "Inviti (${directInvites.invites.size})")
                     }
-                    TextButton(onClick = { showJoinDialog = true }) { Text("Entra con link") }
-                    TextButton(onClick = { showCreateDialog = true }) { Text("Crea") }
                 }
             }
 
