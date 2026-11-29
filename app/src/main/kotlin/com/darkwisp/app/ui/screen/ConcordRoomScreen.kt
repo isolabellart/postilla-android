@@ -4,6 +4,9 @@ import android.content.Intent
 import android.graphics.Bitmap
 import java.io.ByteArrayOutputStream
 import android.net.Uri
+import android.provider.OpenableColumns
+import java.io.File
+import androidx.core.content.FileProvider
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.background
@@ -31,7 +34,13 @@ import com.vitorpamplona.crypto.random.RandomInstance
 import com.vitorpamplona.quartz.concord.cord02Community.ImagePointer
 import com.vitorpamplona.quartz.nip01Core.core.toHexKey
 import com.vitorpamplona.quartz.nip01Core.core.hexToByteArray
+import com.vitorpamplona.quartz.nip01Core.core.toHexKey
 import com.vitorpamplona.quartz.concord.cord03Channels.ChannelChat
+import com.vitorpamplona.quartz.nip92IMeta.IMetaTagBuilder
+import com.vitorpamplona.quartz.nip17Dm.files.tags.EncryptionAlgo
+import com.vitorpamplona.quartz.nip17Dm.files.tags.EncryptionKey
+import com.vitorpamplona.quartz.nip17Dm.files.tags.EncryptionNonce
+import com.vitorpamplona.quartz.nip94FileMetadata.tags.OriginalHashTag
 import com.darkwisp.app.repo.EventRepository
 import com.darkwisp.app.repo.BlossomRepository
 import com.darkwisp.app.repo.TranslationRepository
@@ -270,6 +279,7 @@ fun ConcordRoomScreen(
     var showPollComposer by rememberSaveable(communityId) { mutableStateOf(false) }
     var pollQuestion by rememberSaveable(communityId) { mutableStateOf("") }
     var pollOptions by remember(communityId) { mutableStateOf(listOf("", "")) }
+    var filePickerError by remember(communityId) { mutableStateOf<String?>(null) }
     val timelineMessages = messages.filter { (it.kind == 9 || it.kind == Nip88.KIND_POLL || it.kind == 1740) && it.id !in hiddenMessageIds }
     val selectedThreadReplies = messages.filter {
         it.kind == 1111 && selectedThreadRoot != null &&
@@ -417,6 +427,56 @@ fun ConcordRoomScreen(
                     replyToMessage = null
                 } catch (error: Exception) {
                     sendError = error.message ?: "Image upload failed"
+                } finally {
+                    sending = false
+                }
+            }
+        }
+    }
+
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null && !sending && signer != null && selectedChannelAccessible && selectedChannelCanAttach) {
+            scope.launch {
+                sending = true
+                sendError = null
+                filePickerError = null
+                try {
+                    val mimeType = context.contentResolver.getType(uri) ?: "application/octet-stream"
+                    val fileName = withContext(Dispatchers.IO) {
+                        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                            if (cursor.moveToFirst()) cursor.getString(0) else null
+                        } ?: "allegato"
+                    }
+                    val bytes = withContext(Dispatchers.IO) {
+                        context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                            ?: throw IllegalStateException("Impossibile leggere il file selezionato")
+                    }
+                    require(bytes.isNotEmpty() && bytes.size <= 20 * 1024 * 1024) { "Il file deve essere inferiore a 20 MB" }
+                    val key = RandomInstance.bytes(32)
+                    val nonce = RandomInstance.bytes(16)
+                    val cipher = AESGCM(key, nonce)
+                    val encryptedBytes = cipher.encrypt(bytes)
+                    val url = blossomRepository.uploadMedia(encryptedBytes, "application/octet-stream", "bin", signer)
+                    val imeta = IMetaTagBuilder(url).apply {
+                        add("m", mimeType)
+                        add("name", fileName.take(180))
+                        add("size", bytes.size.toString())
+                        add(EncryptionAlgo.TAG_NAME, cipher.name())
+                        add(EncryptionKey.TAG_NAME, cipher.keyBytes.toHexKey())
+                        add(EncryptionNonce.TAG_NAME, cipher.nonce.toHexKey())
+                        add(OriginalHashTag.TAG_NAME, Blossom.sha256Hex(bytes))
+                    }.build()
+                    val sent = viewModel.sendChannelMessage(
+                        communityId, selectedChannelId, text.trim(), signer,
+                        imetas = listOf(imeta), replyTo = replyToMessage, inlineReply = inlineReplyMode,
+                    )
+                    if (sent == null) throw IllegalStateException("Il file non è stato confermato da un relay")
+                    if (messages.none { it.id == sent.id }) messages.add(sent)
+                    messages.sortBy { it.orderingAtMs }
+                    text = ""
+                    replyToMessage = null
+                } catch (error: Exception) {
+                    sendError = error.message ?: "Caricamento file non riuscito"
                 } finally {
                     sending = false
                 }
@@ -992,10 +1052,10 @@ fun ConcordRoomScreen(
                                             onClick = { showAttachmentMenu = false; cameraPicker.launch(null) },
                                         )
                                         DropdownMenuItem(
-                                            text = { Text("File (non ancora supportati)") },
+                                            text = { Text("File") },
                                             leadingIcon = { Icon(Icons.Default.AttachFile, contentDescription = null) },
-                                            enabled = false,
-                                            onClick = {},
+                                            enabled = !sending && selectedChannelCanAttach,
+                                            onClick = { showAttachmentMenu = false; filePicker.launch("*/*") },
                                         )
                                         DropdownMenuItem(
                                             text = { Text("Sondaggio") },
