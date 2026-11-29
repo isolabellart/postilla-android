@@ -228,6 +228,18 @@ class RelayPool(private var prefs: SharedPreferences? = null) {
     private val authSessions = mutableMapOf<String, PendingAuthRequest>()
     private val authenticatedRelays = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
+    /**
+     * Register a signer for NIP-42 AUTH challenges.
+     * The lambda receives the relay URL and challenge string and must return a signed kind-22242 event.
+     * Null disables signing and invalidates in-flight challenges, but keeps account approvals.
+     */
+    fun setAuthSigner(signer: (suspend (relayUrl: String, challenge: String) -> NostrEvent)?) {
+        synchronized(authLock) {
+            clearAuthSessions()
+            authSigner = signer
+        }
+    }
+
     /** Call BEFORE changing accounts or logging out. Disables the old signer and clears
      * account-specific trust/session state in memory, without deleting persisted approvals.
      * Then disconnect old sockets, rekeyAuthPrefs, configure targets, and install the new signer. */
