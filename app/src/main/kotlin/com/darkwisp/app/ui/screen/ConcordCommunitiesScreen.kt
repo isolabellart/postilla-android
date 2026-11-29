@@ -306,6 +306,15 @@ fun ConcordCommunitiesScreen(
                                         Spacer(Modifier.width(12.dp))
                                         Column(Modifier.weight(1f)) {
                                             Text(preview.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                            preview.description?.takeIf { it.isNotBlank() }?.let {
+                                                Text(
+                                                    it,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
                                             val details = buildString {
                                                 if (entry.category.isNotBlank()) append(entry.category)
                                                 if (entry.memberCount != null) { if (isNotEmpty()) append(" · "); append(entry.memberCount.toString() + " membri") }
