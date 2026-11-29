@@ -1281,7 +1281,15 @@ fun ConcordRoomScreen(
                         Surface(
                             shape = RoundedCornerShape(16.dp),
                             color = if (ownMessage) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-                            modifier = Modifier.fillMaxWidth(0.88f),
+                            modifier = Modifier.fillMaxWidth(0.88f).combinedClickable(
+                                onClick = {},
+                                onLongClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    selectedMessageForActions = message
+                                    messageReactionPickerExpanded = false
+                                    showModerationActions = false
+                                },
+                            ),
                         ) {
                             Column(Modifier.padding(horizontal = 13.dp, vertical = 9.dp)) {
                                 val visibleText = message.imageAttachments.fold(message.content) { content, attachment ->
@@ -1295,7 +1303,7 @@ fun ConcordRoomScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    ProfilePicture(url = profile?.picture, size = 28)
+                                    ProfilePicture(url = profile?.picture, size = 30)
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             profile?.displayString ?: message.authorPubkey.take(12),
@@ -1304,8 +1312,15 @@ fun ConcordRoomScreen(
                                             fontWeight = FontWeight.SemiBold,
                                             maxLines = 1,
                                         )
+                                        val authorMember = membersState.members.firstOrNull { it.pubkey.equals(message.authorPubkey, ignoreCase = true) }
+                                        val roleLabel = when {
+                                            authorMember?.isOwner == true -> "Proprietario"
+                                            !authorMember?.roleNames.isNullOrEmpty() -> authorMember!!.roleNames.joinToString(" · ")
+                                            else -> "Membro"
+                                        }
+                                        val clientLabel = concordMessageClientLabel(message.rawRumorJson)
                                         Text(
-                                            message.authorPubkey.take(12) + "…",
+                                            "$roleLabel · ${concordMessageTimeLabel(message.createdAt)} · $clientLabel",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,
