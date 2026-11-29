@@ -13,11 +13,7 @@ import java.security.MessageDigest
 import com.darkwisp.app.relay.RelayPool
 import okhttp3.OkHttpClient
 
-data class ConcordPrivateZapPayment(
-    val amountMsats: Long,
-    val bolt11: String,
-    val preimage: String,
-)
+
 
 class ZapSender(
     private val keyRepo: KeyRepository,
@@ -30,50 +26,6 @@ class ZapSender(
     private val interfacePrefs: InterfacePreferences
 ) {
     var signer: NostrSigner? = null
-
-    /**
-     * CORD private zap payment. No Nostr zap request is sent to the LNURL provider;
-     * only the invoice amount is disclosed. A receipt is returned only after NWC
-     * confirms settlement and its preimage hashes to the invoice payment hash.
-     */
-    suspend fun payConcordPrivateZap(
-        lud16: String,
-        amountMsats: Long,
-    ): Result<ConcordPrivateZapPayment> = runCatching {
-        val wallet = getWalletProvider()
-        require(wallet.isConnected.value) { "Collega il wallet prima di inviare uno Zap" }
-        require(wallet.supportsPreimage) { "Gli Zap privati Concord richiedono un wallet NWC che restituisca la preimage; Spark non la espone ancora" }
-        val http = httpClient()
-        val payInfo = Nip57.resolveLud16(lud16, http)
-            ?: throw IllegalStateException("Indirizzo Lightning del destinatario non valido")
-        require(amountMsats in payInfo.minSendable..payInfo.maxSendable) {
-            "Importo fuori dai limiti LNURL del destinatario"
-        }
-        val invoice = Nip57.fetchConcordPrivateZapInvoice(payInfo.callback, amountMsats, http)
-            ?: throw IllegalStateException("Il server LNURL non ha restituito una fattura")
-        val decoded = Bolt11.decode(invoice)
-            ?: throw IllegalStateException("Fattura Lightning non valida")
-        require(!decoded.isExpired()) { "La fattura Lightning è già scaduta" }
-        require(decoded.amountSats != null && decoded.amountSats * 1000L == amountMsats) {
-            "L'importo della fattura non corrisponde allo Zap richiesto"
-        }
-        val paymentHash = decoded.paymentHash?.lowercase()
-            ?: throw IllegalStateException("La fattura non contiene un payment hash")
-        val payment = wallet.payInvoice(invoice).getOrThrow()
-        require(payment.settlement == PaymentSettlement.COMPLETED) {
-            "Pagamento non ancora regolato: nessuna ricevuta Zap è stata pubblicata"
-        }
-        val preimage = payment.reference.lowercase()
-        require(Regex("^[0-9a-f]{64}$").matches(preimage)) {
-            "Il wallet non ha restituito una preimage verificabile"
-        }
-        val digest = MessageDigest.getInstance("SHA-256").digest(preimage.hexToByteArray())
-            .joinToString("") { "%02x".format(it) }
-        require(digest.equals(paymentHash, ignoreCase = true)) {
-            "La preimage del wallet non corrisponde al payment hash della fattura"
-        }
-        ConcordPrivateZapPayment(amountMsats, invoice, preimage)
-    }
 
     companion object {
         private const val PREFS_NAME = "wisp_zap_recipients"

@@ -41,10 +41,6 @@ class GroupListViewModel(app: Application) : AndroidViewModel(app) {
     private var eventRepo: EventRepository? = null
     private var notifRepo: NotificationRepository? = null
     private var myPubkey: String? = null
-    @Volatile private var defaultCommunitySigner: NostrSigner? = null
-    private val defaultCommunityJoinRequests = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
-    private val defaultCommunityInviteWarnings = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
-    private var defaultCommunityListPublishedPubkey: String? = null
 
     /** Groups that currently have an open relay connection and active subscriptions. */
     private val subscribedGroups = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
@@ -95,10 +91,6 @@ class GroupListViewModel(app: Application) : AndroidViewModel(app) {
         eventRepo = null
         notifRepo = null
         myPubkey = null
-        defaultCommunitySigner = null
-        defaultCommunityJoinRequests.clear()
-        defaultCommunityInviteWarnings.clear()
-        defaultCommunityListPublishedPubkey = null
     }
     val unreadGroups: StateFlow<Set<String>>
         get() = groupRepo?.unreadGroups ?: MutableStateFlow(emptySet())
@@ -123,95 +115,6 @@ class GroupListViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /**
-     * Add the public Postilla community to this account's room list once and subscribe to it.
-     * A kind-9021 request is sent only if relay metadata proves membership is required.
-     */
-    fun ensureDefaultCommunityGroup(signer: NostrSigner?) {
-        val repo = groupRepo ?: return
-        val relayUrl = Nip29.DEFAULT_COMMUNITY_RELAY
-        val groupId = Nip29.DEFAULT_COMMUNITY_GROUP_ID
-
-        defaultCommunitySigner = signer
-        if (repo.getRoom(relayUrl, groupId) == null) {
-            repo.addGroup(relayUrl, groupId)
-            applyCachedPreview(relayUrl, groupId)
-            Log.i("GroupListVM", "[default-community] registered locally relay=$relayUrl group=$groupId")
-        }
-        subscribeToGroup(relayUrl, groupId)
-
-        val account = myPubkey
-        if (signer != null && !account.isNullOrBlank() &&
-            defaultCommunityListPublishedPubkey != account) {
-            defaultCommunityListPublishedPubkey = account
-            publishGroupList(signer)
-        }
-
-        repo.getRoom(relayUrl, groupId)?.metadata?.let { maybeAutoJoinDefaultCommunity(it) }
-    }
-
-    /**
-     * Public/open rooms need no membership request. If the relay reports private or restricted
-     * access, request admission once; never treat a timeout as proof that membership was granted.
-     */
-    private fun maybeAutoJoinDefaultCommunity(metadata: Nip29.GroupMetadata) {
-        if (metadata.groupId != Nip29.DEFAULT_COMMUNITY_GROUP_ID ||
-            !Nip29.requiresJoinRequest(metadata)) return
-
-        val repo = groupRepo ?: return
-        val pool = relayPool ?: return
-        val relayUrl = Nip29.DEFAULT_COMMUNITY_RELAY
-        val account = myPubkey?.takeIf { it.isNotBlank() } ?: return
-        val requestKey = "$account|$relayUrl|${metadata.groupId}"
-
-        val currentMembers = repo.getRoom(relayUrl, metadata.groupId)?.members ?: emptyList()
-        if (account in currentMembers) {
-            defaultCommunityJoinRequests.add(requestKey)
-            return
-        }
-
-        if (metadata.isClosed) {
-            if (defaultCommunityInviteWarnings.add(requestKey)) {
-                accountScope.launch(Dispatchers.Default) {
-                    kotlinx.coroutines.delay(1_000)
-                    if (myPubkey != account || groupRepo !== repo || relayPool !== pool) return@launch
-                    val members = repo.getRoom(relayUrl, metadata.groupId)?.members ?: emptyList()
-                    if (account !in members) {
-                        _joinErrors.tryEmit(JoinError(relayUrl, metadata.groupId,
-                            "Il gruppo è chiuso e il link configurato non contiene un codice d'invito (?code=)."))
-                    }
-                }
-            }
-            return
-        }
-
-        val signer = defaultCommunitySigner ?: return
-        if (!defaultCommunityJoinRequests.add(requestKey)) return
-
-        accountScope.launch(Dispatchers.Default) {
-            // Give the relay time to deliver kind 39002 before deciding the account is not a member.
-            kotlinx.coroutines.delay(1_000)
-            if (myPubkey != account || groupRepo !== repo || relayPool !== pool) return@launch
-            val members = repo.getRoom(relayUrl, metadata.groupId)?.members ?: emptyList()
-            if (account in members) return@launch
-
-            pool.ensureGroupRelay(relayUrl)
-            attemptJoin(
-                repo = repo,
-                pool = pool,
-                normalizedUrl = relayUrl,
-                groupId = metadata.groupId,
-                s = signer,
-                inviteCode = null,
-                attempt = 1,
-                commitOnTimeout = false
-            )
-        }
-    }
-
-    /** When NIP-42 AUTH completes for a relay we have groups on, re-fire the group
-     *  subscriptions — the relay likely closed them with "auth-required:" and they won't
-     *  deliver events until we re-send the REQs post-auth. */
     private fun collectAuthCompleted() {
         val pool = relayPool ?: return
         accountScope.launch(Dispatchers.Default) {
@@ -388,10 +291,6 @@ class GroupListViewModel(app: Application) : AndroidViewModel(app) {
                         val metadata = Nip29.parseGroupMetadata(event) ?: return@collect
                         repo.getRoom(relayUrl, metadata.groupId) ?: return@collect
                         repo.updateMetadata(relayUrl, metadata.groupId, metadata)
-                        if (relayUrl.lowercase().trimEnd('/') == Nip29.DEFAULT_COMMUNITY_RELAY &&
-                            metadata.groupId == Nip29.DEFAULT_COMMUNITY_GROUP_ID) {
-                            maybeAutoJoinDefaultCommunity(metadata)
-                        }
                     }
                     Nip29.KIND_GROUP_ADMINS -> {
                         Log.d("GroupListVM", "[raw 39001 admins] relay=$relayUrl ${event.toJson()}")
@@ -509,8 +408,7 @@ class GroupListViewModel(app: Application) : AndroidViewModel(app) {
         collectResultJob.cancel()
 
         when {
-            // Preserve the previous optimistic behavior for manual joins only. The automatic
-            // default-community flow passes commitOnTimeout=false and requires an explicit OK.
+            // Manual join timeout handling remains distinct from relay-confirmed admin actions.
             result == null -> {
                 collectAuthJob.cancel()
                 if (commitOnTimeout) {
@@ -638,125 +536,117 @@ class GroupListViewModel(app: Application) : AndroidViewModel(app) {
     ) {
         val repo = groupRepo ?: return
         val pool = relayPool ?: return
-        val relayUrl = relayUrl.lowercase().trimEnd('/')
+        val activeSigner = signer ?: return
+        val normalizedUrl = Nip29.normalizeRelayUrl(relayUrl) ?: return
+        val cleanName = name.trim()
+        if (cleanName.isBlank()) return
         val groupId = Nip29.generateGroupId()
-        // Store name locally — avoids a second signing operation at create time which
-        // causes an infinite loop in the remote signer bridge after "Always allow" is granted.
-        repo.addGroup(relayUrl, groupId, localName = name.trim().ifEmpty { null })
-        // Optimistically record the chosen flags so the UI reflects the intended posture
-        // before the 39000 metadata event round-trips back from the relay.
-        repo.updateMetadata(relayUrl, groupId, Nip29.GroupMetadata(
-            groupId = groupId,
-            name = name.trim().ifEmpty { null },
-            picture = null,
-            about = null,
-            isPrivate = isPrivate,
-            isClosed = isClosed,
-            isRestricted = isRestricted,
-            isHidden = isHidden
-        ))
-        subscribeToGroup(relayUrl, groupId)
-        publishGroupList(signer)
-        val anyFlagSet = isPrivate || isClosed || isRestricted || isHidden
-        signer?.let { s ->
-            accountScope.launch(Dispatchers.Default) {
-                val createResult = publishAdminEvent(
-                    pool = pool,
-                    signer = s,
-                    relayUrl = relayUrl,
-                    kind = Nip29.KIND_CREATE_GROUP,
-                    content = "",
-                    tags = listOf(listOf("h", groupId)),
-                    label = "createGroup/9007"
-                )
 
-                // If the relay rejected the create, rolling the local placeholder back avoids
-                // later 9009/9002 calls trying to address a group the relay doesn't know about.
-                if (createResult != null && !createResult.accepted) {
-                    repo.removeGroup(relayUrl, groupId)
-                    return@launch
-                }
+        repo.addGroup(normalizedUrl, groupId, localName = cleanName)
+        repo.updateMetadata(
+            normalizedUrl, groupId,
+            Nip29.GroupMetadata(
+                groupId = groupId, name = cleanName, picture = null, about = null,
+                isPrivate = false, isClosed = false, isRestricted = false, isHidden = false
+            )
+        )
+        subscribeToGroup(normalizedUrl, groupId)
 
-                // Only fire the follow-up 9002 if the user actually customized the group's
-                // posture. This keeps default "open" creations to a single signing op (the
-                // original behavior that avoided the remote-signer bridge infinite loop).
-                if (!anyFlagSet) return@launch
+        accountScope.launch(Dispatchers.Default) {
+            val createResult = publishAdminEvent(
+                pool = pool, signer = activeSigner, relayUrl = normalizedUrl,
+                kind = Nip29.KIND_CREATE_GROUP, content = "",
+                tags = listOf(listOf("h", groupId)), label = "createGroup/9007"
+            )
+            if (createResult?.accepted != true) {
+                repo.removeGroup(normalizedUrl, groupId)
+                unsubscribeFromGroup(normalizedUrl, groupId)
+                publishGroupList(activeSigner)
+                return@launch
+            }
 
-                // Give the relay time to process 9007 and mark us as admin before 9002 —
-                // relay29 rejects edit-metadata from non-admins, and back-to-back events
-                // can race against the admin grant.
-                kotlinx.coroutines.delay(1_500)
-
-                val editTags = mutableListOf(listOf("h", groupId))
-                if (name.isNotBlank()) editTags.add(listOf("name", name.trim()))
-                editTags.add(listOf(if (isPrivate) "private" else "public"))
-                editTags.add(listOf(if (isClosed) "closed" else "open"))
-                editTags.add(listOf(if (isRestricted) "restricted" else "unrestricted"))
-                editTags.add(listOf(if (isHidden) "hidden" else "visible"))
-                publishAdminEvent(
-                    pool = pool,
-                    signer = s,
-                    relayUrl = relayUrl,
-                    kind = Nip29.KIND_EDIT_METADATA,
-                    content = "",
-                    tags = editTags,
-                    label = "createGroup/9002"
+            // kind 9002 follows the accepted create event, once the relay has granted creator-admin.
+            kotlinx.coroutines.delay(1_500)
+            val editTags = Nip29.buildEditMetadataTags(
+                groupId = groupId, name = cleanName, isPrivate = isPrivate,
+                isClosed = isClosed, isRestricted = isRestricted, isHidden = isHidden
+            )
+            val editResult = publishAdminEvent(
+                pool = pool, signer = activeSigner, relayUrl = normalizedUrl,
+                kind = Nip29.KIND_EDIT_METADATA, content = "", tags = editTags,
+                label = "createGroup/9002"
+            )
+            if (editResult?.accepted == true) {
+                repo.updateMetadata(
+                    normalizedUrl, groupId,
+                    Nip29.GroupMetadata(
+                        groupId = groupId, name = cleanName, picture = null, about = null,
+                        isPrivate = isPrivate, isClosed = isClosed,
+                        isRestricted = isRestricted, isHidden = isHidden
+                    )
                 )
             }
+            publishGroupList(activeSigner)
         }
     }
 
-    /** Admin action: update group name/about/picture on the relay (kind 9002). Single signing operation. */
+    /** Admin action: update group metadata and visibility/access flags on the relay (kind 9002). */
     fun updateMetadataOnRelay(
         relayUrl: String,
         groupId: String,
         name: String,
         about: String,
         picture: String = "",
-        signer: NostrSigner?
+        signer: NostrSigner?,
+        isPrivate: Boolean? = null,
+        isClosed: Boolean? = null,
+        isRestricted: Boolean? = null,
+        isHidden: Boolean? = null
     ) {
         val pool = relayPool ?: return
         val repo = groupRepo ?: return
-        val s = signer ?: return
+        val activeSigner = signer ?: return
+        val normalizedUrl = Nip29.normalizeRelayUrl(relayUrl) ?: return
         accountScope.launch(Dispatchers.Default) {
-            val existing = repo.getRoom(relayUrl, groupId)
-            val existingMeta = existing?.metadata
-            val tags = mutableListOf(listOf("h", groupId))
-            if (name.isNotBlank()) tags.add(listOf("name", name.trim()))
-            if (about.isNotBlank()) tags.add(listOf("about", about.trim()))
-            if (picture.isNotBlank()) tags.add(listOf("picture", picture.trim()))
-            tags.add(listOf(if (existingMeta?.isPrivate == true) "private" else "public"))
-            tags.add(listOf(if (existingMeta?.isClosed == true) "closed" else "open"))
-            tags.add(listOf(if (existingMeta?.isRestricted == true) "restricted" else "unrestricted"))
-            tags.add(listOf(if (existingMeta?.isHidden == true) "hidden" else "visible"))
-            publishAdminEvent(
-                pool = pool,
-                signer = s,
-                relayUrl = relayUrl,
-                kind = Nip29.KIND_EDIT_METADATA,
-                content = "",
-                tags = tags,
+            val existingMeta = repo.getRoom(normalizedUrl, groupId)?.metadata
+            val nextPrivate = isPrivate ?: (existingMeta?.isPrivate ?: false)
+            val nextClosed = isClosed ?: (existingMeta?.isClosed ?: false)
+            val nextRestricted = isRestricted ?: (existingMeta?.isRestricted ?: false)
+            val nextHidden = isHidden ?: (existingMeta?.isHidden ?: false)
+            val tags = Nip29.buildEditMetadataTags(
+                groupId = groupId,
+                name = name.trim().ifEmpty { null },
+                about = about.trim().ifEmpty { null },
+                picture = picture.trim().ifEmpty { null },
+                isPrivate = nextPrivate, isClosed = nextClosed,
+                isRestricted = nextRestricted, isHidden = nextHidden
+            )
+            val result = publishAdminEvent(
+                pool = pool, signer = activeSigner, relayUrl = normalizedUrl,
+                kind = Nip29.KIND_EDIT_METADATA, content = "", tags = tags,
                 label = "updateMetadata/9002"
             )
-            // Optimistically update local metadata regardless of OK — the repo state will
-            // resync when the 39000 replay arrives (or stay in its prior form if rejected).
-            repo.updateMetadata(relayUrl, groupId, Nip29.GroupMetadata(
-                groupId = groupId,
-                name = name.trim().ifEmpty { existingMeta?.name },
-                picture = picture.trim().ifEmpty { existingMeta?.picture },
-                about = about.trim().ifEmpty { existingMeta?.about },
-                isPrivate = existingMeta?.isPrivate ?: false,
-                isClosed = existingMeta?.isClosed ?: false,
-                isRestricted = existingMeta?.isRestricted ?: false,
-                isHidden = existingMeta?.isHidden ?: false
-            ))
-            if (name.isNotBlank()) {
-                repo.addGroup(relayUrl, groupId, localName = name.trim())
-            }
+            if (result?.accepted != true) return@launch
+
+            repo.updateMetadata(
+                normalizedUrl, groupId,
+                Nip29.GroupMetadata(
+                    groupId = groupId,
+                    name = name.trim().ifEmpty { existingMeta?.name },
+                    picture = picture.trim().ifEmpty { existingMeta?.picture },
+                    about = about.trim().ifEmpty { existingMeta?.about },
+                    isPrivate = nextPrivate, isClosed = nextClosed,
+                    isRestricted = nextRestricted, isHidden = nextHidden
+                )
+            )
+            if (name.isNotBlank()) repo.addGroup(normalizedUrl, groupId, localName = name.trim())
         }
     }
 
     /**
+     * Admin action: generate a new invite code and publish it via kind 9009. Returns the code
+     * immediately so the caller can display / copy it; the relay publish happens asynchronously.
+     */    /**
      * Admin action: generate a new invite code and publish it via kind 9009. Returns the code
      * immediately so the caller can display / copy it; the relay publish happens asynchronously.
      */

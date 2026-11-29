@@ -619,8 +619,6 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     fun confirmFirstFollow() = socialActions.confirmFirstFollow()
     fun dismissFirstFollow() = socialActions.dismissFirstFollow()
     fun blockUser(pubkey: String) = socialActions.blockUser(pubkey)
-    fun reportConcordMessage(communityId: String, authorPubkey: String, rumorId: String, rumorKind: Int = 9) =
-        socialActions.reportConcordMessage(communityId, authorPubkey, rumorId, rumorKind)
     fun unblockUser(pubkey: String) = socialActions.unblockUser(pubkey)
     fun updateMutedWords() = socialActions.updateMutedWords()
     fun sendRepost(event: NostrEvent) = socialActions.sendRepost(event)

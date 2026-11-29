@@ -469,9 +469,12 @@ fun GroupDetailScreen(
             room = room,
             onDismiss = { showEditDialog = false },
             onPickPicture = onPickPicture,
-            onSave = { name, about, picture ->
+            onSave = { name, about, picture, isPrivate, isClosed, isRestricted, isHidden ->
                 showEditDialog = false
-                groupListViewModel.updateMetadataOnRelay(relayUrl, groupId, name, about, picture, signer)
+                groupListViewModel.updateMetadataOnRelay(
+                    relayUrl, groupId, name, about, picture, signer,
+                    isPrivate, isClosed, isRestricted, isHidden
+                )
             }
         )
     }
@@ -765,11 +768,15 @@ private fun EditGroupDialog(
     room: GroupRoom?,
     onDismiss: () -> Unit,
     onPickPicture: ((String) -> Unit) -> Unit,
-    onSave: (name: String, about: String, picture: String) -> Unit
+    onSave: (name: String, about: String, picture: String, isPrivate: Boolean, isClosed: Boolean, isRestricted: Boolean, isHidden: Boolean) -> Unit
 ) {
     var name by remember { mutableStateOf(room?.metadata?.name ?: "") }
     var about by remember { mutableStateOf(room?.metadata?.about ?: "") }
     var picture by remember { mutableStateOf(room?.metadata?.picture ?: "") }
+    var isPrivate by remember { mutableStateOf(room?.metadata?.isPrivate ?: false) }
+    var isClosed by remember { mutableStateOf(room?.metadata?.isClosed ?: false) }
+    var isRestricted by remember { mutableStateOf(room?.metadata?.isRestricted ?: false) }
+    var isHidden by remember { mutableStateOf(room?.metadata?.isHidden ?: false) }
     var uploadingPicture by remember { mutableStateOf(false) }
 
     AlertDialog(
@@ -821,10 +828,15 @@ private fun EditGroupDialog(
                         }
                     }
                 }
+                Spacer(Modifier.height(12.dp))
+                GroupFlagSwitch(stringResource(R.string.group_flag_private_label), stringResource(R.string.group_flag_private_desc), isPrivate) { isPrivate = it }
+                GroupFlagSwitch(stringResource(R.string.group_flag_closed_label), stringResource(R.string.group_flag_closed_desc), isClosed) { isClosed = it }
+                GroupFlagSwitch(stringResource(R.string.group_flag_restricted_label), stringResource(R.string.group_flag_restricted_desc), isRestricted) { isRestricted = it }
+                GroupFlagSwitch(stringResource(R.string.group_flag_hidden_label), stringResource(R.string.group_flag_hidden_desc), isHidden) { isHidden = it }
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(name, about, picture) }) {
+            TextButton(onClick = { onSave(name, about, picture, isPrivate, isClosed, isRestricted, isHidden) }) {
                 Text(stringResource(R.string.action_save))
             }
         },
@@ -834,4 +846,16 @@ private fun EditGroupDialog(
             }
         }
     )
+}
+
+
+@Composable
+private fun GroupFlagSwitch(title: String, description: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyMedium)
+            Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
 }

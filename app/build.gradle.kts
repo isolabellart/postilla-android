@@ -30,8 +30,8 @@ android {
         applicationId = baseApplicationId
         minSdk = 26
         targetSdk = 35
-        versionCode = 81
-        versionName = "1.0.81"
+        versionCode = 82
+        versionName = "1.0.82"
         resValue("string", "app_name", "Postilla")
 
         ndk {
@@ -117,7 +117,6 @@ android {
 }
 
 dependencies {
-    // Concord protocol implementation; keep Postilla's secp256k1 pin during the compatibility test.
     implementation(libs.quartz) {
         exclude(group = "fr.acinq.secp256k1")
     }
