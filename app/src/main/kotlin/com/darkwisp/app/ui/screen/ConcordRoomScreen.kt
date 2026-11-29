@@ -463,10 +463,10 @@ fun ConcordRoomScreen(
                         } ?: "allegato"
                     }
                     val bytes = withContext(Dispatchers.IO) {
-                        context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        context.contentResolver.openInputStream(uri)?.use { it.readLimited(20 * 1024 * 1024) }
                             ?: throw IllegalStateException("Impossibile leggere il file selezionato")
                     }
-                    require(bytes.isNotEmpty() && bytes.size <= 20 * 1024 * 1024) { "Il file deve essere inferiore a 20 MB" }
+                    require(bytes.isNotEmpty()) { "Il file selezionato è vuoto" }
                     val key = RandomInstance.bytes(32)
                     val nonce = RandomInstance.bytes(16)
                     val cipher = AESGCM(key, nonce)
@@ -1689,9 +1689,7 @@ fun ConcordRoomScreen(
                                                                     val connection = java.net.URL(attachment.url).openConnection()
                                                                     connection.connectTimeout = 8_000
                                                                     connection.readTimeout = 20_000
-                                                                    connection.getInputStream().use { it.readBytes() }.also {
-                                                                        require(it.size <= 20 * 1024 * 1024) { "File cifrato oltre il limite di 20 MB" }
-                                                                    }
+                                                                    connection.getInputStream().use { it.readLimited(20 * 1024 * 1024) }
                                                                 }
                                                                 val plain = AESGCM(attachment.key, attachment.nonce).decryptOrNull(ciphertext)
                                                                     ?: throw IllegalStateException("Decifratura del file non riuscita")
@@ -3717,6 +3715,20 @@ fun ConcordRoomScreen(
 }
 }
 
+
+private fun java.io.InputStream.readLimited(maxBytes: Int): ByteArray {
+    val output = ByteArrayOutputStream()
+    val buffer = ByteArray(8 * 1024)
+    var total = 0
+    while (true) {
+        val count = read(buffer)
+        if (count < 0) break
+        total += count
+        require(total <= maxBytes) { "Il file supera il limite di ${maxBytes / (1024 * 1024)} MB" }
+        output.write(buffer, 0, count)
+    }
+    return output.toByteArray()
+}
 
 private fun concordMessageTimeLabel(createdAt: Long): String =
     runCatching {
