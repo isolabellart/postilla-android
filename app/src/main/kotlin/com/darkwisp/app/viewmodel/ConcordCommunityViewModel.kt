@@ -176,6 +176,8 @@ class ConcordCommunityViewModel(app: Application) : AndroidViewModel(app) {
     val messageExpirationByCommunity: StateFlow<Map<String, Long>> = _messageExpirationByCommunity
     private val _integrationSettingsByCommunity = MutableStateFlow<Map<String, CommunityIntegrationSettings>>(emptyMap())
     val integrationSettingsByCommunity: StateFlow<Map<String, CommunityIntegrationSettings>> = _integrationSettingsByCommunity
+    private val _communityPausedByCommunity = MutableStateFlow<Map<String, Boolean>>(emptyMap())
+    val communityPausedByCommunity: StateFlow<Map<String, Boolean>> = _communityPausedByCommunity
     private val memberships = linkedMapOf<String, ConcordCommunityListEntry>()
 
     private val _communities = MutableStateFlow<List<CommunityItem>>(emptyList())
@@ -416,6 +418,9 @@ class ConcordCommunityViewModel(app: Application) : AndroidViewModel(app) {
         _channelSyncByCommunity.value = _channelSyncByCommunity.value - communityId
         _membersByCommunity.value = _membersByCommunity.value - communityId
         _rolesByCommunity.value = _rolesByCommunity.value - communityId
+        _messageExpirationByCommunity.value = _messageExpirationByCommunity.value - communityId
+        _integrationSettingsByCommunity.value = _integrationSettingsByCommunity.value - communityId
+        _communityPausedByCommunity.value = _communityPausedByCommunity.value - communityId
     }
 
     /**
@@ -748,6 +753,7 @@ class ConcordCommunityViewModel(app: Application) : AndroidViewModel(app) {
                 _channels.value = snapshot.channels
                 _messageExpirationByCommunity.value = _messageExpirationByCommunity.value + (communityId to snapshot.messageExpirationSeconds)
                 _integrationSettingsByCommunity.value = _integrationSettingsByCommunity.value + (communityId to snapshot.integrations)
+                _communityPausedByCommunity.value = _communityPausedByCommunity.value + (communityId to snapshot.postillaPaused)
                 startChannelActivityWatchers(communityId)
                 if (snapshot.communityName != null || snapshot.communityRelays.isNotEmpty()) {
                     _communities.value = _communities.value.map {
@@ -953,6 +959,9 @@ class ConcordCommunityViewModel(app: Application) : AndroidViewModel(app) {
         kind: Int = 9,
     ): ConcordChatMessage? {
         val activeSigner = signer ?: return null
+        if (_communityPausedByCommunity.value[communityId] == true && kind != 1740) {
+            throw IllegalStateException("Questa Community è in pausa su Postilla")
+        }
         val requestedOwner = activeSigner.pubkeyHex.lowercase()
         if (signerPubkey?.lowercase() != requestedOwner) {
             throw IllegalStateException("The active Nostr account changed. Refresh the community before sending.")
@@ -1028,6 +1037,17 @@ class ConcordCommunityViewModel(app: Application) : AndroidViewModel(app) {
             readPlanes = channel.readPlanes,
             communityRelays = communityRelayTargets(communityId, entry),
         ).orEmpty()
+    }
+
+    suspend fun updateCommunityPaused(
+        communityId: String,
+        paused: Boolean,
+        signer: NostrSigner?,
+    ) {
+        val activeSigner = requireCurrentWritableSigner(signer)
+        val repo = repository ?: throw IllegalStateException("Concord repository is not initialized")
+        repo.updateCommunityPaused(PostillaQuartzSigner(activeSigner), communityId, paused)
+        _communityPausedByCommunity.value = _communityPausedByCommunity.value + (communityId to paused)
     }
 
     suspend fun updateCommunityIntegrations(
