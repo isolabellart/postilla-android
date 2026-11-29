@@ -1014,7 +1014,7 @@ class ConcordCommunityRepository(
             )
             val nostrAnnouncement = NostrEvent.fromJson(announcement.toJson())
             val outcome = relayPool.publishWithConfirmation(announcement.id) {
-                relayPool.sendToWriteRelays(nostrAnnouncement)
+                relayPool.sendToWriteRelays(ClientMessage.event(nostrAnnouncement))
             }
             require(outcome.confirmed) { "Nessun relay ha confermato l'annuncio pubblico della Community" }
         } else {
@@ -1045,7 +1045,7 @@ class ConcordCommunityRepository(
                     )
                     val nostrDeletion = NostrEvent.fromJson(deletion.toJson())
                     val outcome = relayPool.publishWithConfirmation(deletion.id) {
-                        relayPool.sendToWriteRelays(nostrDeletion)
+                        relayPool.sendToWriteRelays(ClientMessage.event(nostrDeletion))
                     }
                     require(outcome.confirmed) { "Nessun relay ha confermato la rimozione dalla directory pubblica" }
                 }
