@@ -1026,7 +1026,7 @@ class ConcordCommunityRepository(
                     label = "community-unlist-announcements",
                     requireAllResponders = false,
                 )
-                val matching = announcements.events.filter { event ->
+                val matching = announcements.filter { event ->
                     val taggedCommunity = event.tags.firstOrNull { it.size >= 2 && it[0] == "d" }?.get(1)
                     if (taggedCommunity.equals(communityId, ignoreCase = true)) return@filter true
                     val inviteUrl = event.content.trim()
