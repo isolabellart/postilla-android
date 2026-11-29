@@ -1,10 +1,12 @@
 package com.darkwisp.app.nostr
 
+import com.darkwisp.app.relay.HttpClientFactory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
@@ -34,17 +36,30 @@ object Nip05 {
                 val parts = identifier.split("@", limit = 2)
                 if (parts.size != 2) return@withContext Nip05Result.ERROR
 
-                val local = parts[0].ifEmpty { return@withContext Nip05Result.ERROR }
-                val domain = parts[1].ifEmpty { return@withContext Nip05Result.ERROR }
+                val local = parts[0].trim().ifEmpty { return@withContext Nip05Result.ERROR }
+                val domain = parts[1].trim().ifEmpty { return@withContext Nip05Result.ERROR }
+                if (domain.any { it == '/' || it == '?' || it == '#' || it == ':' || it.isWhitespace() }) {
+                    return@withContext Nip05Result.ERROR
+                }
 
-                val url = "https://$domain/.well-known/nostr.json?name=$local"
+                val url = HttpUrl.Builder()
+                    .scheme("https")
+                    .host(domain)
+                    .addPathSegment(".well-known")
+                    .addPathSegment("nostr.json")
+                    .addQueryParameter("name", local)
+                    .build()
                 val request = Request.Builder().url(url).build()
                 val response = httpClient.newCall(request).execute()
 
                 response.use {
                     if (!it.isSuccessful) return@withContext Nip05Result.ERROR
 
-                    val body = it.body?.string() ?: return@withContext Nip05Result.ERROR
+                    val bodyObj = it.body ?: return@withContext Nip05Result.ERROR
+                    if (bodyObj.contentLength() > 512 * 1024) return@withContext Nip05Result.ERROR
+                    val body = bodyObj.byteStream().use { stream ->
+                        HttpClientFactory.readBoundedBytes(stream, 512 * 1024)
+                    }.toString(Charsets.UTF_8)
                     val root = json.parseToJsonElement(body).jsonObject
                     val names = root["names"]?.jsonObject ?: return@withContext Nip05Result.MISMATCH
                     // Case-insensitive lookup per NIP-05 spec (servers may return capitalized keys)

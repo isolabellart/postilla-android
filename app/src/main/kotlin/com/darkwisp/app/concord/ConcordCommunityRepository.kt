@@ -7,6 +7,7 @@ import androidx.security.crypto.MasterKey
 import com.darkwisp.app.nostr.ClientMessage
 import com.darkwisp.app.nostr.Filter
 import com.darkwisp.app.nostr.NostrEvent
+import com.darkwisp.app.relay.HttpClientFactory
 import com.darkwisp.app.relay.RelayConfig
 import com.darkwisp.app.relay.RelayPool
 import com.vitorpamplona.quartz.concord.cord02Community.ConcordCommunityFactory
@@ -3152,12 +3153,12 @@ class ConcordCommunityRepository(
             "Community image URL must use HTTPS"
         }
         val ciphertext = withContext(Dispatchers.IO) {
-            val connection = java.net.URL(pointer.url).openConnection()
-            connection.connectTimeout = 8_000
-            connection.readTimeout = 15_000
-            connection.getInputStream().use { it.readBytes() }.also {
-                require(it.size <= 8 * 1024 * 1024) { "Community image exceeds the 8 MB download limit" }
-            }
+            HttpClientFactory.fetchBoundedBytes(
+                url = pointer.url,
+                maxBytes = 8 * 1024 * 1024,
+                client = HttpClientFactory.getImageClient(),
+                limitErrorMessage = "Community image exceeds the 8 MB download limit",
+            )
         }
         return if (pointer.isResolvable()) {
             pointer.decryptOrNull(ciphertext)
@@ -3172,10 +3173,12 @@ class ConcordCommunityRepository(
             "Community icon URL must use HTTPS"
         }
         val ciphertext = withContext(Dispatchers.IO) {
-            val connection = java.net.URL(pointer.url).openConnection()
-            connection.connectTimeout = 8_000
-            connection.readTimeout = 15_000
-            connection.getInputStream().use { it.readBytes() }
+            HttpClientFactory.fetchBoundedBytes(
+                url = pointer.url,
+                maxBytes = 8 * 1024 * 1024,
+                client = HttpClientFactory.getImageClient(),
+                limitErrorMessage = "Community icon exceeds the 8 MB download limit",
+            )
         }
         return if (pointer.isResolvable()) {
             pointer.decryptOrNull(ciphertext)
@@ -4185,8 +4188,6 @@ class ConcordCommunityRepository(
                 .putString(pendingControlKey, ledgerEvent.toJson())
                 .putStringSet(pendingAccessKey, accessEvents.map { it.toJson() }.toSet())
                 .putLong(pendingEpochKey, epoch)
-                .putString("$identity:secret:$epoch", writerSecret.toHexKey())
-                .putString("$identity:certifier:$epoch", certifierSecret.toHexKey())
                 .commit()
             journalEvents(membership.id, listOf(ledgerEvent) + accessEvents)
 
@@ -4225,7 +4226,12 @@ class ConcordCommunityRepository(
                     throw IllegalStateException("Writer keys are not yet confirmed on the Access Plane; refresh to retry the same signed deliveries")
                 }
             }
-            securePrefs.edit().remove(pendingAccessKey).remove(pendingEpochKey).commit()
+            securePrefs.edit()
+                .remove(pendingAccessKey)
+                .remove(pendingEpochKey)
+                .remove("$identity:secret:$epoch")
+                .remove("$identity:certifier:$epoch")
+                .commit()
 
             snapshot = loadCommunityChannelSnapshot(
                 membership,
@@ -4344,7 +4350,12 @@ class ConcordCommunityRepository(
                 throw IllegalStateException("Writer keys are still awaiting relay confirmation")
             }
         }
-        securePrefs.edit().remove(pendingAccessKey).remove(pendingEpochKey).commit()
+        securePrefs.edit()
+            .remove(pendingAccessKey)
+            .remove(pendingEpochKey)
+            .remove("$identity:secret:$expectedEpoch")
+            .remove("$identity:certifier:$expectedEpoch")
+            .commit()
     }
 
     suspend fun loadMembers(

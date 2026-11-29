@@ -1,5 +1,6 @@
 package com.darkwisp.app.repo
 
+import com.darkwisp.app.relay.HttpClientFactory
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -35,12 +36,14 @@ class DeepLApiException(
 ) : IOException(message)
 
 class DeepLApiClient(
-    private val httpClient: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
-        .callTimeout(35, TimeUnit.SECONDS)
-        .build()
+    private val httpClient: OkHttpClient? = null
 ) {
+    private fun activeClient(): OkHttpClient = httpClient ?: HttpClientFactory.createHttpClient(
+        connectTimeoutSeconds = 10,
+        readTimeoutSeconds = 30,
+        callTimeoutSeconds = 35,
+        followRedirects = false
+    )
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     suspend fun translate(
@@ -120,7 +123,7 @@ class DeepLApiClient(
 
     private suspend fun execute(request: Request): String =
         suspendCancellableCoroutine { continuation ->
-            val call = httpClient.newCall(request)
+            val call = activeClient().newCall(request)
             continuation.invokeOnCancellation { call.cancel() }
 
             call.enqueue(object : Callback {
@@ -132,7 +135,18 @@ class DeepLApiClient(
 
                 override fun onResponse(call: Call, response: Response) {
                     response.use {
-                        val responseBody = it.body?.string().orEmpty()
+                        val body = it.body
+                        val responseBody = if (body != null) {
+                            if (body.contentLength() > MAX_RESPONSE_BYTES) {
+                                if (continuation.isActive) {
+                                    continuation.resumeWithException(IOException("DeepL response too large"))
+                                }
+                                return@use
+                            }
+                            body.byteStream().use { stream ->
+                                HttpClientFactory.readBoundedBytes(stream, MAX_RESPONSE_BYTES, "DeepL response too large")
+                            }.toString(Charsets.UTF_8)
+                        } else ""
                         if (!continuation.isActive) return
                         if (it.isSuccessful) {
                             continuation.resume(responseBody)
@@ -159,6 +173,7 @@ class DeepLApiClient(
     private companion object {
         const val MAX_TEXT_LENGTH = 30_000
         const val MAX_TEXTS_PER_REQUEST = 50
+        const val MAX_RESPONSE_BYTES = 2 * 1024 * 1024
     }
 }
 

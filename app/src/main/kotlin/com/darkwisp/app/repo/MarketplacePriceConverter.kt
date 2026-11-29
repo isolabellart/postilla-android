@@ -5,12 +5,11 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import com.darkwisp.app.nostr.MarketplaceCurrencies
+import com.darkwisp.app.relay.HttpClientFactory
 import okhttp3.OkHttpClient
-import okhttp3.Request
 import org.json.JSONObject
 import java.math.BigDecimal
 import java.math.RoundingMode
-import java.util.concurrent.TimeUnit
 
 /**
  * Converts a fiat listing price to an indicative sats equivalent using the current
@@ -20,14 +19,16 @@ import java.util.concurrent.TimeUnit
 object MarketplacePriceConverter {
     private const val RATES_URL = "https://api.coinbase.com/v2/exchange-rates?currency=BTC"
     private const val CACHE_DURATION_MS = 60_000L
+    private const val MAX_RESPONSE_BYTES = 512 * 1024
     private val satsPerBitcoin = BigDecimal("100000000")
     private val cacheMutex = Mutex()
 
-    private val httpClient = OkHttpClient.Builder()
-        .connectTimeout(4, TimeUnit.SECONDS)
-        .readTimeout(4, TimeUnit.SECONDS)
-        .callTimeout(6, TimeUnit.SECONDS)
-        .build()
+    private fun httpClient(): OkHttpClient = HttpClientFactory.createHttpClient(
+        connectTimeoutSeconds = 4,
+        readTimeoutSeconds = 4,
+        callTimeoutSeconds = 6,
+        followRedirects = false
+    )
 
     @Volatile private var cachedRates: Map<String, BigDecimal> = emptyMap()
     @Volatile private var cacheExpiresAt = 0L
@@ -48,28 +49,25 @@ object MarketplacePriceConverter {
 
         val freshRates = withContext(Dispatchers.IO) {
             try {
-                val request = Request.Builder()
-                    .url(RATES_URL)
-                    .header("Accept", "application/json")
-                    .get()
-                    .build()
-                httpClient.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) return@use null
-                    val body = response.body?.string() ?: return@use null
-                    val ratesJson = JSONObject(body)
-                        .getJSONObject("data")
-                        .getJSONObject("rates")
-                    val parsed = mutableMapOf<String, BigDecimal>()
-                    val keys = ratesJson.keys()
-                    while (keys.hasNext()) {
-                        val rawKey = keys.next()
-                        val key = rawKey.uppercase()
-                        ratesJson.optString(rawKey).toBigDecimalOrNull()?.let { value ->
-                            if (value > BigDecimal.ZERO) parsed[key] = value
-                        }
+                val body = HttpClientFactory.fetchBoundedBytes(
+                    url = RATES_URL,
+                    maxBytes = MAX_RESPONSE_BYTES,
+                    client = httpClient(),
+                    headers = mapOf("Accept" to "application/json")
+                ).toString(Charsets.UTF_8)
+                val ratesJson = JSONObject(body)
+                    .getJSONObject("data")
+                    .getJSONObject("rates")
+                val parsed = mutableMapOf<String, BigDecimal>()
+                val keys = ratesJson.keys()
+                while (keys.hasNext()) {
+                    val rawKey = keys.next()
+                    val key = rawKey.uppercase()
+                    ratesJson.optString(rawKey).toBigDecimalOrNull()?.let { value ->
+                        if (value > BigDecimal.ZERO) parsed[key] = value
                     }
-                    parsed.takeIf { it.isNotEmpty() }
                 }
+                parsed.takeIf { it.isNotEmpty() }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (_: Exception) {

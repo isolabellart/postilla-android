@@ -2,9 +2,9 @@ package com.darkwisp.app.ui.screen
 
 import android.content.Intent
 import android.graphics.Bitmap
-import java.io.ByteArrayOutputStream
 import android.net.Uri
 import android.provider.OpenableColumns
+import java.io.ByteArrayOutputStream
 import java.io.File
 import androidx.core.content.FileProvider
 import androidx.compose.foundation.BorderStroke
@@ -29,6 +29,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.res.painterResource
 import coil3.compose.AsyncImage
 import com.darkwisp.app.R
+import com.darkwisp.app.relay.HttpClientFactory
 import com.darkwisp.app.viewmodel.ConcordCommunityViewModel
 import com.darkwisp.app.nostr.Blossom
 import com.vitorpamplona.crypto.aes.AESGCM
@@ -424,7 +425,7 @@ fun ConcordRoomScreen(
                 try {
                     val mimeType = context.contentResolver.getType(uri) ?: "image/jpeg"
                     val bytes = withContext(Dispatchers.IO) {
-                        context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        context.contentResolver.openInputStream(uri)?.use { it.readLimited(12 * 1024 * 1024) }
                             ?: throw IllegalStateException("Could not read the selected image")
                     }
                     require(bytes.isNotEmpty() && bytes.size <= 12 * 1024 * 1024) {
@@ -434,7 +435,7 @@ fun ConcordRoomScreen(
                     val nonce = RandomInstance.bytes(16)
                     val cipher = AESGCM(key, nonce)
                     val encryptedBytes = cipher.encrypt(bytes)
-                    val url = blossomRepository.uploadMedia(encryptedBytes, "application/octet-stream", "bin", signer)
+                    val url = blossomRepository.uploadEncryptedBlob(encryptedBytes, signer)
                     val imeta = ChannelChat.encryptedImageImeta(
                         url = url,
                         mimeType = mimeType,
@@ -488,7 +489,7 @@ fun ConcordRoomScreen(
                     val nonce = RandomInstance.bytes(16)
                     val cipher = AESGCM(key, nonce)
                     val encryptedBytes = cipher.encrypt(bytes)
-                    val url = blossomRepository.uploadMedia(encryptedBytes, "application/octet-stream", "bin", signer)
+                    val url = blossomRepository.uploadEncryptedBlob(encryptedBytes, signer)
                     val imeta = IMetaTagBuilder(url).apply {
                         add("m", mimeType)
                         add("name", fileName.take(180))
@@ -530,7 +531,7 @@ fun ConcordRoomScreen(
                     val nonce = RandomInstance.bytes(16)
                     val cipher = AESGCM(key, nonce)
                     val encryptedBytes = cipher.encrypt(bytes)
-                    val url = blossomRepository.uploadMedia(encryptedBytes, "application/octet-stream", "bin", signer)
+                    val url = blossomRepository.uploadEncryptedBlob(encryptedBytes, signer)
                     val imeta = ChannelChat.encryptedImageImeta(
                         url = url,
                         mimeType = "image/jpeg",
@@ -1093,7 +1094,12 @@ fun ConcordRoomScreen(
                                 ) {
                                     BasicTextField(
                                         value = text,
-                                        onValueChange = { text = it; sendError = null },
+                                        onValueChange = {
+                                            if (!com.darkwisp.app.ui.component.NsecPasteGuard.blockIfNsec(text, it)) {
+                                                text = it
+                                                sendError = null
+                                            }
+                                        },
                                         modifier = Modifier.fillMaxWidth(),
                                         enabled = signer != null && selectedChannelAccessible,
                                         textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
@@ -1276,15 +1282,12 @@ fun ConcordRoomScreen(
                                     "Concord image URL must use HTTPS"
                                 }
                                 val ciphertext = withContext(Dispatchers.IO) {
-                                    val connection = java.net.URL(attachment.url).openConnection()
-                                    connection.connectTimeout = 8_000
-                                    connection.readTimeout = 15_000
-                                    require(connection.contentLengthLong <= 16L * 1024 * 1024 || connection.contentLengthLong < 0) {
-                                        "Concord image exceeds the 16 MB download limit"
-                                    }
-                                    connection.getInputStream().use { it.readBytes() }.also {
-                                        require(it.size <= 16 * 1024 * 1024) { "Concord image exceeds the 16 MB download limit" }
-                                    }
+                                    HttpClientFactory.fetchBoundedBytes(
+                                        url = attachment.url,
+                                        maxBytes = 16 * 1024 * 1024,
+                                        client = HttpClientFactory.getMediaClient(),
+                                        limitErrorMessage = "Concord image exceeds the 16 MB download limit",
+                                    )
                                 }
                                 val plain = AESGCM(attachment.key, attachment.nonce).decryptOrNull(ciphertext)
                                     ?: throw IllegalStateException("Image decryption failed")
@@ -1523,24 +1526,33 @@ fun ConcordRoomScreen(
                                                             try {
                                                                 require(attachment.url.startsWith("https://", ignoreCase = true)) { "Il file deve essere scaricato da HTTPS" }
                                                                 require(attachment.algo.equals("aes-gcm", ignoreCase = true)) { "Algoritmo di cifratura non supportato" }
+                                                                val safeName = attachment.fileName.replace(Regex("[^A-Za-z0-9._-]"), "_").take(100).ifBlank { "allegato" }
+                                                                val lowerExt = safeName.substringAfterLast('.', "").lowercase()
+                                                                val normalizedMime = attachment.mimeType.substringBefore(';').trim().lowercase()
+                                                                require(
+                                                                    normalizedMime !in BLOCKED_ATTACHMENT_MIMES &&
+                                                                        lowerExt !in BLOCKED_ATTACHMENT_EXTENSIONS
+                                                                ) { "Tipo di file non consentito per motivi di sicurezza" }
                                                                 val ciphertext = withContext(Dispatchers.IO) {
-                                                                    val connection = java.net.URL(attachment.url).openConnection()
-                                                                    connection.connectTimeout = 8_000
-                                                                    connection.readTimeout = 20_000
-                                                                    connection.getInputStream().use { it.readLimited(20 * 1024 * 1024) }
+                                                                    HttpClientFactory.fetchBoundedBytes(
+                                                                        url = attachment.url,
+                                                                        maxBytes = 20 * 1024 * 1024,
+                                                                        client = HttpClientFactory.getDownloadClient(),
+                                                                        limitErrorMessage = "Il file supera il limite di 20 MB",
+                                                                    )
                                                                 }
                                                                 val plain = AESGCM(attachment.key, attachment.nonce).decryptOrNull(ciphertext)
                                                                     ?: throw IllegalStateException("Decifratura del file non riuscita")
                                                                 if (!attachment.originalHash.isNullOrBlank() &&
                                                                     !Blossom.sha256Hex(plain).equals(attachment.originalHash, ignoreCase = true)
                                                                 ) throw IllegalStateException("Verifica d'integrità del file non riuscita")
-                                                                val directory = File(context.filesDir, "concord-attachments").apply { mkdirs() }
-                                                                val safeName = attachment.fileName.replace(Regex("[^A-Za-z0-9._-]"), "_").take(100).ifBlank { "allegato" }
+                                                                val directory = File(context.cacheDir, "concord-attachments").apply { mkdirs() }
                                                                 val output = File(directory, "${message.id.take(12)}-$safeName")
                                                                 withContext(Dispatchers.IO) { output.writeBytes(plain) }
                                                                 val contentUri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", output)
+                                                                val safeIntentMime = normalizedMime.takeIf { it.isNotBlank() && it != "*/*" } ?: "application/octet-stream"
                                                                 val openIntent = Intent(Intent.ACTION_VIEW).apply {
-                                                                    setDataAndType(contentUri, attachment.mimeType)
+                                                                    setDataAndType(contentUri, safeIntentMime)
                                                                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                                                 }
                                                                 context.startActivity(Intent.createChooser(openIntent, "Apri allegato"))
@@ -3310,7 +3322,7 @@ fun ConcordRoomScreen(
                                 suspend fun uploadEncryptedMetadataImage(uri: Uri): ImagePointer {
                                     val mime = context.contentResolver.getType(uri) ?: "image/jpeg"
                                     val bytes = withContext(Dispatchers.IO) {
-                                        context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                                        context.contentResolver.openInputStream(uri)?.use { it.readLimited(8 * 1024 * 1024) }
                                             ?: throw IllegalStateException("Could not read the selected image")
                                     }
                                     require(bytes.isNotEmpty() && bytes.size <= 8 * 1024 * 1024) {
@@ -3319,7 +3331,7 @@ fun ConcordRoomScreen(
                                     val key = RandomInstance.bytes(32)
                                     val nonce = RandomInstance.bytes(16)
                                     val encrypted = AESGCM(key, nonce).encrypt(bytes)
-                                    val url = blossomRepository.uploadMedia(encrypted, "application/octet-stream", "bin", signer!!)
+                                    val url = blossomRepository.uploadEncryptedBlob(encrypted, signer)
                                     return ImagePointer(
                                         url = url,
                                         key = key.toHexKey(),
@@ -3731,19 +3743,27 @@ fun ConcordRoomScreen(
 }
 
 
-private fun java.io.InputStream.readLimited(maxBytes: Int): ByteArray {
-    val output = ByteArrayOutputStream()
-    val buffer = ByteArray(8 * 1024)
-    var total = 0
-    while (true) {
-        val count = read(buffer)
-        if (count < 0) break
-        total += count
-        require(total <= maxBytes) { "Il file supera il limite di ${maxBytes / (1024 * 1024)} MB" }
-        output.write(buffer, 0, count)
-    }
-    return output.toByteArray()
-}
+private val BLOCKED_ATTACHMENT_MIMES = setOf(
+    "application/vnd.android.package-archive",
+    "application/x-dex",
+    "application/x-executable",
+    "application/x-sharedlib",
+    "application/x-sh",
+    "application/x-shellscript",
+    "text/x-shellscript",
+    "application/x-msdownload",
+)
+
+private val BLOCKED_ATTACHMENT_EXTENSIONS = setOf(
+    "apk", "apks", "xapk", "aab", "dex", "so", "sh", "exe", "bat", "cmd", "msi",
+)
+
+private fun java.io.InputStream.readLimited(maxBytes: Int): ByteArray =
+    HttpClientFactory.readBoundedBytes(
+        this,
+        maxBytes,
+        "Il file supera il limite di ${maxBytes / (1024 * 1024)} MB",
+    )
 
 private fun concordMessageTimeLabel(createdAt: Long): String =
     runCatching {

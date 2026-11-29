@@ -6,6 +6,11 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.ResponseBody
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.io.InputStream
 import java.net.InetSocketAddress
 import java.net.Proxy
 import java.util.Collections
@@ -176,7 +181,8 @@ object HttpClientFactory {
         return synchronized(this) {
             nip05Client ?: createHttpClient(
                 connectTimeoutSeconds = 5,
-                readTimeoutSeconds = 10
+                readTimeoutSeconds = 10,
+                followRedirects = false
             ).also { nip05Client = it }
         }
     }
@@ -236,20 +242,91 @@ object HttpClientFactory {
         }
     }
 
+    fun isAllowedHttpUrl(url: okhttp3.HttpUrl): Boolean {
+        val isOnion = url.host.endsWith(".onion", ignoreCase = true)
+        if (isOnion) {
+            return torSocks !is TorSocks.Off && (url.scheme == "http" || url.scheme == "https")
+        }
+        return url.isHttps
+    }
+
+    fun readBoundedBytes(
+        stream: InputStream,
+        maxBytes: Int,
+        limitErrorMessage: String = "Response exceeds the ${maxBytes / (1024 * 1024).coerceAtLeast(1)} MB limit"
+    ): ByteArray {
+        val output = ByteArrayOutputStream()
+        val buffer = ByteArray(16 * 1024)
+        var total = 0
+        while (true) {
+            val read = stream.read(buffer)
+            if (read < 0) break
+            total += read
+            if (total > maxBytes) {
+                throw IOException(limitErrorMessage)
+            }
+            output.write(buffer, 0, read)
+        }
+        return output.toByteArray()
+    }
+
+    fun fetchBoundedBytes(
+        url: String,
+        maxBytes: Int,
+        client: OkHttpClient = getGeneralClient(),
+        headers: Map<String, String> = emptyMap(),
+        limitErrorMessage: String = "Download exceeds the ${maxBytes / (1024 * 1024).coerceAtLeast(1)} MB limit"
+    ): ByteArray {
+        val builder = Request.Builder().url(url).get()
+        headers.forEach { (k, v) -> builder.header(k, v) }
+        val request = builder.build()
+        if (!isAllowedHttpUrl(request.url)) {
+            throw IOException("Blocked insecure or disallowed URL scheme: ${request.url.scheme}")
+        }
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                throw IOException("HTTP ${response.code} fetching ${request.url.host}")
+            }
+            val body = response.body ?: throw IOException("Empty response body from ${request.url.host}")
+            val declaredLength = body.contentLength()
+            if (declaredLength > maxBytes) {
+                throw IOException(limitErrorMessage)
+            }
+            return body.byteStream().use { input ->
+                readBoundedBytes(input, maxBytes, limitErrorMessage)
+            }
+        }
+    }
+
     fun createHttpClient(
         connectTimeoutSeconds: Long = 10,
         readTimeoutSeconds: Long = 10,
         writeTimeoutSeconds: Long = 0,
-        followRedirects: Boolean = true
+        callTimeoutSeconds: Long = 0,
+        followRedirects: Boolean = true,
+        requireHttps: Boolean = true
     ): OkHttpClient {
         val builder = OkHttpClient.Builder()
             .connectTimeout(connectTimeoutSeconds, TimeUnit.SECONDS)
             .readTimeout(readTimeoutSeconds, TimeUnit.SECONDS)
             .followRedirects(followRedirects)
+            .followSslRedirects(followRedirects)
             .applyProxy()
 
         if (writeTimeoutSeconds > 0) {
             builder.writeTimeout(writeTimeoutSeconds, TimeUnit.SECONDS)
+        }
+        if (callTimeoutSeconds > 0) {
+            builder.callTimeout(callTimeoutSeconds, TimeUnit.SECONDS)
+        }
+        if (requireHttps) {
+            builder.addNetworkInterceptor { chain ->
+                val reqUrl = chain.request().url
+                if (!isAllowedHttpUrl(reqUrl)) {
+                    throw IOException("Blocked non-HTTPS request to ${reqUrl.host}")
+                }
+                chain.proceed(chain.request())
+            }
         }
 
         return track(builder.build())
