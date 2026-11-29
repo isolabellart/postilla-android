@@ -75,7 +75,7 @@ fun Nip29GroupsScreen(
     signer: NostrSigner?,
     contactRepo: ContactRepository,
     eventRepository: EventRepository,
-    onOpenGroup: (relayUrl: String, groupId: String) -> Unit
+    onOpenGroup: (relayUrl: String, groupId: String, inviteCode: String?) -> Unit
 ) {
     val context = LocalContext.current
     val joinedGroups by viewModel.groups.collectAsState()
@@ -84,7 +84,7 @@ fun Nip29GroupsScreen(
     val followList by contactRepo.followList.collectAsState()
     val followedPubkeys = remember(followList) { followList.map { it.pubkey }.distinct() }
     val followedRelayHints = remember(followList) {
-        followList.mapNotNull { it.relayHint }.filter { it.startsWith("wss://") || it.startsWith("ws://") }
+        followList.mapNotNull { it.relayHint }.filter { it.startsWith("wss://") || it.startsWith("ws://") }.distinct().take(12)
     }
     var contactGroups by remember { mutableStateOf<List<ContactGroupEntry>>(emptyList()) }
     var contactLoading by remember { mutableStateOf(false) }
@@ -199,7 +199,7 @@ fun Nip29GroupsScreen(
                             val key = "${item.entry.relayUrl}|${item.entry.groupId}"
                             val meta = Nip29.GroupMetadata(item.entry.groupId, item.entry.name, null, null, false, false)
                             GroupEntryRow(item.entry.relayUrl, item.entry.groupId, meta, emptyList(), key in savedKeys,
-                                { toggleSaved(key) }, { onOpenGroup(item.entry.relayUrl, item.entry.groupId) },
+                                { toggleSaved(key) }, { onOpenGroup(item.entry.relayUrl, item.entry.groupId, null) },
                                 { relay, id -> viewModel.fetchGroupPreview(relay, id) }, eventRepository)
                         }
                     }
@@ -211,7 +211,7 @@ fun Nip29GroupsScreen(
                         items(discoveredGroups, key = { "${it.relayUrl}|${it.metadata.groupId}" }) { group ->
                             val key = "${group.relayUrl}|${group.metadata.groupId}"
                             GroupEntryRow(group.relayUrl, group.metadata.groupId, group.metadata, group.members, key in savedKeys,
-                                { toggleSaved(key) }, { onOpenGroup(group.relayUrl, group.metadata.groupId) },
+                                { toggleSaved(key) }, { onOpenGroup(group.relayUrl, group.metadata.groupId, null) },
                                 { relay, id -> viewModel.fetchGroupPreview(relay, id) }, eventRepository)
                         }
                     }
@@ -230,7 +230,7 @@ fun Nip29GroupsScreen(
                             items(savedOnly, key = { "${it.relayUrl}|${it.groupId}" }) { saved ->
                                 val key = "${saved.relayUrl}|${saved.groupId}"
                                 GroupEntryRow(saved.relayUrl, saved.groupId, null, emptyList(), true,
-                                    { toggleSaved(key) }, { onOpenGroup(saved.relayUrl, saved.groupId) },
+                                    { toggleSaved(key) }, { onOpenGroup(saved.relayUrl, saved.groupId, null) },
                                     { relay, id -> viewModel.fetchGroupPreview(relay, id) }, eventRepository)
                             }
                         }
@@ -252,9 +252,9 @@ fun Nip29GroupsScreen(
         )
     }
     if (showOpenDialog) {
-        OpenNip29GroupDialog(onDismiss = { showOpenDialog = false }, onOpen = { relay, id ->
+        OpenNip29GroupDialog(onDismiss = { showOpenDialog = false }, onOpen = { relay, id, inviteCode ->
             showOpenDialog = false
-            onOpenGroup(relay, id)
+            onOpenGroup(relay, id, inviteCode)
         })
     }
 }
@@ -352,7 +352,7 @@ private fun GroupCreateSwitch(title: String, description: String, checked: Boole
 }
 
 @Composable
-private fun OpenNip29GroupDialog(onDismiss: () -> Unit, onOpen: (String, String) -> Unit) {
+private fun OpenNip29GroupDialog(onDismiss: () -> Unit, onOpen: (String, String, String?) -> Unit) {
     var identifier by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     AlertDialog(
@@ -361,15 +361,15 @@ private fun OpenNip29GroupDialog(onDismiss: () -> Unit, onOpen: (String, String)
         text = {
             Column {
                 OutlinedTextField(value = identifier, onValueChange = { identifier = it; error = null },
-                    label = { Text("Link NIP-29 o naddr") }, modifier = Modifier.fillMaxWidth())
+                    label = { Text("Link NIP-29, naddr o invito") }, modifier = Modifier.fillMaxWidth())
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             }
         },
         confirmButton = {
             TextButton(onClick = {
-                val parsed = Nip29.parseGroupIdentifier(identifier)
+                val parsed = Nip29.parseInviteLink(identifier)
                 if (parsed == null) error = "Il link del gruppo non è valido."
-                else onOpen(parsed.first, parsed.second)
+                else onOpen(parsed.first, parsed.second, parsed.third)
             }) { Text("Apri") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Annulla") } }

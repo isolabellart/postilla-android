@@ -172,7 +172,7 @@ object Routes {
     const val DM_CONVERSATION = "dm/{pubkey}?prefill={prefill}&strictDm={strictDm}&protocol={protocol}"
     const val DM_CONVERSATION_GROUP = "dm/group/{conversationKey}"
     const val CONTACT_PICKER = "contact_picker?legacyDm={legacyDm}"
-    const val GROUP_ROOM = "group_room/{encodedRelay}/{groupId}?scrollTo={scrollTo}"
+    const val GROUP_ROOM = "group_room/{encodedRelay}/{groupId}?scrollTo={scrollTo}&inviteCode={inviteCode}
     const val GROUP_DETAIL = "group_detail/{encodedRelay}/{groupId}"
     const val COMMUNITIES = "communities"
     const val NOTIFICATIONS = "notifications"
@@ -2164,12 +2164,12 @@ fun WispNavHost(
                 signer = activeSigner,
                 contactRepo = feedViewModel.contactRepo,
                 eventRepository = feedViewModel.eventRepo,
-                onOpenGroup = { relayUrl, groupId ->
+                onOpenGroup = { relayUrl, groupId, inviteCode ->
                     val encodedRelay = android.util.Base64.encodeToString(
                         relayUrl.toByteArray(Charsets.UTF_8),
                         android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING
                     )
-                    navController.navigate("group_room/$encodedRelay/${android.net.Uri.encode(groupId)}")
+                    navController.navigate("group_room/$encodedRelay/${android.net.Uri.encode(groupId)}?inviteCode=${android.net.Uri.encode(inviteCode.orEmpty())}")
                 }
             )
         }
@@ -2179,12 +2179,14 @@ fun WispNavHost(
             arguments = listOf(
                 navArgument("encodedRelay") { type = NavType.StringType },
                 navArgument("groupId") { type = NavType.StringType },
-                navArgument("scrollTo") { type = NavType.StringType; nullable = true; defaultValue = null }
+                navArgument("scrollTo") { type = NavType.StringType; nullable = true; defaultValue = null },
+                navArgument("inviteCode") { type = NavType.StringType; defaultValue = "" }
             )
         ) { backStackEntry ->
             val encodedRelay = backStackEntry.arguments?.getString("encodedRelay") ?: return@composable
             val groupId = backStackEntry.arguments?.getString("groupId") ?: return@composable
             val scrollToMessageId = backStackEntry.arguments?.getString("scrollTo")
+            val initialInviteCode = backStackEntry.arguments?.getString("inviteCode")?.takeIf { it.isNotBlank() }
             val relayUrl = String(
                 android.util.Base64.decode(encodedRelay, android.util.Base64.URL_SAFE),
                 Charsets.UTF_8
@@ -2289,6 +2291,7 @@ fun WispNavHost(
                 viewModel = groupRoomViewModel,
                 initialRoom = initialRoom,
                 scrollToMessageId = scrollToMessageId,
+                initialInviteCode = initialInviteCode,
                 relayPool = feedViewModel.relayPool,
                 eventRepo = feedViewModel.eventRepo,
                 translationRepo = feedViewModel.translationRepo,
@@ -2297,7 +2300,7 @@ fun WispNavHost(
                 onProfileClick = { pk -> navController.navigate("profile/$pk") },
                 onNoteClick = { eventId -> navController.navigate("thread/$eventId") },
                 onGroupDetail = { navController.navigate("group_detail/$encodedRelay/${android.net.Uri.encode(groupId)}") },
-                onJoin = { groupListViewModel.joinGroup(relayUrl, groupId, activeSigner) },
+                onJoin = { inviteCode -> groupListViewModel.joinGroup(relayUrl, groupId, activeSigner, inviteCode) },
                 onAlreadyMember = { groupListViewModel.silentJoin(relayUrl, groupId, activeSigner) },
                 fetchGroupPreview = { rUrl, gId -> groupListViewModel.fetchGroupPreview(rUrl, gId) },
                 onPickMedia = {

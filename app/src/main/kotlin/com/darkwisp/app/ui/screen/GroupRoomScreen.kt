@@ -87,6 +87,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Scaffold
@@ -170,6 +171,7 @@ fun GroupRoomScreen(
     viewModel: GroupRoomViewModel,
     initialRoom: com.darkwisp.app.repo.GroupRoom? = null,
     scrollToMessageId: String? = null,
+    initialInviteCode: String? = null,
     relayPool: RelayPool,
     eventRepo: EventRepository,
     translationRepo: TranslationRepository? = null,
@@ -181,7 +183,7 @@ fun GroupRoomScreen(
     onPickMedia: (() -> Unit)? = null,
     onUploadMedia: ((List<Uri>, onUrl: (String) -> Unit) -> Unit)? = null,
     uploadProgress: String? = null,
-    onJoin: (() -> Unit)? = null,
+    onJoin: ((String?) -> Unit)? = null,
     onAlreadyMember: (() -> Unit)? = null,
     fetchGroupPreview: (suspend (String, String) -> GroupPreview?)? = null,
     myPubkey: String? = null,
@@ -414,6 +416,7 @@ fun GroupRoomScreen(
                 groupId = viewModel.groupId,
                 fetchGroupPreview = fetchGroupPreview,
                 onJoin = onJoin,
+                initialInviteCode = initialInviteCode,
                 onAlreadyMember = onAlreadyMember,
                 myPubkey = myPubkey,
                 modifier = Modifier
@@ -882,13 +885,15 @@ private fun JoinRoomPrompt(
     relayUrl: String,
     groupId: String,
     fetchGroupPreview: (suspend (String, String) -> GroupPreview?)?,
-    onJoin: () -> Unit,
+    initialInviteCode: String? = null,
+    onJoin: (String?) -> Unit,
     onAlreadyMember: (() -> Unit)? = null,
     myPubkey: String? = null,
     modifier: Modifier = Modifier
 ) {
     var preview by remember(relayUrl, groupId) { mutableStateOf<GroupPreview?>(null) }
     var metadataLoading by remember(relayUrl, groupId) { mutableStateOf(fetchGroupPreview != null) }
+    var inviteCode by remember(relayUrl, groupId, initialInviteCode) { mutableStateOf(initialInviteCode.orEmpty()) }
 
     LaunchedEffect(relayUrl, groupId) {
         if (relayUrl.isNotEmpty() && groupId.isNotEmpty() && fetchGroupPreview != null) {
@@ -936,6 +941,7 @@ private fun JoinRoomPrompt(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+            val requiresInvite = preview?.metadata?.isClosed == true
             val memberCount = preview?.members?.size ?: 0
             if (memberCount > 0) {
                 Text(
@@ -944,8 +950,22 @@ private fun JoinRoomPrompt(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+            OutlinedTextField(
+                value = inviteCode,
+                onValueChange = { inviteCode = it },
+                label = { Text(if (requiresInvite) "Codice invito richiesto" else "Codice invito (facoltativo)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            if (requiresInvite) {
+                Text("Questo gruppo è chiuso e richiede un invito.", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             Spacer(Modifier.height(8.dp))
-            Button(onClick = onJoin) {
+            Button(
+                onClick = { onJoin(inviteCode.trim().takeIf { it.isNotEmpty() }) },
+                enabled = !requiresInvite || inviteCode.isNotBlank()
+            ) {
                 Text(stringResource(R.string.postilla_group_join_chat))
             }
         }
