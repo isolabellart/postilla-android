@@ -1226,7 +1226,7 @@ class ConcordChatRepository(
         val root = opened.tags.firstOrNull { it.firstOrNull() == "E" }?.getOrNull(1)
         val orderingAt = ChannelChat.orderingMs(opened) ?: opened.createdAt * 1000L
         val fileAttachments = opened.tags.mapNotNull { rawTag ->
-            if (rawTag.size < 2 || rawTag[0] != IMetaTag.TAG_NAME) return@mapNotNull null
+            if (rawTag.size < 2 || rawTag[0] != "imeta") return@mapNotNull null
             val meta = IMetaTag.parse(rawTag) ?: return@mapNotNull null
             val mime = meta.properties["m"]?.firstOrNull().orEmpty()
             if (mime.startsWith("image/", ignoreCase = true)) return@mapNotNull null
