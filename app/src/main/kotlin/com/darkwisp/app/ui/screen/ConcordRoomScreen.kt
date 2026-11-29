@@ -1757,6 +1757,7 @@ fun ConcordRoomScreen(
                                     it.kind == 9735 &&
                                         it.zapTargetEventId == message.id &&
                                         it.zapRecipientPubkey.equals(message.authorPubkey, ignoreCase = true) &&
+                                        it.zapTargetKind == message.kind &&
                                         it.zapPaymentHash != null
                                 }.distinctBy { it.zapPaymentHash }
                                 val zapCount = zapReceipts.size
