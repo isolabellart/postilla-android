@@ -2480,7 +2480,7 @@ class ConcordCommunityRepository(
             requireAllResponders = false,
         )
         val linkPattern = Regex(
-            """(?:https?://[^\\s]+?/invite/naddr1[0-9a-z]+#[A-Za-z0-9_-]+)|(?:naddr1[0-9a-z]+#[A-Za-z0-9_-]+)""",
+            """(?:https?://[^\s]+?/invite/naddr1[0-9a-z]+#[A-Za-z0-9_-]+)|(?:naddr1[0-9a-z]+#[A-Za-z0-9_-]+)""",
             RegexOption.IGNORE_CASE,
         )
         val bySigner = linkedMapOf<String, PublicInviteAnnouncement>()
