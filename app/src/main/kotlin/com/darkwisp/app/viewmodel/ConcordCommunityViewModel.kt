@@ -400,6 +400,19 @@ class ConcordCommunityViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    suspend fun leaveCommunity(communityId: String, signer: NostrSigner?) {
+        val activeSigner = requireCurrentWritableSigner(signer)
+        val repo = repository ?: throw IllegalStateException("Concord repository is not initialized")
+        repo.leaveCommunity(PostillaQuartzSigner(activeSigner), communityId)
+        stopChannelActivityWatchers(communityId)
+        memberships.remove(communityId)
+        _communities.value = _communities.value.filterNot { it.id.equals(communityId, ignoreCase = true) }
+        _channelsByCommunity.value = _channelsByCommunity.value - communityId
+        _channelSyncByCommunity.value = _channelSyncByCommunity.value - communityId
+        _membersByCommunity.value = _membersByCommunity.value - communityId
+        _rolesByCommunity.value = _rolesByCommunity.value - communityId
+    }
+
     /**
      * Armada-style first paint: fetch the Control Plane/channel catalogue for every
      * membership, then batch the newest activity across all channels so recent messages
