@@ -85,6 +85,7 @@ The reviewed manifest does not request location, microphone, or contacts permiss
 - Public Nostr events may remain available on relays after publication. Deletion requests (NIP-09) are requests to relays, not a guarantee that every relay or recipient will erase a copy.
 - Private NIP-17 message envelopes may be retained by relay operators. Encryption protects message content, but does not remove relay metadata or copies already received by participants.
 - Files uploaded to Blossom servers are governed by the selected server's policies.
+- **Stories** (MiaLuna kind 1418, see [STORIES.md](STORIES.md)) are public events, shown for 24 hours. They carry a NIP-40 `expiration`, which only relays that honour it act on. When "Delete my expired stories" is on (the default), Postilla then sends a NIP-09 deletion request and asks the Blossom server to delete the file (BUD-02), unless the story was marked to keep. This happens in the background only with a key stored on the phone; with a remote signer it waits for the user to press the clean-up button, so nothing is signed without being asked. A file still used by another post or the profile of the account is left on the server. A story is not secret: any relay or client may already hold a copy.
 - DeepL, Google, Breez/Spark, Coinbase, CoinGecko, YouTube, and wallet providers have their own retention and privacy terms.
 - Local app data can generally be removed by clearing app storage or uninstalling the app. Back up wallet recovery material securely before removing app data.
 
@@ -100,3 +101,4 @@ Postilla is open source under the MIT license. A source-code review or a success
 
 - **20 November 2026:** initial privacy and data-flow notice. Clarified the distinction between on-device ML Kit translation and DeepL cloud translation, including explicit per-message consent for private-message translation.
 - **21 November 2026:** documented experimental NIP-50 search relays, Nostr.wine REST search/trending requests, Ditto NIP-85 statistic lookups, and NIP-02 follower discovery used by staging 1.0.44.
+- **29 November 2026:** documented MiaLuna-compatible stories: 24-hour lifetime, deletion requests and Blossom file removal after expiry, and their limits.
