@@ -117,9 +117,6 @@ android {
 }
 
 dependencies {
-    implementation(libs.quartz) {
-        exclude(group = "fr.acinq.secp256k1")
-    }
 
     implementation("io.github.erweixin:ratex-android:0.1.16")
 
