@@ -1406,8 +1406,11 @@ fun ConcordRoomScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
+                                // One visible reaction per author and emoji; repeated relay copies
+                                // or duplicate kind-7 events must not inflate the displayed total.
                                 val reactions = messages.filter { it.kind == 7 && it.replyToId == message.id }
-                                    .groupingBy { it.content }.eachCount()
+                                    .groupBy { it.content }
+                                    .mapValues { (_, events) -> events.map { it.authorPubkey }.distinct().size }
                                 val threadReplyCount = messages.count {
                                     it.kind == 1111 && (it.rootId == message.id || it.replyToId == message.id)
                                 }
