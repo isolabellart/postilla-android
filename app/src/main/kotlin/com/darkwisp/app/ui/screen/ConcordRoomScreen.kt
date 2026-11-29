@@ -196,7 +196,8 @@ fun ConcordRoomScreen(
             channelSync.controlComplete &&
             it.canSendMessages &&
             (!it.writeRestricted || it.writerCredential?.canSendMessages == true) &&
-            (!it.isPrivate || !it.privateKeyHex.isNullOrBlank())
+            (!it.isPrivate || !it.privateKeyHex.isNullOrBlank()) &&
+            !communityPaused
     } ?: false
     val selectedChannelCanAttach = selectedChannelCanSend && selectedChannel?.canAttachFiles == true
     val selectedChannelCanReact = selectedChannel?.let {
@@ -205,6 +206,7 @@ fun ConcordRoomScreen(
             channelSync.controlComplete &&
             it.canViewChannel &&
             it.canAddReactions &&
+            !communityPaused &&
             (!it.isPrivate || !it.privateKeyHex.isNullOrBlank()) &&
             (!it.isLocked || it.writerCredential?.canAddReactions == true)
     } ?: false
@@ -220,6 +222,8 @@ fun ConcordRoomScreen(
     val channelReadAt by viewModel.channelReadAt.collectAsState()
     val messageExpirationByCommunity by viewModel.messageExpirationByCommunity.collectAsState()
     val integrationSettingsByCommunity by viewModel.integrationSettingsByCommunity.collectAsState()
+    val communityPausedByCommunity by viewModel.communityPausedByCommunity.collectAsState()
+    val communityPaused = communityPausedByCommunity[communityId] == true
     var text by rememberSaveable(communityId) { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
     var sendError by remember { mutableStateOf<String?>(null) }
@@ -246,6 +250,7 @@ fun ConcordRoomScreen(
     var showEphemeralDialog by rememberSaveable(communityId) { mutableStateOf(false) }
     var selectedMessageExpiration by rememberSaveable(communityId) { mutableStateOf(0L) }
     var showIntegrationsDialog by rememberSaveable(communityId) { mutableStateOf(false) }
+    var showPauseDialog by rememberSaveable(communityId) { mutableStateOf(false) }
     var integrationDraftRepo by rememberSaveable(communityId) { mutableStateOf("") }
     var integrationDraftRelease by rememberSaveable(communityId) { mutableStateOf("") }
     var reportTargetMessage by remember(communityId) { mutableStateOf<ConcordChatMessage?>(null) }
@@ -1257,6 +1262,14 @@ fun ConcordRoomScreen(
                         }
                     }
                 }
+                if (communityPaused) {
+                    Text(
+                        "Community in pausa su Postilla · la scrittura è sospesa",
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
                 if (selectedChannel?.isPrivate == true && selectedChannel.privateKeyHex.isNullOrBlank()) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text(
@@ -1923,6 +1936,7 @@ fun ConcordRoomScreen(
                         TextButton(onClick = { showManageCommunityDialog = false; newChannelName = ""; newChannelPrivate = false; showCreateChannelDialog = true }) { Text("Crea canale") }
                         TextButton(onClick = { selectedMessageExpiration = messageExpirationByCommunity[communityId] ?: 0L; showManageCommunityDialog = false; showEphemeralDialog = true }) { Text("Messaggi effimeri") }
                         TextButton(onClick = { val saved = integrationSettingsByCommunity[communityId]; integrationDraftRepo = saved?.githubRepo.orEmpty(); integrationDraftRelease = saved?.releaseUrl.orEmpty(); showManageCommunityDialog = false; showIntegrationsDialog = true }) { Text("Integrazioni GitHub e release") }
+                        TextButton(onClick = { showManageCommunityDialog = false; showPauseDialog = true }) { Text(if (communityPaused) "Riprendi Community" else "Metti in pausa Community") }
                     }
                 }
             },
@@ -1945,6 +1959,7 @@ fun ConcordRoomScreen(
                     Text("Membri: " + if (membersState.members.isNotEmpty()) membersState.members.size.toString() else "Non disponibili")
                     Text("Canali: " + visibleChannels.joinToString(" · ") { it.name }.ifBlank { "Non disponibili" })
                     Text("Messaggi effimeri: " + when (messageExpirationByCommunity[communityId] ?: 0L) { 86_400L -> "1 giorno"; 604_800L -> "7 giorni"; 2_592_000L -> "30 giorni"; else -> "Disattivati" })
+                    if (communityPaused) Text("Stato: in pausa su Postilla", color = MaterialTheme.colorScheme.error)
                     integrationSettingsByCommunity[communityId]?.githubRepo?.takeIf { it.isNotBlank() }?.let { Text("GitHub: $it", style = MaterialTheme.typography.bodySmall) }
                     Text("Relay: " + (community?.relays?.joinToString("\n") ?: "Non disponibili"), style = MaterialTheme.typography.bodySmall)
                 }
@@ -1978,6 +1993,41 @@ fun ConcordRoomScreen(
                 TextButton(onClick = { viewModel.refreshChannels(communityId); showSyncDialog = false }) { Text("Risincronizza") }
             },
             dismissButton = { TextButton(onClick = { showSyncDialog = false }) { Text("Chiudi") } },
+        )
+    }
+
+    if (showPauseDialog) {
+        AlertDialog(
+            onDismissRequest = { showPauseDialog = false },
+            title = { Text(if (communityPaused) "Riprendere la Community?" else "Mettere in pausa la Community?") },
+            text = {
+                Text(
+                    if (communityPaused)
+                        "La pausa verrà rimossa dai metadati Postilla e i membri potranno tornare a scrivere."
+                    else
+                        "Postilla impedirà l'invio di nuovi messaggi e reazioni in questa Community su questo client. È un'estensione Postilla, non un comando standard Concord: gli altri client potrebbero non applicare la pausa.",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !managementBusy && signer != null,
+                    onClick = {
+                        scope.launch {
+                            managementBusy = true
+                            managementError = null
+                            try {
+                                viewModel.updateCommunityPaused(communityId, !communityPaused, signer)
+                                showPauseDialog = false
+                            } catch (error: Exception) {
+                                managementError = error.message ?: "Aggiornamento stato Community non riuscito"
+                            } finally {
+                                managementBusy = false
+                            }
+                        }
+                    },
+                ) { Text(if (managementBusy) "Aggiornamento…" else if (communityPaused) "Riprendi" else "Metti in pausa") }
+            },
+            dismissButton = { TextButton(onClick = { showPauseDialog = false }) { Text("Annulla") } },
         )
     }
 
