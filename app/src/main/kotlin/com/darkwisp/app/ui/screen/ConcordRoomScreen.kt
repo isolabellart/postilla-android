@@ -223,6 +223,8 @@ fun ConcordRoomScreen(
     val messageExpirationByCommunity by viewModel.messageExpirationByCommunity.collectAsState()
     val integrationSettingsByCommunity by viewModel.integrationSettingsByCommunity.collectAsState()
     val communityPausedByCommunity by viewModel.communityPausedByCommunity.collectAsState()
+    val adminStateByCommunity by viewModel.adminStateByCommunity.collectAsState()
+    val adminState = adminStateByCommunity[communityId]
     val communityPaused = communityPausedByCommunity[communityId] == true
     var text by rememberSaveable(communityId) { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
@@ -251,6 +253,10 @@ fun ConcordRoomScreen(
     var selectedMessageExpiration by rememberSaveable(communityId) { mutableStateOf(0L) }
     var showIntegrationsDialog by rememberSaveable(communityId) { mutableStateOf(false) }
     var showPauseDialog by rememberSaveable(communityId) { mutableStateOf(false) }
+    var showBannedDialog by rememberSaveable(communityId) { mutableStateOf(false) }
+    var showActivityDialog by rememberSaveable(communityId) { mutableStateOf(false) }
+    var showPendingApprovalsDialog by rememberSaveable(communityId) { mutableStateOf(false) }
+    var showSuspiciousDialog by rememberSaveable(communityId) { mutableStateOf(false) }
     var integrationDraftRepo by rememberSaveable(communityId) { mutableStateOf("") }
     var integrationDraftRelease by rememberSaveable(communityId) { mutableStateOf("") }
     var reportTargetMessage by remember(communityId) { mutableStateOf<ConcordChatMessage?>(null) }
@@ -1931,6 +1937,10 @@ fun ConcordRoomScreen(
                             showEditMetadataDialog = true
                         }) { Text("Impostazioni e aspetto") }
                         TextButton(onClick = { showManageCommunityDialog = false; showMembersDialog = true; viewModel.loadMembers(communityId, signer) }) { Text("Gestione membri") }
+                        TextButton(onClick = { showManageCommunityDialog = false; showBannedDialog = true; viewModel.refreshCommunityAdminSnapshot(communityId, signer) }) { Text("Bannati") }
+                        TextButton(onClick = { showManageCommunityDialog = false; showPendingApprovalsDialog = true }) { Text("Nuovi membri da approvare") }
+                        TextButton(onClick = { showManageCommunityDialog = false; showSuspiciousDialog = true; viewModel.refreshCommunityAdminSnapshot(communityId, signer) }) { Text("Attività sospetta") }
+                        TextButton(onClick = { showManageCommunityDialog = false; showActivityDialog = true; viewModel.refreshCommunityAdminSnapshot(communityId, signer) }) { Text("Registro attività") }
                         TextButton(onClick = { showManageCommunityDialog = false; showRolesDialog = true; viewModel.refreshRoles(communityId, signer) }) { Text("Ruoli e permessi") }
                         TextButton(onClick = { showManageCommunityDialog = false; showInviteLinksDialog = true; viewModel.refreshInviteLinks(communityId, signer) }) { Text("Link di invito") }
                         TextButton(onClick = { showManageCommunityDialog = false; newChannelName = ""; newChannelPrivate = false; showCreateChannelDialog = true }) { Text("Crea canale") }
@@ -1993,6 +2003,92 @@ fun ConcordRoomScreen(
                 TextButton(onClick = { viewModel.refreshChannels(communityId); showSyncDialog = false }) { Text("Risincronizza") }
             },
             dismissButton = { TextButton(onClick = { showSyncDialog = false }) { Text("Chiudi") } },
+        )
+    }
+
+    if (showBannedDialog) {
+        val banned = adminState?.snapshot?.bannedMembers.orEmpty()
+        AlertDialog(
+            onDismissRequest = { showBannedDialog = false },
+            title = { Text("Bannati · ${banned.size}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.heightIn(max = 440.dp)) {
+                    if (adminState?.isLoading == true) CircularProgressIndicator()
+                    adminState?.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                    if (banned.isEmpty() && adminState?.isLoading != true) Text("Nessun account bannato nel Banlist autenticato della Community.")
+                    else LazyColumn {
+                        items(banned, key = { it }) { pubkey ->
+                            Text(pubkey.take(20) + "…", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { viewModel.refreshCommunityAdminSnapshot(communityId, signer) }) { Text("Aggiorna") } },
+            dismissButton = { TextButton(onClick = { showBannedDialog = false }) { Text("Chiudi") } },
+        )
+    }
+
+    if (showActivityDialog) {
+        val activity = adminState?.snapshot?.guestbookActivity.orEmpty()
+        AlertDialog(
+            onDismissRequest = { showActivityDialog = false },
+            title = { Text("Registro attività") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.heightIn(max = 480.dp)) {
+                    adminState?.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                    if (adminState?.isLoading == true) CircularProgressIndicator()
+                    if (activity.isEmpty() && adminState?.isLoading != true) Text("Nessun movimento Guestbook verificato disponibile.")
+                    else LazyColumn {
+                        items(activity, key = { it.rumorId }) { entry ->
+                            val action = when (entry.action) {
+                                com.vitorpamplona.quartz.concord.cord02Community.GuestbookAction.JOIN -> "Ingresso"
+                                com.vitorpamplona.quartz.concord.cord02Community.GuestbookAction.LEAVE -> "Uscita"
+                                com.vitorpamplona.quartz.concord.cord02Community.GuestbookAction.KICK -> "Espulsione"
+                            }
+                            Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                                Text(action + " · " + entry.member.take(16) + "…", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    "Autore: " + entry.author.take(16) + "… · " +
+                                        java.text.SimpleDateFormat("dd/MM HH:mm", java.util.Locale.getDefault()).format(java.util.Date(entry.createdAt * 1000L)),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                entry.inviteLabel?.let { Text("Invito: $it", style = MaterialTheme.typography.labelSmall) }
+                            }
+                            HorizontalDivider()
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { viewModel.refreshCommunityAdminSnapshot(communityId, signer) }) { Text("Aggiorna") } },
+            dismissButton = { TextButton(onClick = { showActivityDialog = false }) { Text("Chiudi") } },
+        )
+    }
+
+    if (showPendingApprovalsDialog) {
+        AlertDialog(
+            onDismissRequest = { showPendingApprovalsDialog = false },
+            title = { Text("Nuovi membri da approvare") },
+            text = {
+                Text(
+                    "Concord non definisce una coda standard di approvazione dei nuovi membri: l'accesso è regolato da inviti e chiavi. Postilla non mostrerà una lista fittizia. Per limitare gli ingressi, usa link d'invito privati, scadenze e revoca degli inviti.",
+                )
+            },
+            confirmButton = { TextButton(onClick = { showPendingApprovalsDialog = false }) { Text("Ho capito") } },
+        )
+    }
+
+    if (showSuspiciousDialog) {
+        AlertDialog(
+            onDismissRequest = { showSuspiciousDialog = false },
+            title = { Text("Attività sospetta") },
+            text = {
+                Text(
+                    "Concord non pubblica un registro standard dei tentativi invalidi o sospetti. Postilla verifica firme, autorizzazioni, citazioni e quorum e scarta gli eventi non validi; il registro visibile contiene soltanto movimenti Guestbook autenticati. Non verranno inventati allarmi non dimostrabili.",
+                )
+            },
+            confirmButton = { TextButton(onClick = { showSuspiciousDialog = false; showActivityDialog = true }) { Text("Apri registro verificato") } },
+            dismissButton = { TextButton(onClick = { showSuspiciousDialog = false }) { Text("Chiudi") } },
         )
     }
 
