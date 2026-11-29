@@ -98,7 +98,8 @@ fun InterfaceScreen(
     var autoLoadMedia by remember { mutableStateOf(interfacePrefs.isAutoLoadMedia()) }
     var videoAutoPlay by remember { mutableStateOf(interfacePrefs.isVideoAutoPlay()) }
     var mediaLayout by remember { mutableStateOf(interfacePrefs.getMediaLayoutStyle()) }
-    var liveStreamsHidden by remember { mutableStateOf(interfacePrefs.isLiveStreamsHidden()) }
+    var homeMediaStripMode by remember { mutableStateOf(interfacePrefs.getHomeMediaStripMode()) }
+    var autoDeleteExpiredStories by remember { mutableStateOf(interfacePrefs.isAutoDeleteExpiredStories()) }
     var autoHideFeedChrome by remember { mutableStateOf(interfacePrefs.isFeedChromeAutoHideEnabled()) }
     var notifFeedStyle by remember { mutableStateOf(interfacePrefs.getNotificationFeedStyle()) }
     var selectedLanguage by remember { mutableStateOf(interfacePrefs.getLanguage()) }
@@ -451,23 +452,58 @@ fun InterfaceScreen(
                 }
             }
             Spacer(Modifier.height(12.dp))
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.settings_home_strip_title), style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    stringResource(R.string.settings_home_strip_summary),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(8.dp))
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    InterfacePreferences.HomeMediaStripMode.values().forEachIndexed { index, mode ->
+                        SegmentedButton(
+                            selected = homeMediaStripMode == mode,
+                            onClick = {
+                                homeMediaStripMode = mode
+                                interfacePrefs.setHomeMediaStripMode(mode)
+                                onChanged()
+                            },
+                            shape = SegmentedButtonDefaults.itemShape(index = index, count = 3)
+                        ) {
+                            Text(
+                                stringResource(
+                                    when (mode) {
+                                        InterfacePreferences.HomeMediaStripMode.STORIES -> R.string.settings_home_strip_stories
+                                        InterfacePreferences.HomeMediaStripMode.LIVE_STREAMS -> R.string.settings_home_strip_live
+                                        InterfacePreferences.HomeMediaStripMode.NONE -> R.string.settings_home_strip_none
+                                    }
+                                ),
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(stringResource(R.string.settings_hide_live_streams), style = MaterialTheme.typography.bodyMedium)
+                    Text(stringResource(R.string.settings_stories_auto_delete), style = MaterialTheme.typography.bodyMedium)
                     Text(
-                        stringResource(R.string.settings_hide_live_streams_description),
+                        stringResource(R.string.settings_stories_auto_delete_summary),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 Switch(
-                    checked = liveStreamsHidden,
+                    checked = autoDeleteExpiredStories,
                     onCheckedChange = {
-                        liveStreamsHidden = it
-                        interfacePrefs.setLiveStreamsHidden(it)
+                        autoDeleteExpiredStories = it
+                        interfacePrefs.setAutoDeleteExpiredStories(it)
                         onChanged()
                     },
                     colors = wispSwitchColors()

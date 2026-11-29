@@ -45,8 +45,14 @@ object Blossom {
 
     enum class AuthAction(val tagValue: String) {
         UPLOAD("upload"),
-        MEDIA("media")
+        MEDIA("media"),
+        DELETE("delete")
     }
+
+    private val SHA256_URL_REGEX = Regex("([0-9a-fA-F]{64})(?:\\.[A-Za-z0-9]{1,8})?(?:\\?|#|$)")
+
+    fun extractSha256FromUrl(url: String): String? =
+        SHA256_URL_REGEX.find(url.trim())?.groupValues?.getOrNull(1)?.lowercase()
 
     fun createUploadAuth(
         privkey: ByteArray,
@@ -59,6 +65,12 @@ object Blossom {
         pubkey: ByteArray,
         sha256Hex: String
     ): String = createAuthHeader(privkey, pubkey, sha256Hex, AuthAction.MEDIA)
+
+    fun createDeleteAuth(
+        privkey: ByteArray,
+        pubkey: ByteArray,
+        sha256Hex: String
+    ): String = createAuthHeader(privkey, pubkey, sha256Hex, AuthAction.DELETE)
 
     private fun createAuthHeader(
         privkey: ByteArray,
@@ -85,6 +97,11 @@ object Blossom {
         signer: NostrSigner,
         sha256Hex: String
     ): String = createAuthHeader(signer, sha256Hex, AuthAction.MEDIA)
+
+    suspend fun createDeleteAuth(
+        signer: NostrSigner,
+        sha256Hex: String
+    ): String = createAuthHeader(signer, sha256Hex, AuthAction.DELETE)
 
     private suspend fun createAuthHeader(
         signer: NostrSigner,

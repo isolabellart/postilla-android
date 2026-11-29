@@ -158,6 +158,8 @@ class FeedSubscriptionManager(
     private var feedGeneration = 0
     var feedSubId = "feed"
         private set
+    private var storiesGeneration = 0
+    private var storiesSubId = "stories"
     private var relayFeedGeneration = 0
     var relayFeedSubId = "relay-feed"
         private set
@@ -314,6 +316,7 @@ class FeedSubscriptionManager(
 
     fun subscribeFeed() {
         resubscribeFeed()
+        subscribeStories()
         if (_feedType.value == FeedType.RELAY) {
             eventRepo.clearRelayFeed()
             subscribeRelayFeed()
@@ -1521,5 +1524,63 @@ class FeedSubscriptionManager(
             collector.cancel()
             subManager.closeSubscription(subId)
         }
+    }
+
+    /**
+     * MiaLuna stories (kind 1418, plus labeled 20/22 from MiaLuna <= 0.25) of the
+     * account and its follows from the last 24 hours, via their NIP-65 write relays.
+     * Readers filter on `#L = mialuna.story`, as the MiaLuna spec asks. Without an
+     * account there is no rail: strangers' stories are never requested globally.
+     */
+    fun subscribeStories() {
+        val oldSub = storiesSubId
+        storiesGeneration++
+        storiesSubId = "stories-$storiesGeneration"
+        relayPool.closeOnAllRelays(oldSub)
+
+        val authors = (listOfNotNull(pubkeyHex) + contactRepo.getFollowList().map { it.pubkey }).distinct()
+        if (authors.isEmpty()) return
+        val since = System.currentTimeMillis() / 1000L - com.darkwisp.app.nostr.Stories.WINDOW_SECONDS
+        val storyFilter = Filter(
+            kinds = com.darkwisp.app.nostr.Stories.READ_KINDS,
+            bigLTags = listOf(com.darkwisp.app.nostr.Stories.LABEL_NAMESPACE),
+            since = since,
+            limit = 500
+        )
+        // subscribeByAuthors already groups authors per relay and chunks them; calling it
+        // once per batch with the same subId would make each REQ replace the previous one.
+        outboxRouter.subscribeByAuthors(
+            storiesSubId, authors, storyFilter,
+            indexerRelays = getIndexerRelays(), blockedUrls = getExcludedRelayUrls()
+        )
+    }
+
+    /**
+     * One-shot read of [authorPubkey]'s stories for the ring on their profile, whether
+     * or not they are followed. Closed after EOSE so visited profiles leave no REQ open.
+     */
+    fun subscribeAuthorStories(authorPubkey: String) {
+        val since = System.currentTimeMillis() / 1000L - com.darkwisp.app.nostr.Stories.WINDOW_SECONDS
+        val subId = "profile-stories-${authorPubkey.take(8)}"
+        val filter = Filter(
+            kinds = com.darkwisp.app.nostr.Stories.READ_KINDS,
+            bigLTags = listOf(com.darkwisp.app.nostr.Stories.LABEL_NAMESPACE),
+            since = since,
+            limit = 50
+        )
+        val targeted = outboxRouter.subscribeByAuthors(
+            subId, listOf(authorPubkey), filter,
+            indexerRelays = getIndexerRelays(), blockedUrls = getExcludedRelayUrls()
+        )
+        if (targeted.isEmpty()) return
+        scope.launch {
+            subManager.awaitEoseCount(subId, 1, timeoutMs = 8_000)
+            delay(1_500)
+            relayPool.closeOnAllRelays(subId)
+        }
+    }
+
+    fun unsubscribeStories() {
+        relayPool.closeOnAllRelays(storiesSubId)
     }
 }

@@ -15,6 +15,17 @@ class InterfacePreferences(context: Context) {
                 values().firstOrNull { it.key == key } ?: ON_DEVICE
         }
     }
+    enum class HomeMediaStripMode(val key: String) {
+        STORIES("stories"),
+        LIVE_STREAMS("live_streams"),
+        NONE("none");
+
+        companion object {
+            fun fromKey(key: String?): HomeMediaStripMode =
+                values().firstOrNull { it.key == key } ?: STORIES
+        }
+    }
+
     enum class MediaLayoutStyle(val key: String) {
         GALLERY("gallery"),
         STACK("stack");
@@ -124,6 +135,17 @@ class InterfacePreferences(context: Context) {
     fun isLiveStreamsHidden(): Boolean = prefs.getBoolean("live_streams_hidden", false)
     fun setLiveStreamsHidden(hidden: Boolean) = prefs.edit().putBoolean("live_streams_hidden", hidden).apply()
 
+    /** Missing preference means Stories: show the feature on first upgrade. */
+    fun getHomeMediaStripMode(): HomeMediaStripMode =
+        HomeMediaStripMode.fromKey(prefs.getString(KEY_HOME_MEDIA_STRIP_MODE, null))
+    fun setHomeMediaStripMode(mode: HomeMediaStripMode) =
+        prefs.edit().putString(KEY_HOME_MEDIA_STRIP_MODE, mode.key).apply()
+
+
+    fun isAutoDeleteExpiredStories(): Boolean = prefs.getBoolean("delete_expired_stories", true)
+    fun setAutoDeleteExpiredStories(enabled: Boolean) =
+        prefs.edit().putBoolean("delete_expired_stories", enabled).apply()
+
     fun isFeedChromeAutoHideEnabled(): Boolean = prefs.getBoolean("feed_chrome_auto_hide", false)
     fun setFeedChromeAutoHideEnabled(enabled: Boolean) = prefs.edit().putBoolean("feed_chrome_auto_hide", enabled).apply()
 
@@ -216,6 +238,7 @@ class InterfacePreferences(context: Context) {
          */
         const val KEY_NOTIFICATION_FEED_STYLE = "notification_feed_style"
         const val KEY_DRAWER_ON_RIGHT = "drawer_on_right"
+        const val KEY_HOME_MEDIA_STRIP_MODE = "home_media_strip_mode"
         private const val KEY_LEGACY_DM_ENABLED = "legacy_dm_enabled"
     }
 
@@ -230,6 +253,9 @@ class InterfacePreferences(context: Context) {
             .remove("dark_theme")
             .remove("balance_hidden")
             .remove("live_streams_hidden")
+            .remove("stories_hidden")
+            .remove(KEY_HOME_MEDIA_STRIP_MODE)
+            .remove("delete_expired_stories")
             .remove("post_undo_timer_enabled")
             .remove("post_undo_timer_seconds")
             .remove("post_undo_timer_for_replies")

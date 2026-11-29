@@ -110,6 +110,7 @@ class StartupCoordinator(
     private val walletModeRepo: WalletModeRepository,
     private val dmRepo: DmRepository,
     private val liveStreamRepo: LiveStreamRepository?,
+    private val storyRepo: com.darkwisp.app.repo.StoryRepository?,
     private val zapPrefs: ZapPreferences,
     private val lifecycleManager: RelayLifecycleManager,
     private val eventRouter: EventRouter,
@@ -345,6 +346,7 @@ class StartupCoordinator(
         healthTracker.reload(newPubkey)
         extendedNetworkRepo.reload(newPubkey)
         customEmojiRepo.reload(newPubkey)
+        storyRepo?.reload(newPubkey)
         zapPrefs.reload(newPubkey)
     }
 
@@ -493,13 +495,26 @@ class StartupCoordinator(
             }
         }
 
-        // Periodic ephemeral relay cleanup + seen event trimming
+        // Periodic ephemeral relay cleanup + seen event trimming + expired story purge/cleanup
         ephemeralCleanupJob = scope.launch {
+            var tick = 0
             while (true) {
                 delay(60_000)
+                tick++
                 relayPool.cleanupEphemeralRelays()
                 eventRepo.trimSeenEvents()
                 relayHintStore.flush()
+                storyRepo?.purgeExpired()
+                if (tick == 1 || tick % 10 == 0) {
+                    storyRepo?.runExpiredCleanup(
+                        askSigner = false,
+                        activeSigner = getSigner(),
+                        keyRepo = keyRepo,
+                        relayPool = relayPool,
+                        outboxRouter = outboxRouter,
+                        blossomRepo = blossomRepo
+                    )
+                }
             }
         }
 

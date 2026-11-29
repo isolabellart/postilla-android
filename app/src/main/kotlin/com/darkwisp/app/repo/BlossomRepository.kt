@@ -275,6 +275,34 @@ class BlossomRepository(private val context: Context, pubkeyHex: String? = null)
         throw Exception("Upload failed: ${response.code} ${response.message}")
     }
 
+
+    suspend fun deleteBlob(
+        serverBaseUrl: String,
+        sha256Hex: String,
+        signer: NostrSigner? = null
+    ): Boolean = withContext(Dispatchers.IO) {
+        val normalizedServer = serverBaseUrl.trim().trimEnd('/')
+        if (!Blossom.isValidServerUrl(normalizedServer)) return@withContext false
+        val normalizedHash = sha256Hex.lowercase()
+        if (!Regex("^[0-9a-f]{64}$").matches(normalizedHash)) return@withContext false
+        val authHeader = if (signer != null) {
+            Blossom.createDeleteAuth(signer, normalizedHash)
+        } else {
+            val keypair = keyRepo.getKeypair() ?: return@withContext false
+            Blossom.createDeleteAuth(keypair.privkey, keypair.pubkey, normalizedHash)
+        }
+        val request = Request.Builder()
+            .url("$normalizedServer/$normalizedHash")
+            .delete()
+            .header("Authorization", authHeader)
+            .build()
+        runCatching {
+            httpClient.newCall(request).execute().use { response ->
+                response.isSuccessful || response.code == 404
+            }
+        }.getOrDefault(false)
+    }
+
     companion object {
         private fun prefsName(pubkeyHex: String?): String =
             if (pubkeyHex != null) "wisp_prefs_$pubkeyHex" else "wisp_prefs"

@@ -999,6 +999,10 @@ fun WispNavHost(
                 onDms = {
                     navController.navigate(Routes.DM_LIST)
                 },
+                onReplyStoryDm = { authorPubkey, prefill ->
+                    val encoded = android.net.Uri.encode(prefill)
+                    navController.navigate("dm/$authorPubkey?prefill=$encoded")
+                },
                 onReact = { event, emoji ->
                     feedViewModel.toggleReaction(event, emoji)
                 },
@@ -1842,6 +1846,7 @@ fun WispNavHost(
                     extendedNetworkRepo = feedViewModel.extendedNetworkRepo,
                     paymentTargetRepo = feedViewModel.paymentTargetRepo
                 )
+                feedViewModel.subscribeAuthorStories(pubkey)
             }
             val isBlockedState by feedViewModel.muteRepo.blockedPubkeys.collectAsState()
             val profileSetListedIds by feedViewModel.bookmarkSetRepo.allListedEventIds.collectAsState()
@@ -1974,6 +1979,14 @@ fun WispNavHost(
                 },
                 onOpenStorefront = { navController.navigate("marketplace/seller/$pubkey") },
                 onMarketplaceListingClick = { event -> navController.navigate(marketplaceAddressRoute(event)) },
+                storyRepo = feedViewModel.storyRepo,
+                onReactStory = { storyEvent, emoji -> feedViewModel.toggleReaction(storyEvent, emoji) },
+                onQuickReplyStory = { authorPubkey, prefill ->
+                    val encoded = android.net.Uri.encode(prefill)
+                    navController.navigate("dm/$authorPubkey?prefill=$encoded")
+                },
+                onDeleteStory = { storyId -> feedViewModel.deleteStoryNow(storyId) },
+                onToggleKeepStory = { storyId, keep -> feedViewModel.setStoryKeepOverride(storyId, keep) },
                 onLiveStreamClick = { hostPubkey, dTag, relayHint ->
                     val route = buildString {
                         append("live_stream/$hostPubkey/${android.net.Uri.encode(dTag)}")
