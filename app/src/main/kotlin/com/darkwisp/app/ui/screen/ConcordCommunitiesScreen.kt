@@ -101,6 +101,7 @@ fun ConcordCommunitiesScreen(
     val directInvites by viewModel.directInvites.collectAsState()
     val hubDirectory by viewModel.hubDirectory.collectAsState()
     val discoveredIcons by viewModel.discoveredIcons.collectAsState()
+    val discoveredBanners by viewModel.discoveredBanners.collectAsState()
     val directInviteIcons by viewModel.directInviteIcons.collectAsState()
     val membersByCommunity by viewModel.membersByCommunity.collectAsState()
     val channelsByCommunity by viewModel.channelsByCommunity.collectAsState()
@@ -140,7 +141,10 @@ fun ConcordCommunitiesScreen(
     }
 
     LaunchedEffect(hubDirectory.entries) {
-        hubDirectory.entries.forEach(viewModel::loadDiscoveredCommunityIcon)
+        hubDirectory.entries.forEach { entry ->
+            viewModel.loadDiscoveredCommunityIcon(entry)
+            viewModel.loadDiscoveredCommunityBanner(entry)
+        }
     }
 
     LaunchedEffect(directInvites.invites) {
@@ -299,39 +303,49 @@ fun ConcordCommunitiesScreen(
                             items(filteredEntries, key = { it.preview.communityId }) { entry ->
                                 val preview = entry.preview
                                 val iconBytes = discoveredIcons[preview.communityId.lowercase()]
+                                val bannerBytes = discoveredBanners[preview.communityId.lowercase()]
                                 val joined = communities.any { it.id.equals(preview.communityId, ignoreCase = true) }
-                                Surface(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 5.dp), shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)) {
-                                    Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Surface(Modifier.size(52.dp), shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.primaryContainer) {
-                                            Box(contentAlignment = Alignment.Center) {
-                                                if (iconBytes != null) AsyncImage(model = iconBytes, contentDescription = preview.name + " avatar", modifier = Modifier.fillMaxSize())
-                                                else Text(preview.name.take(1).uppercase(), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                                            }
+                                Surface(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp), shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)) {
+                                    Column {
+                                        if (bannerBytes != null) {
+                                            AsyncImage(
+                                                model = bannerBytes,
+                                                contentDescription = preview.name + " banner",
+                                                modifier = Modifier.fillMaxWidth().height(104.dp),
+                                                contentScale = ContentScale.Crop,
+                                            )
                                         }
-                                        Spacer(Modifier.width(12.dp))
-                                        Column(Modifier.weight(1f)) {
-                                            Text(preview.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                                            preview.description?.takeIf { it.isNotBlank() }?.let {
-                                                Text(
-                                                    it,
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    maxLines = 2,
-                                                    overflow = TextOverflow.Ellipsis,
+                                        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            Surface(Modifier.size(52.dp), shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.primaryContainer) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    if (iconBytes != null) AsyncImage(model = iconBytes, contentDescription = preview.name + " avatar", modifier = Modifier.fillMaxSize())
+                                                    else Text(preview.name.take(1).uppercase(), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                                                }
+                                            }
+                                            Spacer(Modifier.width(12.dp))
+                                            Column(Modifier.weight(1f)) {
+                                                Text(preview.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                                preview.description?.takeIf { it.isNotBlank() }?.let {
+                                                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                                }
+                                                val details = buildString {
+                                                    if (entry.category.isNotBlank()) append(entry.category)
+                                                    if (entry.memberCount != null) { if (isNotEmpty()) append(" · "); append(entry.memberCount.toString() + " membri") }
+                                                    if (preview.channelCount > 0) { if (isNotEmpty()) append(" · "); append(preview.channelCount.toString() + " canali") }
+                                                }
+                                                Text(details.ifBlank { "Community Concord" }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+                                                val origins = listOfNotNull(
+                                                    if (entry.listedOnNostr) "Nostr" else null,
+                                                    if (entry.listedOnHub) "Vector Hub" else null,
                                                 )
+                                                if (origins.isNotEmpty()) Text(origins.joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                if (entry.official) Text("Ufficiale Vector", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                                             }
-                                            val details = buildString {
-                                                if (entry.category.isNotBlank()) append(entry.category)
-                                                if (entry.memberCount != null) { if (isNotEmpty()) append(" · "); append(entry.memberCount.toString() + " membri") }
-                                                if (preview.channelCount > 0) { if (isNotEmpty()) append(" · "); append(preview.channelCount.toString() + " canali") }
-                                            }
-                                            Text(details.ifBlank { "Community Concord" }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
-                                            if (entry.official) Text("Ufficiale Vector", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                            TextButton(onClick = {
+                                                if (joined) onOpenCommunity(preview.communityId)
+                                                else { inviteUrl = preview.inviteUrl; showJoinDialog = true }
+                                            }, enabled = signer != null) { Text(if (joined) "Apri" else "Unisciti") }
                                         }
-                                        TextButton(onClick = {
-                                            if (joined) onOpenCommunity(preview.communityId)
-                                            else { inviteUrl = preview.inviteUrl; showJoinDialog = true }
-                                        }, enabled = signer != null) { Text(if (joined) "Apri" else "Unisciti") }
                                     }
                                 }
                             }
