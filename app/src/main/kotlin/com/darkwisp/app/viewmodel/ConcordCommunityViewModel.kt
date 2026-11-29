@@ -361,10 +361,18 @@ class ConcordCommunityViewModel(app: Application) : AndroidViewModel(app) {
             val entries = candidates.groupBy { it.preview.communityId }
                 .values
                 .mapNotNull { group ->
-                    group.maxWithOrNull(
+                    val winner = group.maxWithOrNull(
                         compareBy<DiscoveredCommunity> { -it.sharerRank }
                             .thenBy { it.preview.rootEpoch }
                             .thenBy { it.createdAt },
+                    ) ?: return@mapNotNull null
+                    winner.copy(
+                        listedOnNostr = group.any { it.listedOnNostr },
+                        listedOnHub = group.any { it.listedOnHub },
+                        official = group.any { it.official },
+                        category = group.firstOrNull { it.category.isNotBlank() }?.category ?: winner.category,
+                        memberCount = group.mapNotNull { it.memberCount }.maxOrNull() ?: winner.memberCount,
+                        createdAt = group.maxOfOrNull { it.createdAt } ?: winner.createdAt,
                     )
                 }
                 .sortedWith(
