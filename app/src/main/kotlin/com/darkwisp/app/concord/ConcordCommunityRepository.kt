@@ -396,6 +396,25 @@ class ConcordCommunityRepository(
         fun isExpired(nowSecs: Long): Boolean = expiresAt?.let { it <= nowSecs } == true
     }
 
+    /** Public preview resolved from a CORD-05 invite bundle, never from untrusted listing text. */
+    data class PublicCommunityPreview(
+        val inviteUrl: String,
+        val linkSigner: String,
+        val communityId: String,
+        val name: String,
+        val description: String?,
+        val icon: ImagePointer?,
+        val banner: ImagePointer?,
+        val channelCount: Int,
+        val relays: List<String>,
+    )
+
+    data class PublicInviteAnnouncement(
+        val inviteUrl: String,
+        val linkSigner: String,
+        val createdAt: Long,
+    )
+
     data class CreationResult(
         val communityId: String,
         val generalChannelId: String,
@@ -2446,6 +2465,88 @@ class ConcordCommunityRepository(
     }
 
     /** Downloads and decrypts the community icon using its member-sealed CORD-02 pointer. */
+    /**
+     * Armada-compatible public discovery source: kind 3314 announcements are a client
+     * convention containing an explicitly shared Concord invite link. The bundle, not
+     * the announcement author or its text, supplies the community identity and metadata.
+     */
+    suspend fun fetchPublicCommunityAnnouncements(): List<PublicInviteAnnouncement> {
+        val relays = relayPool.getReadRelayUrls().distinct().ifEmpty { relayPool.getRelayUrls().distinct() }
+        require(relays.isNotEmpty()) { "No configured read relays are available for Community discovery" }
+        val events = fetchEventsFromRelays(
+            relays = relays,
+            filter = Filter(kinds = listOf(3314), limit = 500),
+            label = "community-discovery",
+            requireAllResponders = false,
+        )
+        val linkPattern = Regex(
+            """(?:https?://[^\\s]+?/invite/naddr1[0-9a-z]+#[A-Za-z0-9_-]+)|(?:naddr1[0-9a-z]+#[A-Za-z0-9_-]+)""",
+            RegexOption.IGNORE_CASE,
+        )
+        val bySigner = linkedMapOf<String, PublicInviteAnnouncement>()
+        events.sortedByDescending { it.createdAt }.forEach { event ->
+            val inviteUrl = linkPattern.find(event.content)?.value ?: event.content.trim()
+            val parsed = ConcordInviteLink.parseUrl(inviteUrl) ?: return@forEach
+            val signer = parsed.linkSignerPubKey.lowercase()
+            bySigner.putIfAbsent(
+                signer,
+                PublicInviteAnnouncement(inviteUrl, signer, event.createdAt),
+            )
+        }
+        return bySigner.values.toList()
+    }
+
+    /** Resolve a public invite exactly as a joining client would, but without adopting its keys. */
+    suspend fun resolvePublicCommunityPreview(inviteUrl: String): PublicCommunityPreview? {
+        val parsed = ConcordInviteLink.parseUrl(inviteUrl.trim()) ?: return null
+        val bundleEvents = fetchEventsFromRelays(
+            relays = parsed.fragment.relays,
+            filter = Filter(
+                kinds = listOf(ConcordInviteBundle.KIND),
+                authors = listOf(parsed.linkSignerPubKey),
+                limit = 20,
+            ),
+            label = "community-preview",
+            requireAllResponders = false,
+        )
+        val status = ConcordInviteBundle.classify(
+            wraps = bundleEvents.map { Event.fromJson(it.toJson()) },
+            linkSignerPubKey = parsed.linkSignerPubKey,
+            token = parsed.fragment.token,
+        )
+        val invite = (status as? InviteBundleStatus.Live)?.invite ?: return null
+        return PublicCommunityPreview(
+            inviteUrl = inviteUrl,
+            linkSigner = parsed.linkSignerPubKey.lowercase(),
+            communityId = invite.communityId,
+            name = invite.name.ifBlank { invite.communityId.take(12) },
+            description = invite.description,
+            icon = invite.icon,
+            banner = invite.banner,
+            channelCount = invite.channels.size,
+            relays = invite.relays,
+        )
+    }
+
+    /** Decrypt a bundle's encrypted image pointer for a discovery card. */
+    suspend fun loadInviteImage(pointer: ImagePointer): ByteArray? {
+        require(pointer.url.startsWith("https://", ignoreCase = true)) {
+            "Community image URL must use HTTPS"
+        }
+        val ciphertext = withContext(Dispatchers.IO) {
+            val connection = java.net.URL(pointer.url).openConnection()
+            connection.connectTimeout = 8_000
+            connection.readTimeout = 15_000
+            connection.getInputStream().use { it.readBytes() }.also {
+                require(it.size <= 8 * 1024 * 1024) { "Community image exceeds the 8 MB download limit" }
+            }
+        }
+        return if (pointer.isResolvable()) {
+            pointer.decryptOrNull(ciphertext)
+                ?: throw IllegalStateException("Community image failed its decryption or integrity check")
+        } else ciphertext
+    }
+
     suspend fun loadCommunityIcon(membership: ConcordCommunityListEntry): ByteArray? {
         val pointer = loadControlPlaneSnapshot(membership, requireAllResponders = false).state.metadata?.icon
             ?: return null
