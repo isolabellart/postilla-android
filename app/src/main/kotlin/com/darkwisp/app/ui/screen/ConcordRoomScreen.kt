@@ -58,6 +58,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -142,6 +143,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -221,6 +223,8 @@ fun ConcordRoomScreen(
     // A partial authenticated snapshot may render readable group data, but it does
     // not authorize outbound actions. Sending and reactions require a verified relay
     // quorum plus the channel permission, private key and any restricted writer credential.
+    val communityPausedByCommunity by viewModel.communityPausedByCommunity.collectAsState()
+    val communityPaused = communityPausedByCommunity[communityId] == true
     val selectedChannelCanSend = selectedChannel?.let {
         !channelSync.isLoading &&
             channelSync.controlReady &&
@@ -253,13 +257,11 @@ fun ConcordRoomScreen(
     val channelReadAt by viewModel.channelReadAt.collectAsState()
     val messageExpirationByCommunity by viewModel.messageExpirationByCommunity.collectAsState()
     val integrationSettingsByCommunity by viewModel.integrationSettingsByCommunity.collectAsState()
-    val communityPausedByCommunity by viewModel.communityPausedByCommunity.collectAsState()
     val visibilityByCommunity by viewModel.visibilityByCommunity.collectAsState()
     val adminStateByCommunity by viewModel.adminStateByCommunity.collectAsState()
     val reportsByCommunity by viewModel.reportsByCommunity.collectAsState()
     val communityReports = reportsByCommunity[communityId]
     val adminState = adminStateByCommunity[communityId]
-    val communityPaused = communityPausedByCommunity[communityId] == true
     var text by rememberSaveable(communityId) { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
     var sendError by remember { mutableStateOf<String?>(null) }
@@ -2212,7 +2214,16 @@ fun ConcordRoomScreen(
                                 Text(community?.description?.takeIf { it.isNotBlank() } ?: "Nessuna descrizione disponibile")
                                 Text("Visibilità: " + (visibilityByCommunity[communityId] ?: "private").replaceFirstChar { it.uppercase() })
                                 Text("Messaggi effimeri: " + when (messageExpirationByCommunity[communityId] ?: 0L) { 86_400L -> "1 giorno"; 604_800L -> "7 giorni"; 2_592_000L -> "30 giorni"; else -> "Disattivati" })
-                                TextButton(onClick = { showSettingsDialog = false; showEditCommunityDialog = true }) { Text("Modifica informazioni, avatar e banner") }
+                                TextButton(onClick = {
+                                    metadataDraftName = community?.name.orEmpty()
+                                    metadataDraftDescription = community?.description.orEmpty()
+                                    metadataDraftRelays = community?.relays.orEmpty().joinToString("\n")
+                                    metadataIconUri = null
+                                    metadataBannerUri = null
+                                    managementError = null
+                                    showSettingsDialog = false
+                                    showEditMetadataDialog = true
+                                }) { Text("Modifica informazioni, avatar e banner") }
                                 TextButton(onClick = { selectedVisibility = visibilityByCommunity[communityId] ?: "private"; showSettingsDialog = false; showVisibilityDialog = true }) { Text("Gestisci visibilità") }
                                 TextButton(onClick = { selectedMessageExpiration = messageExpirationByCommunity[communityId] ?: 0L; showSettingsDialog = false; showEphemeralDialog = true }) { Text("Gestisci messaggi effimeri") }
                             }
