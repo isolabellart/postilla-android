@@ -30,6 +30,8 @@ data class WalletPayment(
 enum class TransactionStatus { PENDING, COMPLETED, FAILED }
 
 interface WalletProvider {
+    /** True only when payInvoice returns the settled BOLT11 payment preimage. */
+    val supportsPreimage: Boolean get() = false
     val balance: StateFlow<Long?>
     val isConnected: StateFlow<Boolean>
     val statusLog: SharedFlow<String>
