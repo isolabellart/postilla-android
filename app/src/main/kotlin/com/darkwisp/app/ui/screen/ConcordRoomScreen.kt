@@ -11,6 +11,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -93,6 +94,7 @@ import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.MarkChatRead
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Group
@@ -108,6 +110,8 @@ import androidx.compose.material.icons.outlined.FormatQuote
 import androidx.compose.material.icons.outlined.ModeComment
 import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material3.AlertDialog
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DrawerValue
@@ -195,6 +199,8 @@ fun ConcordRoomScreen(
     val channelSync = channelSyncByCommunity[communityId] ?: ConcordCommunityViewModel.ChannelSyncState()
     val membersByCommunity by viewModel.membersByCommunity.collectAsState()
     val membersState = membersByCommunity[communityId] ?: ConcordCommunityViewModel.MembersState(communityId = communityId)
+    val ownerMember = membersState.members.firstOrNull { it.isOwner }
+    val ownerProfile = ownerMember?.let { eventRepository.getProfileData(it.pubkey) }
     val rolesByCommunity by viewModel.rolesByCommunity.collectAsState()
     val rolesState = rolesByCommunity[communityId] ?: ConcordCommunityViewModel.RolesState()
     val inviteState by viewModel.invite.collectAsState()
@@ -272,6 +278,8 @@ fun ConcordRoomScreen(
     var showCommunityMenu by rememberSaveable(communityId) { mutableStateOf(false) }
     var showManageCommunityDialog by rememberSaveable(communityId) { mutableStateOf(false) }
     var showCommunityInfoDialog by rememberSaveable(communityId) { mutableStateOf(false) }
+    var showSettingsDialog by rememberSaveable(communityId) { mutableStateOf(false) }
+    var selectedSettingsTab by rememberSaveable(communityId) { mutableIntStateOf(0) }
     var showSyncDialog by rememberSaveable(communityId) { mutableStateOf(false) }
     var showMentionsDialog by rememberSaveable(communityId) { mutableStateOf(false) }
     var showThreadsDialog by rememberSaveable(communityId) { mutableStateOf(false) }
@@ -2142,6 +2150,7 @@ fun ConcordRoomScreen(
                         TextButton(onClick = { showManageCommunityDialog = false; showActivityDialog = true; viewModel.refreshCommunityAdminSnapshot(communityId, signer) }) { Text("Registro attività") }
                         TextButton(onClick = { showManageCommunityDialog = false; showRolesDialog = true; viewModel.refreshRoles(communityId, signer) }) { Text("Ruoli e permessi") }
                         TextButton(onClick = { showManageCommunityDialog = false; showInviteLinksDialog = true; viewModel.refreshInviteLinks(communityId, signer) }) { Text("Link di invito") }
+                        TextButton(onClick = { showManageCommunityDialog = false; selectedSettingsTab = 0; showSettingsDialog = true }) { Text("Impostazioni") }
                         TextButton(onClick = { showManageCommunityDialog = false; newChannelName = ""; newChannelPrivate = false; showCreateChannelDialog = true }) { Text("Crea canale") }
                         TextButton(onClick = { channelSectionDrafts = visibleChannels.associate { it.id to channelLayout[it.id]?.section.orEmpty() }; channelOrderDrafts = visibleChannels.mapIndexed { index, channel -> channel.id to (channelLayout[channel.id]?.order ?: index) }.toMap(); showManageCommunityDialog = false; showChannelLayoutDialog = true }) { Text("Organizza canali") }
                         TextButton(onClick = { selectedMessageExpiration = messageExpirationByCommunity[communityId] ?: 0L; showManageCommunityDialog = false; showEphemeralDialog = true }) { Text("Messaggi effimeri") }
@@ -2153,6 +2162,96 @@ fun ConcordRoomScreen(
             },
             confirmButton = { TextButton(onClick = { showManageCommunityDialog = false }) { Text("Chiudi") } },
         )
+    }
+
+    if (showSettingsDialog) {
+        Dialog(
+            onDismissRequest = { showSettingsDialog = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(0.96f).fillMaxHeight(0.88f),
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surface,
+            ) {
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Impostazioni Community", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                            Text(community?.name ?: communityId.take(16), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        IconButton(onClick = { showSettingsDialog = false }) { Icon(Icons.Default.Close, contentDescription = "Chiudi") }
+                    }
+                    TabRow(selectedTabIndex = selectedSettingsTab) {
+                        Tab(selected = selectedSettingsTab == 0, onClick = { selectedSettingsTab = 0 }, text = { Text("Info") })
+                        Tab(selected = selectedSettingsTab == 1, onClick = { selectedSettingsTab = 1 }, text = { Text("Canali") })
+                        Tab(selected = selectedSettingsTab == 2, onClick = { selectedSettingsTab = 2 }, text = { Text("Integrazioni") })
+                        Tab(selected = selectedSettingsTab == 3, onClick = { selectedSettingsTab = 3 }, text = { Text("Relay") })
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        when (selectedSettingsTab) {
+                            0 -> {
+                                communityBanners[communityId]?.let {
+                                    AsyncImage(model = it, contentDescription = "Banner Community", modifier = Modifier.fillMaxWidth().height(132.dp), contentScale = ContentScale.Crop)
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    communityIcon?.let { AsyncImage(model = it, contentDescription = "Avatar Community", modifier = Modifier.size(64.dp)) }
+                                    Column(Modifier.padding(start = 12.dp)) {
+                                        Text(community?.name ?: "Community", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                        Text("Proprietario: " + (ownerProfile?.displayString ?: ownerMember?.pubkey?.take(16)?.plus("…") ?: "Non sincronizzato"), style = MaterialTheme.typography.bodySmall)
+                                        Text("Membri: " + membersState.members.size, style = MaterialTheme.typography.bodySmall)
+                                    }
+                                }
+                                Text(community?.description?.takeIf { it.isNotBlank() } ?: "Nessuna descrizione disponibile")
+                                Text("Visibilità: " + (visibilityByCommunity[communityId] ?: "private").replaceFirstChar { it.uppercase() })
+                                Text("Messaggi effimeri: " + when (messageExpirationByCommunity[communityId] ?: 0L) { 86_400L -> "1 giorno"; 604_800L -> "7 giorni"; 2_592_000L -> "30 giorni"; else -> "Disattivati" })
+                                TextButton(onClick = { showSettingsDialog = false; showEditCommunityDialog = true }) { Text("Modifica informazioni, avatar e banner") }
+                                TextButton(onClick = { selectedVisibility = visibilityByCommunity[communityId] ?: "private"; showSettingsDialog = false; showVisibilityDialog = true }) { Text("Gestisci visibilità") }
+                                TextButton(onClick = { selectedMessageExpiration = messageExpirationByCommunity[communityId] ?: 0L; showSettingsDialog = false; showEphemeralDialog = true }) { Text("Gestisci messaggi effimeri") }
+                            }
+                            1 -> {
+                                Text("Canali e organizzazione", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                visibleChannels.forEach { channel ->
+                                    val section = channelLayout[channel.id]?.section.orEmpty()
+                                    Text((if (section.isBlank()) "" else "$section / ") + "# " + channel.name, style = MaterialTheme.typography.bodyMedium)
+                                }
+                                TextButton(onClick = { channelSectionDrafts = visibleChannels.associate { it.id to channelLayout[it.id]?.section.orEmpty() }; channelOrderDrafts = visibleChannels.mapIndexed { index, channel -> channel.id to (channelLayout[channel.id]?.order ?: index) }.toMap(); showSettingsDialog = false; showChannelLayoutDialog = true }) { Text("Organizza e riordina canali") }
+                                TextButton(onClick = { showSettingsDialog = false; newChannelName = ""; newChannelPrivate = false; showCreateChannelDialog = true }) { Text("Crea canale") }
+                                TextButton(onClick = { showSettingsDialog = false; showManageChannelDialog = true }) { Text("Gestisci canali") }
+                            }
+                            2 -> {
+                                val integrations = integrationSettingsByCommunity[communityId]
+                                Text("Integrazioni GitHub", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                Text("Repository: " + (integrations?.githubRepo?.takeIf { it.isNotBlank() } ?: "Non configurato"))
+                                Text("Release: " + (integrations?.releaseUrl?.takeIf { it.isNotBlank() } ?: "Non configurate"))
+                                Text("Le informazioni sono un'estensione Postilla nei metadati Concord; gli altri client le ignorano e le preservano.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                TextButton(onClick = { integrationDraftRepo = integrations?.githubRepo.orEmpty(); integrationDraftRelease = integrations?.releaseUrl.orEmpty(); showSettingsDialog = false; showIntegrationsDialog = true }) { Text("Modifica integrazioni") }
+                            }
+                            else -> {
+                                Text("Relay della Community", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                Text("Control Plane: ${channelSync.controlResponded}/${channelSync.controlRequested} relay hanno risposto")
+                                Text("Quorum verificato: " + if (channelSync.controlReady && channelSync.controlComplete) "Sì" else "Non completo")
+                                community?.relays.orEmpty().forEach { relay -> Text(relay, style = MaterialTheme.typography.bodySmall) }
+                                channelSync.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                                TextButton(onClick = { viewModel.refreshChannels(communityId) }) { Text("Sincronizza relay") }
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        horizontalArrangement = Arrangement.End,
+                    ) {
+                        TextButton(onClick = { showSettingsDialog = false }) { Text("Chiudi") }
+                    }
+                }
+            }
+        }
     }
 
     if (showCommunityInfoDialog) {
