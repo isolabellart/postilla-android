@@ -374,6 +374,13 @@ class UserProfileViewModel(app: Application) : AndroidViewModel(app) {
                     return@collect
                 }
 
+                // MiaLuna stories (kind 1418, or labeled 20/22 from MiaLuna <= 0.25) are
+                // only shown as stories: the profile shows a ring, never a grid tile.
+                if (com.darkwisp.app.nostr.Stories.isStoryEvent(event)) {
+                    eventRepo.addEvent(event)
+                    return@collect
+                }
+
                 if (event.kind == 10002 && event.pubkey == pubkey) {
                     relayListRepo?.updateFromEvent(event)
                 }
@@ -654,6 +661,7 @@ class UserProfileViewModel(app: Application) : AndroidViewModel(app) {
 
         for (event in events.sortedBy { it.created_at }) {
             if (event.pubkey != targetPubkey || !eventRepo.isEventVisibleToUser(event)) continue
+            if (com.darkwisp.app.nostr.Stories.isStoryEvent(event)) continue
             eventRepo.cacheEvent(event)
             when (event.kind) {
                 1, Nip22.KIND_COMMENT -> {

@@ -585,8 +585,11 @@ class EventRouter(
                 // addEvent(), not cacheEvent(). cacheEvent marks IDs as seen without
                 // applying reaction/deletion side effects; the screen collector may
                 // then lose a race to that dedup marker and show stale Marketplace counts.
-                if (event.kind == 5 || event.kind == 7) {
+                if (event.kind == 5 || event.kind == 7 || com.darkwisp.app.nostr.Stories.isStoryEvent(event)) {
                     eventRepo.addEvent(event)
+                    if (com.darkwisp.app.nostr.Stories.isStoryEvent(event) && eventRepo.getProfileData(event.pubkey) == null) {
+                        metadataFetcher.addToPendingProfiles(event.pubkey)
+                    }
                 } else {
                     eventRepo.cacheEvent(event)
                 }

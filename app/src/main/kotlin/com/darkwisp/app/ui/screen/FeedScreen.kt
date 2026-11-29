@@ -243,6 +243,7 @@ fun FeedScreen(
     walletBalanceMsats: Long? = null,
     onWalletRefresh: () -> Unit = {},
     onCurationClick: ((String, String, List<String>) -> Unit)? = null,
+    onReplyStoryDm: ((String, String) -> Unit)? = null,
 ) {
     val feed by viewModel.feed.collectAsState()
     val feedType by viewModel.feedType.collectAsState()
@@ -251,13 +252,17 @@ fun FeedScreen(
     val drawerPrefsContext = LocalContext.current.applicationContext
     val interfacePrefs = remember(drawerPrefsContext) { InterfacePreferences(drawerPrefsContext) }
     var drawerOnRight by remember { mutableStateOf(interfacePrefs.isDrawerOnRight()) }
+    var storiesHidden by remember { mutableStateOf(interfacePrefs.isStoriesHidden()) }
+    var autoDeleteStoriesDefault by remember { mutableStateOf(interfacePrefs.isAutoDeleteExpiredStories()) }
     val drawerSharedPreferences = remember(drawerPrefsContext) {
         drawerPrefsContext.getSharedPreferences("wisp_settings", android.content.Context.MODE_PRIVATE)
     }
     DisposableEffect(drawerSharedPreferences) {
         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (key == InterfacePreferences.KEY_DRAWER_ON_RIGHT) {
-                drawerOnRight = interfacePrefs.isDrawerOnRight()
+            when (key) {
+                InterfacePreferences.KEY_DRAWER_ON_RIGHT -> drawerOnRight = interfacePrefs.isDrawerOnRight()
+                "stories_hidden" -> storiesHidden = interfacePrefs.isStoriesHidden()
+                "delete_expired_stories" -> autoDeleteStoriesDefault = interfacePrefs.isAutoDeleteExpiredStories()
             }
         }
         drawerSharedPreferences.registerOnSharedPreferenceChangeListener(listener)
@@ -272,6 +277,13 @@ fun FeedScreen(
     val statusVersion by viewModel.eventRepo.statusVersion.collectAsState()
     val connectedCount by viewModel.relayPool.connectedCount.collectAsState()
     val liveNowStreams by viewModel.liveNowStreams.collectAsState()
+    val storyGroups by viewModel.storyGroups.collectAsState()
+    val trackedOwnStories by viewModel.trackedOwnStories.collectAsState()
+    var viewingStoryAuthorPubkey by remember { mutableStateOf<String?>(null) }
+    var showStoryComposer by remember { mutableStateOf(false) }
+    var storyComposerQuotedEvent by remember { mutableStateOf<NostrEvent?>(null) }
+    var showStoryManager by remember { mutableStateOf(false) }
+    val storyReplyPrefix = stringResource(R.string.story_reply_prefix)
     val anonMode by viewModel.anonMode.collectAsState()
     var autoHideFeedChrome by remember { mutableStateOf(interfacePrefs.isFeedChromeAutoHideEnabled()) }
     var feedChromeVisible by rememberSaveable { mutableStateOf(true) }
@@ -1500,7 +1512,10 @@ fun FeedScreen(
                 } else {
                     PullToRefreshBox(
                         isRefreshing = isRefreshing,
-                        onRefresh = { viewModel.refreshFeed() },
+                        onRefresh = {
+                            viewModel.refreshFeed()
+                            viewModel.refreshStories()
+                        },
                         modifier = Modifier.fillMaxSize()
                     ) {
                         LazyColumn(
@@ -1539,6 +1554,22 @@ fun FeedScreen(
                                             Text(stringResource(R.string.postilla_exit), color = anonAccent)
                                         }
                                     }
+                                }
+                            }
+                            if (!storiesHidden && feedType != FeedType.TRENDING) {
+                                item(key = "story-rail", contentType = "story-rail") {
+                                    com.darkwisp.app.ui.component.StoryRail(
+                                        storyGroups = storyGroups,
+                                        trackedOwnStories = trackedOwnStories,
+                                        currentUserPubkey = userPubkey,
+                                        eventRepo = viewModel.eventRepo,
+                                        onOpenGroup = { group -> viewingStoryAuthorPubkey = group.pubkey },
+                                        onAddStory = {
+                                            storyComposerQuotedEvent = null
+                                            showStoryComposer = true
+                                        },
+                                        onOpenManager = { showStoryManager = true }
+                                    )
                                 }
                             }
                             if (liveNowStreams.isNotEmpty() && onLiveStreamClick != null && !viewModel.interfacePrefs.isLiveStreamsHidden()) {
@@ -1587,6 +1618,10 @@ fun FeedScreen(
                                         onReact = itemOnReact,
                                         onRepost = itemOnRepost,
                                         onQuote = itemOnQuote,
+                                        onShareAsStory = {
+                                            storyComposerQuotedEvent = event
+                                            showStoryComposer = true
+                                        },
                                         onZap = itemOnZap,
                                         onAddToList = itemOnAddToList,
                                         onOpenEmojiLibrary = itemOnOpenEmojiLibrary
@@ -1609,6 +1644,10 @@ fun FeedScreen(
                                     onReact = itemOnReact,
                                     onRepost = itemOnRepost,
                                     onQuote = itemOnQuote,
+                                    onShareAsStory = {
+                                        storyComposerQuotedEvent = event
+                                        showStoryComposer = true
+                                    },
                                     onZap = itemOnZap,
                                     onZapLongPress = { noteActions.onZapInstant(event) },
                                     onAddToList = itemOnAddToList,
@@ -1697,6 +1736,94 @@ fun FeedScreen(
     }
     } // Drawer layout-direction provider
 
+    val storyAuthor = viewingStoryAuthorPubkey
+    if (storyAuthor != null) {
+        if (storyGroups.any { it.pubkey == storyAuthor }) {
+            com.darkwisp.app.ui.component.StoryViewerDialog(
+                groups = storyGroups,
+                initialAuthorPubkey = storyAuthor,
+                currentUserPubkey = userPubkey,
+                eventRepo = viewModel.eventRepo,
+                onMarkSeen = { storyId -> viewModel.markStorySeen(storyId) },
+                onReact = { event, emoji -> viewModel.toggleReaction(event, emoji) },
+                onQuickReply = { authorPubkey, storyId, text ->
+                    val nevent = runCatching {
+                        com.darkwisp.app.nostr.Nip19.neventEncode(
+                            eventId = storyId.hexToByteArray(),
+                            author = authorPubkey.hexToByteArray()
+                        )
+                    }.getOrNull()
+                    val prefill = if (nevent != null) storyReplyPrefix.format(nevent) + "\n" + text else text
+                    viewingStoryAuthorPubkey = null
+                    onReplyStoryDm?.invoke(authorPubkey, prefill)
+                },
+                onZap = { storyEvent -> zapTargetEvent = storyEvent },
+                onOpenProfile = { pk ->
+                    viewingStoryAuthorPubkey = null
+                    onProfileClick(pk)
+                },
+                onOpenQuotedEvent = { eventId ->
+                    viewingStoryAuthorPubkey = null
+                    onQuotedNoteClick?.invoke(eventId)
+                },
+                onDeleteStory = { storyId -> viewModel.deleteStoryNow(storyId) },
+                onToggleKeep = { storyId, keep -> viewModel.setStoryKeepOverride(storyId, keep) },
+                onDismiss = { viewingStoryAuthorPubkey = null }
+            )
+        } else {
+            viewingStoryAuthorPubkey = null
+        }
+    }
+
+    if (showStoryComposer) {
+        com.darkwisp.app.ui.component.StoryComposerDialog(
+            eventRepo = viewModel.eventRepo,
+            defaultAutoDelete = autoDeleteStoriesDefault,
+            initialQuotedEvent = storyComposerQuotedEvent,
+            onPublish = { rawBytes, sourceMime, isVideo, dim, durationSeconds, caption, title, contentWarning, overlays, link, keepStory ->
+                viewModel.publishStory(
+                    rawBytes = rawBytes,
+                    sourceMime = sourceMime,
+                    isVideo = isVideo,
+                    dim = dim,
+                    durationSeconds = durationSeconds,
+                    caption = caption,
+                    title = title,
+                    contentWarning = contentWarning,
+                    overlays = overlays,
+                    link = link,
+                    keepStory = keepStory
+                )
+            },
+            onPublished = {
+                showStoryComposer = false
+                storyComposerQuotedEvent = null
+                viewModel.refreshStories()
+            },
+            onDismiss = {
+                showStoryComposer = false
+                storyComposerQuotedEvent = null
+            }
+        )
+    }
+
+    if (showStoryManager) {
+        com.darkwisp.app.ui.component.StoryManagementSheet(
+            trackedStories = trackedOwnStories,
+            autoDeleteDefault = autoDeleteStoriesDefault,
+            onToggleAutoDeleteDefault = { enabled ->
+                autoDeleteStoriesDefault = enabled
+                interfacePrefs.setAutoDeleteExpiredStories(enabled)
+            },
+            onSetKeepOverride = { storyId, keep ->
+                viewModel.setStoryKeepOverride(storyId, keep)
+            },
+            onDeleteNow = { storyId -> viewModel.deleteStoryNow(storyId) },
+            onCleanAllExpired = { viewModel.runExpiredStoriesCleanup() },
+            onDismiss = { showStoryManager = false }
+        )
+    }
+
     if (showEmojiLibrary) {
         val sheetUnicodeEmojis by viewModel.customEmojiRepo.unicodeEmojis.collectAsState()
         EmojiLibrarySheet(
@@ -1735,6 +1862,7 @@ private fun FeedItem(
     onReact: (String) -> Unit,
     onRepost: () -> Unit,
     onQuote: () -> Unit,
+    onShareAsStory: (() -> Unit)? = null,
     onZap: () -> Unit,
     onZapLongPress: (() -> Unit)? = null,
     onAddToList: () -> Unit = {},
@@ -1847,6 +1975,7 @@ private fun FeedItem(
             userReactionEmojis = userEmojis,
             onRepost = onRepost,
             onQuote = onQuote,
+            onShareAsStory = onShareAsStory,
             hasUserReposted = hasUserReposted,
             repostCount = repostCount,
             onZap = onZap,
@@ -1896,6 +2025,7 @@ private fun FeedItem(
             userReactionEmojis = userEmojis,
             onRepost = onRepost,
             onQuote = onQuote,
+            onShareAsStory = onShareAsStory,
             hasUserReposted = hasUserReposted,
             repostCount = repostCount,
             onZap = onZap,
@@ -2042,6 +2172,7 @@ private fun FeedArticleItem(
     onReact: (String) -> Unit,
     onRepost: () -> Unit,
     onQuote: () -> Unit,
+    onShareAsStory: (() -> Unit)? = null,
     onZap: () -> Unit,
     onAddToList: () -> Unit = {},
     onOpenEmojiLibrary: (() -> Unit)? = null
@@ -2173,6 +2304,7 @@ private fun FeedArticleItem(
                 userReactionEmojis = userEmojis,
                 onRepost = onRepost,
                 onQuote = onQuote,
+                onShareAsStory = onShareAsStory,
                 hasUserReposted = hasUserReposted,
                 onZap = onZap,
                 hasUserZapped = hasUserZapped,

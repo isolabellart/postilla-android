@@ -250,6 +250,9 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     val relaySetRepo = RelaySetRepository(app, pubkeyHex)
     val pinRepo = PinRepository(app, pubkeyHex)
     val blossomRepo = BlossomRepository(app, pubkeyHex)
+    val storyRepo = com.darkwisp.app.repo.StoryRepository(app, pubkeyHex, muteRepo, deletedEventsRepo).also {
+        eventRepo.storyRepo = it
+    }
     val interestRepo = InterestRepository(app, pubkeyHex, deletedEventsRepo)
     val relayInfoRepo = RelayInfoRepository()
     val relayScoreBoard = RelayScoreBoard(app, relayListRepo, contactRepo, pubkeyHex)
@@ -375,7 +378,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         listRepo, bookmarkRepo, bookmarkSetRepo, relaySetRepo, pinRepo, blossomRepo, deletedEventsRepo, interestRepo, customEmojiRepo,
         relayListRepo, relayScoreBoard, relayHintStore, healthTracker, keyRepo,
         extendedNetworkRepo, metadataFetcher, profileRepo, relayInfoRepo, nip05Repo,
-        nwcRepo, sparkRepo, walletModeRepo, dmRepo, liveStreamRepo, zapPrefs, lifecycleManager, eventRouter, feedSub,
+        nwcRepo, sparkRepo, walletModeRepo, dmRepo, liveStreamRepo, storyRepo, zapPrefs, lifecycleManager, eventRouter, feedSub,
         accountScope, processingDispatcher,
         getUserPubkey = { getUserPubkey() },
         registerAuthSigner = { registerAuthSigner() },
@@ -916,6 +919,66 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         }
         return paymentTargetRepo.getTargets(pubkey) ?: emptyList()
     }
+
+    val storyGroups: StateFlow<List<com.darkwisp.app.repo.StoryAuthorGroup>> = storyRepo.storyGroups
+    val trackedOwnStories: StateFlow<List<com.darkwisp.app.repo.TrackedOwnStory>> = storyRepo.trackedOwnStories
+
+    fun markStorySeen(storyId: String) = storyRepo.markSeen(storyId)
+
+    fun refreshStories() {
+        storyRepo.purgeExpired()
+        feedSub.subscribeStories()
+    }
+
+    fun subscribeAuthorStories(pubkey: String) = feedSub.subscribeAuthorStories(pubkey)
+
+    fun setStoryKeepOverride(storyId: String, keep: Boolean?) = storyRepo.setKeepOverride(storyId, keep)
+
+    suspend fun publishStory(
+        rawBytes: ByteArray,
+        sourceMime: String,
+        isVideo: Boolean,
+        dim: String?,
+        durationSeconds: Double?,
+        caption: String,
+        title: String? = null,
+        contentWarning: String? = null,
+        overlays: List<com.darkwisp.app.nostr.StoryTextOverlay> = emptyList(),
+        link: com.darkwisp.app.nostr.StoryPostLink? = null,
+        keepStory: Boolean = false
+    ): Result<com.darkwisp.app.nostr.StoryItem> {
+        val activeSigner = signer ?: return Result.failure(IllegalStateException("Sign in to post a story"))
+        return storyRepo.publishStory(
+            rawBytes = rawBytes,
+            sourceMime = sourceMime,
+            isVideo = isVideo,
+            dim = dim,
+            durationSeconds = durationSeconds,
+            caption = caption,
+            title = title,
+            contentWarning = contentWarning,
+            overlays = overlays,
+            link = link,
+            keepStory = keepStory,
+            signer = activeSigner,
+            relayPool = relayPool,
+            outboxRouter = outboxRouter,
+            blossomRepo = blossomRepo
+        )
+    }
+
+    suspend fun deleteStoryNow(storyId: String): Result<Boolean> =
+        storyRepo.deleteStoryNow(storyId, signer, relayPool, outboxRouter, blossomRepo)
+
+    suspend fun runExpiredStoriesCleanup(): Boolean =
+        storyRepo.runExpiredCleanup(
+            askSigner = true,
+            activeSigner = signer,
+            keyRepo = keyRepo,
+            relayPool = relayPool,
+            outboxRouter = outboxRouter,
+            blossomRepo = blossomRepo
+        )
 
     override fun onCleared() {
         super.onCleared()

@@ -99,6 +99,8 @@ fun InterfaceScreen(
     var videoAutoPlay by remember { mutableStateOf(interfacePrefs.isVideoAutoPlay()) }
     var mediaLayout by remember { mutableStateOf(interfacePrefs.getMediaLayoutStyle()) }
     var liveStreamsHidden by remember { mutableStateOf(interfacePrefs.isLiveStreamsHidden()) }
+    var storiesHidden by remember { mutableStateOf(interfacePrefs.isStoriesHidden()) }
+    var autoDeleteExpiredStories by remember { mutableStateOf(interfacePrefs.isAutoDeleteExpiredStories()) }
     var autoHideFeedChrome by remember { mutableStateOf(interfacePrefs.isFeedChromeAutoHideEnabled()) }
     var notifFeedStyle by remember { mutableStateOf(interfacePrefs.getNotificationFeedStyle()) }
     var selectedLanguage by remember { mutableStateOf(interfacePrefs.getLanguage()) }
@@ -468,6 +470,54 @@ fun InterfaceScreen(
                     onCheckedChange = {
                         liveStreamsHidden = it
                         interfacePrefs.setLiveStreamsHidden(it)
+                        onChanged()
+                    },
+                    colors = wispSwitchColors()
+                )
+            }
+
+            Spacer(Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(stringResource(R.string.settings_stories_hidden), style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        stringResource(R.string.settings_stories_hidden_summary),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = storiesHidden,
+                    onCheckedChange = {
+                        storiesHidden = it
+                        interfacePrefs.setStoriesHidden(it)
+                        onChanged()
+                    },
+                    colors = wispSwitchColors()
+                )
+            }
+
+            Spacer(Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(stringResource(R.string.settings_stories_auto_delete), style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        stringResource(R.string.settings_stories_auto_delete_summary),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = autoDeleteExpiredStories,
+                    onCheckedChange = {
+                        autoDeleteExpiredStories = it
+                        interfacePrefs.setAutoDeleteExpiredStories(it)
                         onChanged()
                     },
                     colors = wispSwitchColors()

@@ -213,7 +213,12 @@ fun UserProfileScreen(
     isEmojiSetAdded: ((String, String) -> Boolean)? = null,
     onOpenStorefront: (() -> Unit)? = null,
     onMarketplaceListingClick: ((NostrEvent) -> Unit)? = null,
-    onCurationClick: ((String, String, List<String>) -> Unit)? = null
+    onCurationClick: ((String, String, List<String>) -> Unit)? = null,
+    storyRepo: com.darkwisp.app.repo.StoryRepository? = null,
+    onReactStory: ((NostrEvent, String) -> Unit)? = null,
+    onQuickReplyStory: ((String, String) -> Unit)? = null,
+    onDeleteStory: (suspend (String) -> Result<Boolean>)? = null,
+    onToggleKeepStory: ((String, Boolean?) -> Unit)? = null
 ) {
     val resolvedEmojisState = rememberUpdatedState(resolvedEmojis)
     val unicodeEmojisState = rememberUpdatedState(unicodeEmojis)
@@ -266,6 +271,52 @@ fun UserProfileScreen(
     var paymentTargetSheetTarget by remember { mutableStateOf<NipA3.PaymentTarget?>(null) }
     paymentTargetSheetTarget?.let { target ->
         PaymentTargetSheet(target = target) { paymentTargetSheetTarget = null }
+    }
+
+    val storyGroups by (storyRepo?.storyGroups
+        ?: remember { kotlinx.coroutines.flow.MutableStateFlow<List<com.darkwisp.app.repo.StoryAuthorGroup>>(emptyList()) })
+        .collectAsState()
+    val authorStoryGroup = remember(storyGroups, profilePubkey) {
+        storyGroups.firstOrNull { it.pubkey == profilePubkey }
+    }
+    var showAuthorStoryViewer by remember { mutableStateOf(false) }
+    val storyReplyPrefix = stringResource(R.string.story_reply_prefix)
+    if (showAuthorStoryViewer && authorStoryGroup != null && storyRepo != null && eventRepo != null) {
+        com.darkwisp.app.ui.component.StoryViewerDialog(
+            groups = listOf(authorStoryGroup),
+            initialAuthorPubkey = profilePubkey,
+            currentUserPubkey = userPubkey,
+            eventRepo = eventRepo,
+            onMarkSeen = { storyId -> storyRepo.markSeen(storyId) },
+            onReact = { storyEvent, emoji -> onReactStory?.invoke(storyEvent, emoji) },
+            onQuickReply = { authorPk, storyId, text ->
+                val nevent = runCatching {
+                    com.darkwisp.app.nostr.Nip19.neventEncode(
+                        eventId = storyId.hexToByteArray(),
+                        author = authorPk.hexToByteArray()
+                    )
+                }.getOrNull()
+                val prefill = if (nevent != null) storyReplyPrefix.format(nevent) + "\n" + text else text
+                showAuthorStoryViewer = false
+                onQuickReplyStory?.invoke(authorPk, prefill)
+            },
+            onZap = { storyEvent -> zapTargetEvent = storyEvent },
+            onOpenProfile = { pk ->
+                showAuthorStoryViewer = false
+                if (pk != profilePubkey) onNavigateToProfile?.invoke(pk)
+            },
+            onOpenQuotedEvent = { eventId ->
+                showAuthorStoryViewer = false
+                onQuotedNoteClick?.invoke(eventId)
+            },
+            onDeleteStory = { storyId ->
+                onDeleteStory?.invoke(storyId) ?: Result.success(false)
+            },
+            onToggleKeep = { storyId, keep ->
+                onToggleKeepStory?.invoke(storyId, keep)
+            },
+            onDismiss = { showAuthorStoryViewer = false }
+        )
     }
 
     var showProfileZapDialog by remember { mutableStateOf(false) }
@@ -788,7 +839,10 @@ fun UserProfileScreen(
                     onUnmuteUser = onUnblockUser,
                     paymentTargets = paymentTargets,
                     onPaymentTargetClick = { paymentTargetSheetTarget = it },
-                    onOpenStorefront = onOpenStorefront
+                    onOpenStorefront = onOpenStorefront,
+                    hasActiveStory = authorStoryGroup != null,
+                    hasUnseenStory = authorStoryGroup?.hasUnseen == true,
+                    onOpenStory = if (authorStoryGroup != null) { { showAuthorStoryViewer = true } } else null
                 )
             }
 
@@ -1457,7 +1511,10 @@ private fun ProfileHeader(
     onUnmuteUser: (() -> Unit)? = null,
     paymentTargets: List<NipA3.PaymentTarget> = emptyList(),
     onPaymentTargetClick: (NipA3.PaymentTarget) -> Unit = {},
-    onOpenStorefront: (() -> Unit)? = null
+    onOpenStorefront: (() -> Unit)? = null,
+    hasActiveStory: Boolean = false,
+    hasUnseenStory: Boolean = false,
+    onOpenStory: (() -> Unit)? = null
 ) {
     var fullScreenImageUrl by remember { mutableStateOf<String?>(null) }
 
@@ -1499,13 +1556,25 @@ private fun ProfileHeader(
             color = MaterialTheme.colorScheme.surface,
             shadowElevation = 4.dp
         ) {
-            ProfilePicture(
-                url = profile?.picture,
-                modifier = Modifier.padding(4.dp),
-                size = 68,
-                showBlockedBadge = isBlocked,
-                onClick = profile?.picture?.let { url -> { fullScreenImageUrl = url } }
-            )
+            if (hasActiveStory && onOpenStory != null) {
+                Box(modifier = Modifier.padding(2.dp)) {
+                    com.darkwisp.app.ui.component.StoryRingAvatar(
+                        imageUrl = profile?.picture,
+                        size = 66.dp,
+                        hasStories = true,
+                        hasUnseen = hasUnseenStory,
+                        onClick = onOpenStory
+                    )
+                }
+            } else {
+                ProfilePicture(
+                    url = profile?.picture,
+                    modifier = Modifier.padding(4.dp),
+                    size = 68,
+                    showBlockedBadge = isBlocked,
+                    onClick = profile?.picture?.let { url -> { fullScreenImageUrl = url } }
+                )
+            }
         }
     }
 

@@ -81,6 +81,7 @@ internal fun passesRelayFeedVisibility(
 class EventRepository(val profileRepo: ProfileRepository? = null, val muteRepo: MuteRepository? = null, val relayHintStore: RelayHintStore? = null) {
     var metadataFetcher: MetadataFetcher? = null
     var deletedEventsRepo: DeletedEventsRepository? = null
+    var storyRepo: StoryRepository? = null
     var currentUserPubkey: String? = null
     var eventPersistence: EventPersistence? = null
     var contactRepo: ContactRepository? = null
@@ -781,7 +782,18 @@ class EventRepository(val profileRepo: ProfileRepository? = null, val muteRepo: 
                     binaryInsert(event, fromFeed = true)
                 }
             }
-            20, 21, 22 -> {
+            com.darkwisp.app.nostr.Stories.KIND_STORY -> {
+                storyRepo?.ingestEvent(event)
+            }
+            20, 22 -> {
+                if (com.darkwisp.app.nostr.Stories.isStoryEvent(event)) {
+                    storyRepo?.ingestEvent(event)
+                } else {
+                    Log.d("GALLERY", "[EventRepo] routing kind ${event.kind} to binaryInsert id=${event.id.take(12)}")
+                    binaryInsert(event, fromFeed = true)
+                }
+            }
+            21 -> {
                 Log.d("GALLERY", "[EventRepo] routing kind ${event.kind} to binaryInsert id=${event.id.take(12)}")
                 binaryInsert(event, fromFeed = true)
             }
@@ -831,6 +843,7 @@ class EventRepository(val profileRepo: ProfileRepository? = null, val muteRepo: 
                 }
             }
             5 -> {
+                storyRepo?.onDeletionEvent(event)
                 val deletedIds = Nip09.getDeletedEventIds(event)
                 for (id in deletedIds) {
                     val reactionRecord = reactionRecordsById.get(id)
@@ -2366,6 +2379,7 @@ class EventRepository(val profileRepo: ProfileRepository? = null, val muteRepo: 
         for ((_, event) in snapshot) {
             if (event.kind != 1 && event.kind != 20 && event.kind != 21 && event.kind != 22 &&
                 !Nip71.isAddressableVideoKind(event.kind) && event.kind != 1068 && event.kind != 6969 && event.kind != Nip23.KIND_LONG_FORM) continue
+            if (com.darkwisp.app.nostr.Stories.isStoryEvent(event)) continue
             if (event.kind == Nip23.KIND_LONG_FORM &&
                 latestArticleIds[event.pubkey to Nip23.dTag(event)] != event.id
             ) continue
@@ -2444,6 +2458,7 @@ class EventRepository(val profileRepo: ProfileRepository? = null, val muteRepo: 
     }
 
     fun addRelayFeedEvent(event: NostrEvent) {
+        if (com.darkwisp.app.nostr.Stories.isStoryEvent(event)) return
         if (!passesRelayFeedVisibility(event, System.currentTimeMillis() / 1000, ::isEventVisibleToUser)) return
 
         when (event.kind) {
@@ -2492,6 +2507,7 @@ class EventRepository(val profileRepo: ProfileRepository? = null, val muteRepo: 
     }
 
     fun addTrendingFeedEvent(event: NostrEvent) {
+        if (com.darkwisp.app.nostr.Stories.isStoryEvent(event)) return
         if (!passesRelayFeedVisibility(event, System.currentTimeMillis() / 1000, ::isEventVisibleToUser)) return
 
         when (event.kind) {

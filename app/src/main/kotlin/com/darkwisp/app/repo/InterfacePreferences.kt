@@ -124,6 +124,13 @@ class InterfacePreferences(context: Context) {
     fun isLiveStreamsHidden(): Boolean = prefs.getBoolean("live_streams_hidden", false)
     fun setLiveStreamsHidden(hidden: Boolean) = prefs.edit().putBoolean("live_streams_hidden", hidden).apply()
 
+    fun isStoriesHidden(): Boolean = prefs.getBoolean("stories_hidden", false)
+    fun setStoriesHidden(hidden: Boolean) = prefs.edit().putBoolean("stories_hidden", hidden).apply()
+
+    fun isAutoDeleteExpiredStories(): Boolean = prefs.getBoolean("delete_expired_stories", true)
+    fun setAutoDeleteExpiredStories(enabled: Boolean) =
+        prefs.edit().putBoolean("delete_expired_stories", enabled).apply()
+
     fun isFeedChromeAutoHideEnabled(): Boolean = prefs.getBoolean("feed_chrome_auto_hide", false)
     fun setFeedChromeAutoHideEnabled(enabled: Boolean) = prefs.edit().putBoolean("feed_chrome_auto_hide", enabled).apply()
 
@@ -230,6 +237,8 @@ class InterfacePreferences(context: Context) {
             .remove("dark_theme")
             .remove("balance_hidden")
             .remove("live_streams_hidden")
+            .remove("stories_hidden")
+            .remove("delete_expired_stories")
             .remove("post_undo_timer_enabled")
             .remove("post_undo_timer_seconds")
             .remove("post_undo_timer_for_replies")
