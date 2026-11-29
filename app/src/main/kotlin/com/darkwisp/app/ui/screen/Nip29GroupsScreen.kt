@@ -93,8 +93,10 @@ fun Nip29GroupsScreen(
     var showOpenDialog by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
 
-    val savedPrefs = remember(context) { context.getSharedPreferences("nip29_saved_groups", Context.MODE_PRIVATE) }
-    var savedKeys by remember { mutableStateOf(savedPrefs.getStringSet("saved_groups", emptySet()).orEmpty().toSet()) }
+    val savedPrefs = remember(context, signer?.pubkeyHex) {
+        context.getSharedPreferences("nip29_saved_groups_" + (signer?.pubkeyHex ?: "anonymous"), Context.MODE_PRIVATE)
+    }
+    var savedKeys by remember(savedPrefs) { mutableStateOf(savedPrefs.getStringSet("saved_groups", emptySet()).orEmpty().toSet()) }
 
     fun toggleSaved(key: String) {
         val next = if (key in savedKeys) savedKeys - key else savedKeys + key

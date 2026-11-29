@@ -136,6 +136,9 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.quartz) {
+        exclude(group = "fr.acinq.secp256k1")
+    }
     implementation(libs.secp256k1.kmp)
     implementation(libs.secp256k1.kmp.jni.android)
     implementation(libs.coil.compose)
