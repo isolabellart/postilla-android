@@ -483,6 +483,7 @@ class ConcordCommunityRepository(
         val integrations: CommunityIntegrationSettings = CommunityIntegrationSettings(),
         val postillaPaused: Boolean = false,
         val channelLayout: Map<String, CommunityChannelPlacement> = emptyMap(),
+        val postillaVisibility: String = "private",
     ) {
         val isControlReadComplete: Boolean get() = controlRead.isComplete
         val hasControlReadQuorum: Boolean get() = controlRead.hasQuorum
@@ -961,6 +962,113 @@ class ConcordCommunityRepository(
         return runCatching {
             ConcordJson.instance.parseToJsonElement(content).jsonObject["message_expiration"]?.jsonPrimitive?.longOrNull
         }.getOrNull()?.takeIf { it > 0L } ?: 0L
+    }
+
+    private fun postillaVisibility(
+        membership: ConcordCommunityListEntry,
+        control: ControlPlaneSnapshot,
+    ): String {
+        val heads = ConcordCommunityState.authorizedHeads(control.editions, membership.id.hexToByteArray(), membership.owner)
+        val content = heads[membership.id]?.known?.content ?: return "private"
+        return runCatching {
+            ConcordJson.instance.parseToJsonElement(content).jsonObject["postilla_visibility"]?.jsonPrimitive?.contentOrNull
+                ?.lowercase()
+                ?.takeIf { it == "public" || it == "private" }
+        }.getOrNull() ?: "private"
+    }
+
+    /**
+     * Publish/unpublish an Armada-compatible kind 3314 invite announcement. The invite URL
+     * is intentionally public only after an explicit admin action; it grants join material.
+     * "Private" removes Postilla's announcements but cannot retract copies already shared elsewhere.
+     */
+    suspend fun updateCommunityVisibility(
+        signer: PostillaQuartzSigner,
+        communityId: String,
+        visibility: String,
+    ) {
+        require(visibility == "public" || visibility == "private") { "Invalid Community visibility" }
+        val membership = loadLocalMemberships(signer).firstOrNull { it.id.equals(communityId, ignoreCase = true) }
+            ?: throw IllegalArgumentException("Community membership is not available")
+        val control = loadControlPlaneSnapshot(membership, requireAllResponders = true)
+        require(!control.state.dissolved) { "This community has been dissolved" }
+        require(
+            control.state.authority.isOwner(signer.pubKey) ||
+                control.state.authority.hasPermission(signer.pubKey, ConcordPermissions.MANAGE_METADATA),
+        ) { "This account cannot change Community visibility" }
+
+        if (visibility == "public") {
+            require(
+                control.state.authority.isOwner(signer.pubKey) ||
+                    control.state.authority.hasPermission(signer.pubKey, ConcordPermissions.CREATE_INVITE),
+            ) { "This account cannot create a public invite link" }
+            val inviteUrl = createInviteLink(signer, communityId)
+            val announcement = signer.sign<Event>(
+                createdAt = System.currentTimeMillis() / 1000,
+                kind = 3314,
+                tags = arrayOf(arrayOf("d", communityId)),
+                content = inviteUrl,
+            )
+            val nostrAnnouncement = NostrEvent.fromJson(announcement.toJson())
+            val outcome = relayPool.publishWithConfirmation(announcement.id) {
+                relayPool.sendToWriteRelays(nostrAnnouncement)
+            }
+            require(outcome.confirmed) { "Nessun relay ha confermato l'annuncio pubblico della Community" }
+        } else {
+            val readRelays = relayPool.getReadRelayUrls().distinct()
+            if (readRelays.isNotEmpty()) {
+                val announcements = fetchEventsFromRelays(
+                    relays = readRelays,
+                    filter = Filter(kinds = listOf(3314), authors = listOf(signer.pubKey), limit = 500),
+                    label = "community-unlist-announcements",
+                    requireAllResponders = false,
+                )
+                val matching = announcements.events.filter { event ->
+                    val taggedCommunity = event.tags.firstOrNull { it.size >= 2 && it[0] == "d" }?.get(1)
+                    if (taggedCommunity.equals(communityId, ignoreCase = true)) return@filter true
+                    val inviteUrl = event.content.trim()
+                    if (ConcordInviteLink.parseUrl(inviteUrl) == null) return@filter false
+                    runCatching {
+                        resolvePublicCommunityPreview(inviteUrl)?.communityId?.equals(communityId, ignoreCase = true) == true
+                    }.getOrDefault(false)
+                }
+                if (matching.isNotEmpty()) {
+                    val deleteTags = matching.flatMap { listOf(arrayOf("e", it.id), arrayOf("k", "3314")) }.toTypedArray()
+                    val deletion = signer.sign<Event>(
+                        createdAt = System.currentTimeMillis() / 1000,
+                        kind = 5,
+                        tags = deleteTags,
+                        content = "Community removed from public discovery",
+                    )
+                    val nostrDeletion = NostrEvent.fromJson(deletion.toJson())
+                    val outcome = relayPool.publishWithConfirmation(deletion.id) {
+                        relayPool.sendToWriteRelays(nostrDeletion)
+                    }
+                    require(outcome.confirmed) { "Nessun relay ha confermato la rimozione dalla directory pubblica" }
+                }
+            }
+        }
+
+        val heads = ConcordCommunityState.authorizedHeads(control.editions, membership.id.hexToByteArray(), membership.owner)
+        val currentHead = heads[membership.id]
+        val baseContent = currentHead?.known?.content ?: ConcordJson.encodePreserving(
+            MetadataEntity.serializer(),
+            control.state.metadata ?: MetadataEntity(),
+            null,
+        )
+        val currentObject = ConcordJson.instance.parseToJsonElement(baseContent).jsonObject
+        val updatedObject = JsonObject(currentObject + ("postilla_visibility" to JsonPrimitive(visibility)))
+        publishControlEdition(
+            signer = signer,
+            membership = membership,
+            control = control,
+            entityKind = ControlEntityKind.METADATA,
+            entityId = membership.id.hexToByteArray(),
+            content = updatedObject.toString(),
+            permission = ConcordPermissions.MANAGE_METADATA,
+            previousVersion = currentHead?.version,
+            previousHash = currentHead?.hashHex,
+        )
     }
 
     private fun channelLayout(
@@ -3393,6 +3501,7 @@ class ConcordCommunityRepository(
             integrations = integrationSettings(membership, control),
             postillaPaused = postillaPaused(membership, control),
             channelLayout = channelLayout(membership, control),
+            postillaVisibility = postillaVisibility(membership, control),
         )
     }
 
