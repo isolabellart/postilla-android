@@ -171,6 +171,8 @@ class ConcordCommunityViewModel(app: Application) : AndroidViewModel(app) {
         channelActivityPrefs.all.mapNotNull { (key, value) -> (value as? Long)?.let { key to it } }.toMap(),
     )
     val channelReadAt: StateFlow<Map<String, Long>> = _channelReadAt
+    private val _messageExpirationByCommunity = MutableStateFlow<Map<String, Long>>(emptyMap())
+    val messageExpirationByCommunity: StateFlow<Map<String, Long>> = _messageExpirationByCommunity
     private val memberships = linkedMapOf<String, ConcordCommunityListEntry>()
 
     private val _communities = MutableStateFlow<List<CommunityItem>>(emptyList())
@@ -741,6 +743,7 @@ class ConcordCommunityViewModel(app: Application) : AndroidViewModel(app) {
                 memberships[communityId] = sessionMembership
                 _channelsByCommunity.value = _channelsByCommunity.value + (communityId to snapshot.channels)
                 _channels.value = snapshot.channels
+                _messageExpirationByCommunity.value = _messageExpirationByCommunity.value + (communityId to snapshot.messageExpirationSeconds)
                 startChannelActivityWatchers(communityId)
                 if (snapshot.communityName != null || snapshot.communityRelays.isNotEmpty()) {
                     _communities.value = _communities.value.map {
@@ -993,6 +996,7 @@ class ConcordCommunityViewModel(app: Application) : AndroidViewModel(app) {
             epoch = entry.rootEpoch,
             text = text,
             kind = kind,
+            expirationSeconds = _messageExpirationByCommunity.value[communityId],
             privateChannelKeyHex = channelInfo.privateKeyHex,
             privateChannelEpoch = channelInfo.privateChannelEpoch,
             communityRelays = communityRelayTargets(communityId, entry),
@@ -1020,6 +1024,39 @@ class ConcordCommunityViewModel(app: Application) : AndroidViewModel(app) {
             readPlanes = channel.readPlanes,
             communityRelays = communityRelayTargets(communityId, entry),
         ).orEmpty()
+    }
+
+    suspend fun updateCommunityMessageExpiration(
+        communityId: String,
+        seconds: Long,
+        signer: NostrSigner?,
+    ) {
+        val activeSigner = requireCurrentWritableSigner(signer)
+        val repo = repository ?: throw IllegalStateException("Concord repository is not initialized")
+        repo.updateCommunityMessageExpiration(PostillaQuartzSigner(activeSigner), communityId, seconds)
+        _messageExpirationByCommunity.value = _messageExpirationByCommunity.value + (communityId to seconds)
+
+        // CORD-08 recommends one authenticated notice per channel whose writer key
+        // this account holds. The Control Plane edition remains authoritative if a
+        // private channel is not currently writable on this device.
+        val noticeTags = arrayOf(arrayOf("timer", seconds.toString()))
+        val writableChannels = _channelsByCommunity.value[communityId].orEmpty().filter {
+            it.canViewChannel && it.canSendMessages &&
+                (!it.isPrivate || !it.privateKeyHex.isNullOrBlank()) &&
+                (!it.writeRestricted || it.writerCredential?.canSendMessages == true)
+        }
+        writableChannels.forEach { channel ->
+            runCatching {
+                sendChannelMessage(
+                    communityId = communityId,
+                    channelId = channel.id,
+                    text = "",
+                    signer = activeSigner,
+                    extraTags = noticeTags,
+                    kind = 1740,
+                )
+            }
+        }
     }
 
     suspend fun sendChannelReaction(
