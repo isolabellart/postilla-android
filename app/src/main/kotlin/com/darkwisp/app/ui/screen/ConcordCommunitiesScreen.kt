@@ -1,5 +1,7 @@
 package com.darkwisp.app.ui.screen
 
+// Integrated Communities validation checkpoint v2.
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
