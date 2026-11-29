@@ -210,6 +210,9 @@ class ConcordCommunityViewModel(app: Application) : AndroidViewModel(app) {
     val communityIcons: StateFlow<Map<String, ByteArray>> = _communityIcons
     private val _discoveredIcons = MutableStateFlow<Map<String, ByteArray>>(emptyMap())
     val discoveredIcons: StateFlow<Map<String, ByteArray>> = _discoveredIcons
+    private val _directInviteIcons = MutableStateFlow<Map<String, ByteArray>>(emptyMap())
+    val directInviteIcons: StateFlow<Map<String, ByteArray>> = _directInviteIcons
+    private val directInviteIconLoads = mutableSetOf<String>()
     private val discoveredIconLoads = mutableSetOf<String>()
 
     private val _creation = MutableStateFlow(CreationState())
@@ -351,6 +354,29 @@ class ConcordCommunityViewModel(app: Application) : AndroidViewModel(app) {
                 entries = entries,
                 error = error,
             )
+        }
+    }
+
+    fun loadDirectInviteIcon(communityId: String, pointer: ImagePointer?) {
+        if (pointer == null) return
+        val key = communityId.lowercase()
+        if (_directInviteIcons.value.containsKey(key) || !directInviteIconLoads.add(key)) return
+        val repo = repository ?: run {
+            directInviteIconLoads.remove(key)
+            return
+        }
+        viewModelScope.launch {
+            try {
+                repo.loadInviteImage(pointer)?.let { bytes ->
+                    _directInviteIcons.value = _directInviteIcons.value + (key to bytes)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Keep the invite usable when an optional preview image cannot be loaded.
+            } finally {
+                directInviteIconLoads.remove(key)
+            }
         }
     }
 
