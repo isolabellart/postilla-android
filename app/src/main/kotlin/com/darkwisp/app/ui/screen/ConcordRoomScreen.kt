@@ -1,6 +1,8 @@
 package com.darkwisp.app.ui.screen
 
 import android.content.Intent
+import android.graphics.Bitmap
+import java.io.ByteArrayOutputStream
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.combinedClickable
@@ -11,6 +13,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.EmojiEmotions
+import androidx.compose.material.icons.filled.Poll
+import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Photo
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -132,6 +138,8 @@ import androidx.compose.ui.unit.dp
 import com.darkwisp.app.concord.ConcordChatMessage
 import com.darkwisp.app.concord.ConcordCommunityRepository
 import com.darkwisp.app.nostr.NostrSigner
+import com.darkwisp.app.nostr.NostrEvent
+import com.darkwisp.app.nostr.Nip88
 import com.darkwisp.app.nostr.Nip19
 import com.darkwisp.app.ui.theme.WispThemeColors
 import com.vitorpamplona.quartz.concord.cord04Roles.ConcordPermissions
@@ -235,7 +243,12 @@ fun ConcordRoomScreen(
     var reportTargetMessage by remember(communityId) { mutableStateOf<ConcordChatMessage?>(null) }
     var blockTargetMessage by remember(communityId) { mutableStateOf<ConcordChatMessage?>(null) }
     var messageReactionPickerExpanded by remember(communityId) { mutableStateOf(false) }
-    val timelineMessages = messages.filter { it.kind == 9 && it.id !in hiddenMessageIds }
+    var showAttachmentMenu by remember(communityId) { mutableStateOf(false) }
+    var composerEmojiExpanded by remember(communityId) { mutableStateOf(false) }
+    var showPollComposer by rememberSaveable(communityId) { mutableStateOf(false) }
+    var pollQuestion by rememberSaveable(communityId) { mutableStateOf("") }
+    var pollOptions by remember(communityId) { mutableStateOf(listOf("", "")) }
+    val timelineMessages = messages.filter { (it.kind == 9 || it.kind == Nip88.KIND_POLL) && it.id !in hiddenMessageIds }
     val selectedThreadReplies = messages.filter {
         it.kind == 1111 && selectedThreadRoot != null &&
             (it.rootId == selectedThreadRoot?.id || it.replyToId == selectedThreadRoot?.id)
@@ -382,6 +395,47 @@ fun ConcordRoomScreen(
                     replyToMessage = null
                 } catch (error: Exception) {
                     sendError = error.message ?: "Image upload failed"
+                } finally {
+                    sending = false
+                }
+            }
+        }
+    }
+
+    val cameraPicker = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap ->
+        if (bitmap != null && !sending && signer != null && selectedChannelAccessible && selectedChannelCanAttach) {
+            val output = ByteArrayOutputStream()
+            bitmap.compress(Bitmap.CompressFormat.JPEG, 88, output)
+            val bytes = output.toByteArray()
+            scope.launch {
+                sending = true
+                sendError = null
+                try {
+                    require(bytes.isNotEmpty() && bytes.size <= 12 * 1024 * 1024) { "Image must be smaller than 12 MB" }
+                    val key = RandomInstance.bytes(32)
+                    val nonce = RandomInstance.bytes(16)
+                    val cipher = AESGCM(key, nonce)
+                    val encryptedBytes = cipher.encrypt(bytes)
+                    val url = blossomRepository.uploadMedia(encryptedBytes, "application/octet-stream", "bin", signer)
+                    val imeta = ChannelChat.encryptedImageImeta(
+                        url = url,
+                        mimeType = "image/jpeg",
+                        dim = null,
+                        blurhash = null,
+                        cipher = cipher,
+                        originalHash = Blossom.sha256Hex(bytes),
+                    )
+                    val sent = viewModel.sendChannelMessage(
+                        communityId, selectedChannelId, text.trim(), signer,
+                        imetas = listOf(imeta), replyTo = replyToMessage, inlineReply = inlineReplyMode,
+                    )
+                    if (sent == null) throw IllegalStateException("Camera image was not confirmed by a relay")
+                    if (messages.none { it.id == sent.id }) messages.add(sent)
+                    messages.sortBy { it.orderingAtMs }
+                    text = ""
+                    replyToMessage = null
+                } catch (error: Exception) {
+                    sendError = error.message ?: "Camera image upload failed"
                 } finally {
                     sending = false
                 }
@@ -897,20 +951,42 @@ fun ConcordRoomScreen(
                                 verticalAlignment = Alignment.Bottom,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                IconButton(
-                                    enabled = !sending && signer != null &&
-                                        selectedChannelAccessible && selectedChannelCanAttach,
-                                    onClick = { imagePicker.launch("image/*") },
-                                ) {
-                                    Icon(Icons.Default.Image, contentDescription = "Attach image")
+                                Box {
+                                    IconButton(
+                                        enabled = !sending && signer != null && selectedChannelAccessible && selectedChannelCanSend,
+                                        onClick = { showAttachmentMenu = true },
+                                    ) { Icon(Icons.Default.Add, contentDescription = "Aggiungi contenuto") }
+                                    DropdownMenu(expanded = showAttachmentMenu, onDismissRequest = { showAttachmentMenu = false }) {
+                                        DropdownMenuItem(
+                                            text = { Text("Foto dalla galleria") },
+                                            leadingIcon = { Icon(Icons.Default.Image, contentDescription = null) },
+                                            enabled = !sending && selectedChannelCanAttach,
+                                            onClick = { showAttachmentMenu = false; imagePicker.launch("image/*") },
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Foto dalla fotocamera") },
+                                            leadingIcon = { Icon(Icons.Default.CameraAlt, contentDescription = null) },
+                                            enabled = !sending && selectedChannelCanAttach,
+                                            onClick = { showAttachmentMenu = false; cameraPicker.launch(null) },
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("File (non ancora supportati)") },
+                                            leadingIcon = { Icon(Icons.Default.AttachFile, contentDescription = null) },
+                                            enabled = false,
+                                            onClick = {},
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Sondaggio") },
+                                            leadingIcon = { Icon(Icons.Default.Poll, contentDescription = null) },
+                                            enabled = !sending && selectedChannelCanSend,
+                                            onClick = { showAttachmentMenu = false; showPollComposer = true },
+                                        )
+                                    }
                                 }
                                 Box(
                                     modifier = Modifier.weight(1f)
                                         .heightIn(min = 42.dp, max = 112.dp)
-                                        .background(
-                                            MaterialTheme.colorScheme.surface,
-                                            RoundedCornerShape(18.dp),
-                                        )
+                                        .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(18.dp))
                                         .padding(horizontal = 12.dp, vertical = 9.dp),
                                     contentAlignment = Alignment.CenterStart,
                                 ) {
@@ -919,21 +995,19 @@ fun ConcordRoomScreen(
                                         onValueChange = { text = it; sendError = null },
                                         modifier = Modifier.fillMaxWidth(),
                                         enabled = signer != null && selectedChannelAccessible,
-                                        textStyle = MaterialTheme.typography.bodyLarge.copy(
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                        ),
-                                        cursorBrush = androidx.compose.ui.graphics.SolidColor(
-                                            MaterialTheme.colorScheme.primary,
-                                        ),
+                                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+                                        cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
                                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
                                         maxLines = 6,
                                         decorationBox = { innerTextField ->
                                             Box {
                                                 if (text.isBlank()) {
                                                     Text(
-                                                        "Write a message to #" + (selectedChannel?.name ?: "general"),
+                                                        "Scrivi in #" + (selectedChannel?.name ?: "general"),
                                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        style = MaterialTheme.typography.bodyLarge,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        maxLines = 1,
+                                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                                     )
                                                 }
                                                 innerTextField()
@@ -941,33 +1015,33 @@ fun ConcordRoomScreen(
                                         },
                                     )
                                 }
-                                Surface(
-                                    shape = RoundedCornerShape(18.dp),
-                                    color = if (
-                                        text.isNotBlank() && !sending && signer != null &&
-                                        selectedChannelAccessible && selectedChannelCanSend
-                                    ) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.surface,
-                                ) {
+                                Box {
                                     IconButton(
-                                        enabled = text.isNotBlank() && !sending && signer != null &&
-                                            selectedChannelAccessible && selectedChannelCanSend,
-                                        onClick = { submitTextMessage() },
-                                    ) {
-                                        if (sending) {
-                                            CircularProgressIndicator(modifier = Modifier.size(20.dp))
-                                        } else {
-                                            Icon(
-                                                Icons.AutoMirrored.Filled.Send,
-                                                contentDescription = "Send message",
-                                                tint = if (
-                                                    text.isNotBlank() && !sending && signer != null &&
-                                                    selectedChannelAccessible && selectedChannelCanSend
-                                                ) MaterialTheme.colorScheme.onPrimary
-                                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
+                                        enabled = signer != null && selectedChannelAccessible,
+                                        onClick = { composerEmojiExpanded = true },
+                                    ) { Icon(Icons.Default.EmojiEmotions, contentDescription = "Inserisci emoji", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                                    if (composerEmojiExpanded) {
+                                        EmojiReactionPopup(
+                                            onSelect = { emoji -> text += emoji; composerEmojiExpanded = false },
+                                            onDismiss = { composerEmojiExpanded = false },
+                                            resolvedEmojis = resolvedEmojis,
+                                            unicodeEmojis = unicodeEmojis,
+                                            onOpenEmojiLibrary = onOpenEmojiLibrary,
+                                        )
+                                    }
+                                }
+                                if (text.isNotBlank()) {
+                                    Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.primary) {
+                                        IconButton(
+                                            enabled = !sending && signer != null && selectedChannelAccessible && selectedChannelCanSend,
+                                            onClick = { submitTextMessage() },
+                                        ) {
+                                            if (sending) CircularProgressIndicator(modifier = Modifier.size(20.dp))
+                                            else Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Invia messaggio", tint = MaterialTheme.colorScheme.onPrimary)
                                         }
                                     }
+                                } else {
+                                    Spacer(Modifier.size(44.dp))
                                 }
                             }
                         }
