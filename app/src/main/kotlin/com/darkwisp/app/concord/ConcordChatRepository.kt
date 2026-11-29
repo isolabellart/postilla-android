@@ -55,7 +55,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
-import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
@@ -1225,25 +1224,29 @@ class ConcordChatRepository(
             ?: opened.tags.firstOrNull { it.firstOrNull() == "q" }?.getOrNull(1)
         val root = opened.tags.firstOrNull { it.firstOrNull() == "E" }?.getOrNull(1)
         val orderingAt = ChannelChat.orderingMs(opened) ?: opened.createdAt * 1000L
-        val fileAttachments = opened.tags.mapNotNull { rawTag ->
-            if (rawTag.size < 2 || rawTag[0] != "imeta") return@mapNotNull null
-            val meta = IMetaTag.parse(rawTag) ?: return@mapNotNull null
-            val mime = meta.properties["m"]?.firstOrNull().orEmpty()
-            if (mime.startsWith("image/", ignoreCase = true)) return@mapNotNull null
-            val algo = meta.properties[EncryptionAlgo.TAG_NAME]?.firstOrNull() ?: return@mapNotNull null
-            val key = meta.properties[EncryptionKey.TAG_NAME]?.firstOrNull()?.let { runCatching { it.hexToByteArray() }.getOrNull() } ?: return@mapNotNull null
-            val nonce = meta.properties[EncryptionNonce.TAG_NAME]?.firstOrNull()?.let { runCatching { it.hexToByteArray() }.getOrNull() } ?: return@mapNotNull null
-            if (!algo.equals("aes-gcm", ignoreCase = true)) return@mapNotNull null
-            ConcordFileAttachment(
-                url = meta.url,
-                mimeType = mime.ifBlank { "application/octet-stream" },
-                fileName = meta.properties["name"]?.firstOrNull()?.takeIf { it.isNotBlank() } ?: "allegato",
-                sizeBytes = meta.properties["size"]?.firstOrNull()?.toLongOrNull(),
-                algo = algo,
-                key = key,
-                nonce = nonce,
-                originalHash = meta.properties[OriginalHashTag.TAG_NAME]?.firstOrNull(),
-            )
+        val fileAttachments = opened.tags.flatMap { rawTag ->
+            if (rawTag.size < 2 || rawTag[0] != "imeta") {
+                emptyList()
+            } else {
+                IMetaTag.parse(rawTag).mapNotNull { meta ->
+                    val mime = meta.properties["m"]?.firstOrNull().orEmpty()
+                    if (mime.startsWith("image/", ignoreCase = true)) return@mapNotNull null
+                    val algo = meta.properties[EncryptionAlgo.TAG_NAME]?.firstOrNull() ?: return@mapNotNull null
+                    val key = meta.properties[EncryptionKey.TAG_NAME]?.firstOrNull()?.let { runCatching { it.hexToByteArray() }.getOrNull() } ?: return@mapNotNull null
+                    val nonce = meta.properties[EncryptionNonce.TAG_NAME]?.firstOrNull()?.let { runCatching { it.hexToByteArray() }.getOrNull() } ?: return@mapNotNull null
+                    if (!algo.equals("aes-gcm", ignoreCase = true)) return@mapNotNull null
+                    ConcordFileAttachment(
+                        url = meta.url,
+                        mimeType = mime.ifBlank { "application/octet-stream" },
+                        fileName = meta.properties["name"]?.firstOrNull()?.takeIf { it.isNotBlank() } ?: "allegato",
+                        sizeBytes = meta.properties["size"]?.firstOrNull()?.toLongOrNull(),
+                        algo = algo,
+                        key = key,
+                        nonce = nonce,
+                        originalHash = meta.properties[OriginalHashTag.TAG_NAME]?.firstOrNull(),
+                    )
+                }
+            }
         }
         val decodedMessage = ConcordChatMessage(
             id = opened.id,
