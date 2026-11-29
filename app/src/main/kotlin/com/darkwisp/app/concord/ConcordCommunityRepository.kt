@@ -370,6 +370,16 @@ internal fun concordHasDirectInviteKeyCatchUp(
     invite: CommunityInvite,
 ): Boolean = ConcordInviteVend.catchUpChannelIds(held, invite).isNotEmpty()
 
+data class CommunityReport(
+    val reportEventId: String,
+    val reporterPubkey: String,
+    val reportedPubkey: String,
+    val targetEventId: String,
+    val category: String,
+    val reason: String,
+    val createdAt: Long,
+)
+
 data class CommunityAdminSnapshot(
     val bannedMembers: List<String> = emptyList(),
     val guestbookActivity: List<GuestbookEntry> = emptyList(),
@@ -962,6 +972,52 @@ class ConcordCommunityRepository(
         return runCatching {
             ConcordJson.instance.parseToJsonElement(content).jsonObject["postilla_paused"]?.jsonPrimitive?.booleanOrNull
         }.getOrNull() ?: false
+    }
+
+    /**
+     * Read public NIP-56 reports explicitly tagged for this Community. Only verified
+     * report signatures and the Community coordinate are accepted.
+     */
+    suspend fun loadCommunityReports(
+        signer: PostillaQuartzSigner,
+        communityId: String,
+    ): List<CommunityReport> {
+        val membership = loadLocalMemberships(signer).firstOrNull { it.id.equals(communityId, ignoreCase = true) }
+            ?: throw IllegalArgumentException("Community membership is not available")
+        val control = loadControlPlaneSnapshot(membership, requireAllResponders = false)
+        require(control.readSummary.hasQuorum) { "The Control Plane did not reach quorum for report authorization" }
+        require(
+            control.state.authority.isOwner(signer.pubKey) ||
+                control.state.authority.hasPermission(signer.pubKey, ConcordPermissions.MANAGE_MESSAGES) ||
+                control.state.authority.hasPermission(signer.pubKey, ConcordPermissions.BAN),
+        ) { "This account cannot view Community moderation reports" }
+        val relays = (relayPool.getReadRelayUrls() + membership.relays + control.state.metadata?.relays.orEmpty()).distinct()
+        val fetched = fetchEventsFromRelays(
+            relays = relays,
+            filter = Filter(kinds = listOf(1984), limit = 500),
+            label = "community-moderation-reports",
+            requireAllResponders = false,
+        )
+        return fetched.events.mapNotNull { event ->
+            runCatching {
+                val verified = Event.fromJson(event.toJson())
+                if (!verified.verify()) return@runCatching null
+                val tags = verified.tags
+                val communityTag = tags.firstOrNull { it.size >= 2 && it[0] == "d" }?.get(1)
+                if (!communityTag.equals(communityId, ignoreCase = true)) return@runCatching null
+                val eTag = tags.firstOrNull { it.size >= 2 && it[0] == "e" } ?: return@runCatching null
+                val pTag = tags.firstOrNull { it.size >= 2 && it[0] == "p" } ?: return@runCatching null
+                CommunityReport(
+                    reportEventId = verified.id,
+                    reporterPubkey = verified.pubKey,
+                    reportedPubkey = pTag[1],
+                    targetEventId = eTag[1],
+                    category = eTag.getOrNull(2) ?: pTag.getOrNull(2) ?: "unspecified",
+                    reason = verified.content,
+                    createdAt = verified.createdAt,
+                )
+            }.getOrNull()
+        }.sortedByDescending { it.createdAt }
     }
 
     /**
