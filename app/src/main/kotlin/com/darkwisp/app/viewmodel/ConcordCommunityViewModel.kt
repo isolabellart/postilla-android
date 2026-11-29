@@ -1153,6 +1153,40 @@ class ConcordCommunityViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    suspend fun sendPrivateZapReceipt(
+        communityId: String,
+        channelId: String,
+        recipientPubkey: String,
+        targetEventId: String,
+        targetKind: Int,
+        amountMsats: Long,
+        bolt11: String,
+        preimage: String,
+        comment: String,
+        signer: NostrSigner?,
+    ): ConcordChatMessage? {
+        require(targetEventId.matches(Regex("^[0-9a-f]{64}$"))) { "Invalid message ID for private zap" }
+        require(recipientPubkey.matches(Regex("^[0-9a-f]{64}$"))) { "Invalid recipient for private zap" }
+        require(amountMsats > 0) { "Private zap amount must be positive" }
+        require(preimage.matches(Regex("^[0-9a-f]{64}$"))) { "Invalid private zap preimage" }
+        val tags = arrayOf(
+            arrayOf("e", targetEventId),
+            arrayOf("p", recipientPubkey),
+            arrayOf("k", targetKind.toString()),
+            arrayOf("amount", amountMsats.toString()),
+            arrayOf("bolt11", bolt11),
+            arrayOf("preimage", preimage),
+        )
+        return sendChannelMessage(
+            communityId = communityId,
+            channelId = channelId,
+            text = comment,
+            signer = signer,
+            extraTags = tags,
+            kind = 9735,
+        )
+    }
+
     suspend fun updateCommunityChannelLayout(
         communityId: String,
         placements: Map<String, CommunityChannelPlacement>,
