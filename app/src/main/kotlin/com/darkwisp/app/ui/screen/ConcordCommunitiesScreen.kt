@@ -33,6 +33,8 @@ import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FloatingActionButton
@@ -53,6 +55,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -97,6 +100,9 @@ fun ConcordCommunitiesScreen(
     val invite by viewModel.invite.collectAsState()
     val directInvites by viewModel.directInvites.collectAsState()
     val hubDirectory by viewModel.hubDirectory.collectAsState()
+    val discoveredIcons by viewModel.discoveredIcons.collectAsState()
+    val membersByCommunity by viewModel.membersByCommunity.collectAsState()
+    val channelsByCommunity by viewModel.channelsByCommunity.collectAsState()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val isLoading by viewModel.isLoading.collectAsState()
@@ -106,6 +112,7 @@ fun ConcordCommunitiesScreen(
     var showDirectInvitesDialog by rememberSaveable { mutableStateOf(false) }
     var showAddMenu by remember { mutableStateOf(false) }
     var inviteUrl by rememberSaveable { mutableStateOf("") }
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var hubQuery by rememberSaveable { mutableStateOf("") }
     var name by rememberSaveable { mutableStateOf("") }
     var description by rememberSaveable { mutableStateOf("") }
@@ -120,14 +127,19 @@ fun ConcordCommunitiesScreen(
     LaunchedEffect(signer?.pubkeyHex) {
         viewModel.init(relayPool, signer)
         viewModel.refreshDirectInvites(signer)
-    }
-
-    LaunchedEffect(Unit) {
         viewModel.refreshHubDirectory()
     }
 
-    LaunchedEffect(communities) {
-        communities.forEach { viewModel.loadCommunityIcon(it.id) }
+    LaunchedEffect(communities, signer?.pubkeyHex) {
+        communities.forEach { community ->
+            viewModel.loadCommunityIcon(community.id)
+            viewModel.refreshChannels(community.id)
+            viewModel.loadMembers(community.id, signer)
+        }
+    }
+
+    LaunchedEffect(hubDirectory.entries) {
+        hubDirectory.entries.forEach(viewModel::loadDiscoveredCommunityIcon)
     }
     LaunchedEffect(join.result?.communityId) {
         if (join.result != null) {
@@ -211,262 +223,135 @@ fun ConcordCommunitiesScreen(
         Column(
             modifier = Modifier.fillMaxSize().padding(padding),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                TextButton(
-                    onClick = { signer?.let(viewModel::refreshLocalCommunities) },
-                    enabled = signer != null && !isLoading,
-                ) {
-                    if (isLoading) {
-                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
-                        Spacer(Modifier.width(8.dp))
-                    }
-                    Text("Aggiorna lista")
-                }
-                Row {
-                    TextButton(
-                        onClick = {
-                            viewModel.refreshDirectInvites(signer)
-                            showDirectInvitesDialog = true
-                        },
-                        enabled = signer != null && !directInvites.isLoading,
-                    ) {
-                        Text(if (directInvites.isLoading) "Inviti…" else "Inviti (${directInvites.invites.size})")
-                    }
-                }
+            TabRow(selectedTabIndex = selectedTab) {
+                Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("I miei gruppi", maxLines = 1) })
+                Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("Scopri", maxLines = 1) })
+                Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text("Inviti", maxLines = 1) })
             }
-
-            Surface(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-            ) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                "Scopri gruppi pubblici",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Text(
-                                "Catalogo curato da Vector. Nome, descrizione e canali saranno letti dal bundle Concord dell'invito.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+            when (selectedTab) {
+                0 -> {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.End) {
+                        TextButton(onClick = { signer?.let(viewModel::refreshLocalCommunities) }, enabled = signer != null && !isLoading) {
+                            if (isLoading) { CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp); Spacer(Modifier.width(8.dp)) }
+                            Text("Aggiorna")
                         }
-                        TextButton(
-                            onClick = viewModel::refreshHubDirectory,
-                            enabled = !hubDirectory.isLoading,
-                        ) {
-                            if (hubDirectory.isLoading) {
-                                CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
-                            } else {
-                                Text("Aggiorna")
+                    }
+                    communityListWarning?.let { Text(it, modifier = Modifier.padding(horizontal = 14.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    when {
+                        isLoading && communities.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                        communities.isEmpty() -> Column(Modifier.fillMaxSize().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                            Text("I miei gruppi", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                            Spacer(Modifier.height(8.dp))
+                            Text("Non fai ancora parte di una Community. Puoi crearne una o unirti con un invito.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        else -> LazyColumn(Modifier.fillMaxSize()) {
+                            items(communities, key = { it.id }) { community ->
+                                val iconBytes = communityIcons[community.id]
+                                val memberCount = membersByCommunity[community.id]?.members?.size
+                                val channelCount = channelsByCommunity[community.id]?.size
+                                Surface(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 5.dp).clickable { onOpenCommunity(community.id) }, shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)) {
+                                    Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Surface(Modifier.size(52.dp), shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.primaryContainer) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                if (iconBytes != null) AsyncImage(model = iconBytes, contentDescription = community.name + " avatar", modifier = Modifier.fillMaxSize())
+                                                else Text(community.name.take(1).uppercase(), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                                            }
+                                        }
+                                        Spacer(Modifier.width(12.dp))
+                                        Column(Modifier.weight(1f)) {
+                                            Text(community.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                            Text((memberCount?.let { it.toString() + " membri" } ?: "Membri non disponibili") + " · " + (channelCount?.let { it.toString() + " canali" } ?: "canali non sincronizzati"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                        IconButton(enabled = !invite.isCreating && signer != null, onClick = { viewModel.createInviteLink(community.id, signer) }) {
+                                            if (invite.isCreating) CircularProgressIndicator(modifier = Modifier.size(20.dp))
+                                            else Icon(Icons.Outlined.Share, contentDescription = "Crea link di invito")
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
-                    hubDirectory.error?.let {
-                        Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                    }
-                    if (hubDirectory.listings.isNotEmpty()) {
-                        OutlinedTextField(
-                            value = hubQuery,
-                            onValueChange = { hubQuery = it },
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true,
-                            label = { Text("Filtra per categoria o autore") },
-                        )
-                        val filteredListings = hubDirectory.listings.filter { listing ->
-                            hubQuery.isBlank() ||
-                                listing.category.contains(hubQuery, ignoreCase = true) ||
-                                listing.linkSigner.contains(hubQuery.trim(), ignoreCase = true)
+                }
+                1 -> {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(value = hubQuery, onValueChange = { hubQuery = it }, modifier = Modifier.weight(1f), singleLine = true, label = { Text("Cerca Communities") })
+                        IconButton(onClick = viewModel::refreshHubDirectory, enabled = !hubDirectory.isLoading) {
+                            if (hubDirectory.isLoading) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            else Icon(Icons.Default.Add, contentDescription = "Aggiorna scoperta")
                         }
-                        LazyColumn(
-                            modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            items(filteredListings, key = { listing -> "${listing.id}-${listing.linkSigner}" }) { listing ->
-                                Surface(
-                                    modifier = Modifier.fillMaxWidth().clickable {
-                                        inviteUrl = listing.inviteUrl
-                                        showJoinDialog = true
-                                    },
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = MaterialTheme.colorScheme.surface,
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Column(Modifier.weight(1f)) {
-                                            Text(
-                                                listing.category.ifBlank { "Gruppo Concord" },
-                                                fontWeight = FontWeight.SemiBold,
-                                                style = MaterialTheme.typography.bodyMedium,
-                                            )
-                                            Text(
-                                                buildString {
-                                                    listing.memberCount?.let { append("$it membri") }
-                                                    if (listing.memberCount != null) append(" · ")
-                                                    append("link ${listing.linkSigner.take(12)}…")
-                                                },
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
+                    }
+                    hubDirectory.error?.let { Text(it, modifier = Modifier.padding(horizontal = 14.dp, vertical = 3.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
+                    val filteredEntries = hubDirectory.entries.filter { entry ->
+                        hubQuery.isBlank() || entry.preview.name.contains(hubQuery, ignoreCase = true) || entry.category.contains(hubQuery, ignoreCase = true) || entry.preview.communityId.contains(hubQuery, ignoreCase = true)
+                    }
+                    when {
+                        hubDirectory.isLoading && hubDirectory.entries.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                        filteredEntries.isEmpty() -> Column(Modifier.fillMaxSize().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                            Text("Nessuna Community trovata", style = MaterialTheme.typography.titleMedium)
+                            Text("La scoperta combina gli annunci Concord pubblicati sui tuoi relay con il catalogo pubblico Vector Hub.", modifier = Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                        }
+                        else -> LazyColumn(Modifier.fillMaxSize()) {
+                            items(filteredEntries, key = { it.preview.communityId }) { entry ->
+                                val preview = entry.preview
+                                val iconBytes = discoveredIcons[preview.communityId.lowercase()]
+                                val joined = communities.any { it.id.equals(preview.communityId, ignoreCase = true) }
+                                Surface(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 5.dp), shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)) {
+                                    Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Surface(Modifier.size(52.dp), shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.primaryContainer) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                if (iconBytes != null) AsyncImage(model = iconBytes, contentDescription = preview.name + " avatar", modifier = Modifier.fillMaxSize())
+                                                else Text(preview.name.take(1).uppercase(), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                                            }
                                         }
-                                        if (listing.official) {
-                                            Text(
-                                                "Ufficiale Vector",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.padding(end = 8.dp),
-                                            )
+                                        Spacer(Modifier.width(12.dp))
+                                        Column(Modifier.weight(1f)) {
+                                            Text(preview.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                            val details = buildString {
+                                                if (entry.category.isNotBlank()) append(entry.category)
+                                                if (entry.memberCount != null) { if (isNotEmpty()) append(" · "); append(entry.memberCount.toString() + " membri") }
+                                                if (preview.channelCount > 0) { if (isNotEmpty()) append(" · "); append(preview.channelCount.toString() + " canali") }
+                                            }
+                                            Text(details.ifBlank { "Community Concord" }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+                                            if (entry.official) Text("Ufficiale Vector", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                                         }
                                         TextButton(onClick = {
-                                            inviteUrl = listing.inviteUrl
-                                            showJoinDialog = true
-                                        }) { Text("Apri") }
+                                            if (joined) onOpenCommunity(preview.communityId)
+                                            else { inviteUrl = preview.inviteUrl; showJoinDialog = true }
+                                        }, enabled = signer != null) { Text(if (joined) "Apri" else "Unisciti") }
                                     }
                                 }
                             }
                         }
-                        if (filteredListings.isEmpty()) {
-                            Text("Nessun risultato per questo filtro.", style = MaterialTheme.typography.bodySmall)
-                        }
-                    } else if (hubDirectory.isLoading) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                            Text("Caricamento catalogo…", modifier = Modifier.padding(start = 8.dp))
-                        }
-                    } else if (hubDirectory.error == null) {
-                        Text("Nessun gruppo pubblico nel catalogo.", style = MaterialTheme.typography.bodySmall)
                     }
                 }
-            }
-
-            communityListWarning?.let { warning ->
-                Text(
-                    warning,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (warning.startsWith("Community list")) {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    } else {
-                        MaterialTheme.colorScheme.error
-                    },
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-                )
-            }
-
-            creation.result?.let { result ->
-                val status = if (result.isFullyPublished) {
-                    "Community created and acknowledged by relays"
-                } else {
-                    "${result.pendingEventIds.size} event(s) still need relay confirmation"
-                }
-                Text(
-                    status,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                )
-            }
-            join.result?.let { result ->
-                val status = if (result.isFullyPublished) "Joined ${result.name}" else "Joined locally; ${result.pendingEventIds.size} list event(s) still need confirmation"
-                Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
-            }
-            join.error?.let { error ->
-                Text(error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
-            }
-            invite.error?.let { error ->
-                Text(error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
-            }
-            creation.error?.let { error ->
-                Text(
-                    error,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                )
-            }
-            when {
-                communities.isEmpty() && isLoading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator()
-                }
-                communities.isEmpty() -> Column(
-                    modifier = Modifier.fillMaxSize().padding(32.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    Text("I tuoi gruppi", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        "Crea un gruppo Concord per avviare uno spazio privato e cifrato end-to-end.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                else -> LazyColumn(modifier = Modifier.fillMaxSize()) {
-                    items(communities, key = { it.id }) { community ->
-                        Surface(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 5.dp)
-                                .clickable { onOpenCommunity(community.id) },
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Surface(
-                                    modifier = Modifier.size(46.dp),
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = MaterialTheme.colorScheme.primaryContainer,
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        val iconBytes = communityIcons[community.id]
-                                        if (iconBytes != null) {
-                                            AsyncImage(
-                                                model = iconBytes,
-                                                contentDescription = "${community.name} community icon",
-                                                modifier = Modifier.fillMaxSize(),
-                                            )
-                                        } else {
-                                            Text(
-                                                community.name.take(1).uppercase(),
-                                                style = MaterialTheme.typography.titleLarge,
-                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            )
+                else -> {
+                    directInvites.error?.let { Text(it, modifier = Modifier.padding(14.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                    join.error?.let { Text(it, modifier = Modifier.padding(horizontal = 14.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                    when {
+                        directInvites.isLoading && directInvites.invites.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                        directInvites.invites.isEmpty() -> Column(Modifier.fillMaxSize().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                            Text("Nessun invito in attesa", style = MaterialTheme.typography.titleMedium)
+                            Text("Gli inviti accettati sono disponibili in I miei gruppi.", modifier = Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                            TextButton(onClick = { viewModel.refreshDirectInvites(signer) }, enabled = signer != null) { Text("Aggiorna inviti") }
+                        }
+                        else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(directInvites.invites, key = { it.wrapId }) { opened ->
+                                val inviterProfile = eventRepository.getProfileData(opened.sender)
+                                Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)) {
+                                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text(opened.invite.name.ifBlank { opened.invite.communityId.take(12) }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            ProfilePicture(url = inviterProfile?.picture, size = 36)
+                                            Text(inviterProfile?.displayString ?: "Invito da " + opened.sender.take(12) + "…", modifier = Modifier.padding(start = 10.dp), style = MaterialTheme.typography.bodySmall)
+                                        }
+                                        val channelNames = opened.invite.channels.map { it.name }.filter { it.isNotBlank() }
+                                        if (channelNames.isNotEmpty()) Text(channelNames.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        if (opened.isExpired()) Text("Invito scaduto", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
+                                        Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
+                                            TextButton(enabled = !join.isJoining, onClick = { viewModel.declineDirectInvite(opened.wrapId) }) { Text("Rifiuta") }
+                                            if (!opened.isExpired()) TextButton(enabled = signer != null && !join.isJoining, onClick = { viewModel.acceptDirectInvite(opened, signer) }) { Text(if (join.isJoining) "Accesso…" else "Accetta") }
                                         }
                                     }
-                                }
-                                Spacer(Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(community.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                                    Text(
-                                        "general · ${community.relays.size} relay(s)",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                    Text(
-                                        community.id,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                IconButton(
-                                    enabled = !invite.isCreating && signer != null,
-                                    onClick = { viewModel.createInviteLink(community.id, signer) },
-                                ) {
-                                    if (invite.isCreating) CircularProgressIndicator(modifier = Modifier.size(20.dp))
-                                    else Icon(Icons.Outlined.Share, contentDescription = "Create and share invite")
                                 }
                             }
                         }
@@ -475,7 +360,6 @@ fun ConcordCommunitiesScreen(
             }
         }
     }
-
     if (showJoinDialog) {
         AlertDialog(
             onDismissRequest = { if (!join.isJoining) showJoinDialog = false },
