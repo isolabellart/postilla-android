@@ -12,6 +12,7 @@ import com.vitorpamplona.quartz.nip92IMeta.IMetaTag
 import com.vitorpamplona.quartz.concord.cord02Community.ImagePointer
 import com.darkwisp.app.concord.ConcordCommunityRepository
 import com.darkwisp.app.concord.CommunityIntegrationSettings
+import com.darkwisp.app.concord.CommunityAdminSnapshot
 import com.darkwisp.app.concord.concordNormalizeRelayTargets
 import com.darkwisp.app.concord.PostillaQuartzSigner
 import com.darkwisp.app.nostr.NostrSigner
@@ -178,6 +179,9 @@ class ConcordCommunityViewModel(app: Application) : AndroidViewModel(app) {
     val integrationSettingsByCommunity: StateFlow<Map<String, CommunityIntegrationSettings>> = _integrationSettingsByCommunity
     private val _communityPausedByCommunity = MutableStateFlow<Map<String, Boolean>>(emptyMap())
     val communityPausedByCommunity: StateFlow<Map<String, Boolean>> = _communityPausedByCommunity
+    data class CommunityAdminUiState(val isLoading: Boolean = false, val snapshot: CommunityAdminSnapshot? = null, val error: String? = null)
+    private val _adminStateByCommunity = MutableStateFlow<Map<String, CommunityAdminUiState>>(emptyMap())
+    val adminStateByCommunity: StateFlow<Map<String, CommunityAdminUiState>> = _adminStateByCommunity
     private val memberships = linkedMapOf<String, ConcordCommunityListEntry>()
 
     private val _communities = MutableStateFlow<List<CommunityItem>>(emptyList())
@@ -421,6 +425,7 @@ class ConcordCommunityViewModel(app: Application) : AndroidViewModel(app) {
         _messageExpirationByCommunity.value = _messageExpirationByCommunity.value - communityId
         _integrationSettingsByCommunity.value = _integrationSettingsByCommunity.value - communityId
         _communityPausedByCommunity.value = _communityPausedByCommunity.value - communityId
+        _adminStateByCommunity.value = _adminStateByCommunity.value - communityId
     }
 
     /**
@@ -1037,6 +1042,29 @@ class ConcordCommunityViewModel(app: Application) : AndroidViewModel(app) {
             readPlanes = channel.readPlanes,
             communityRelays = communityRelayTargets(communityId, entry),
         ).orEmpty()
+    }
+
+    fun refreshCommunityAdminSnapshot(communityId: String, signer: NostrSigner?) {
+        val current = _adminStateByCommunity.value[communityId] ?: CommunityAdminUiState()
+        if (current.isLoading) return
+        _adminStateByCommunity.value = _adminStateByCommunity.value + (communityId to current.copy(isLoading = true, error = null))
+        viewModelScope.launch {
+            try {
+                val activeSigner = requireCurrentWritableSigner(signer)
+                val repo = repository ?: throw IllegalStateException("Concord repository is not initialized")
+                val snapshot = repo.loadCommunityAdminSnapshot(PostillaQuartzSigner(activeSigner), communityId)
+                _adminStateByCommunity.value = _adminStateByCommunity.value + (
+                    communityId to CommunityAdminUiState(snapshot = snapshot)
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                val latest = _adminStateByCommunity.value[communityId] ?: CommunityAdminUiState()
+                _adminStateByCommunity.value = _adminStateByCommunity.value + (
+                    communityId to latest.copy(isLoading = false, error = error.message ?: "Impossibile caricare il registro Community")
+                )
+            }
+        }
     }
 
     suspend fun updateCommunityPaused(
