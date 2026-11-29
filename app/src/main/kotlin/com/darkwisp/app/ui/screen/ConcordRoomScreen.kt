@@ -889,6 +889,71 @@ fun ConcordRoomScreen(
                             modifier = Modifier.padding(horizontal = 12.dp),
                         )
                     }
+                    item { HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant) }
+                    item {
+                        NavigationDrawerItem(
+                            label = { Text("Gestisci Community") },
+                            icon = { Icon(Icons.Default.Settings, contentDescription = null) },
+                            selected = false,
+                            onClick = {
+                                scope.launch { drawerState.close() }
+                                if (isCommunityAdmin) showManageCommunityDialog = true else showCommunityInfoDialog = true
+                            },
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                        )
+                    }
+                    item {
+                        NavigationDrawerItem(
+                            label = { Text("Segna tutto come letto") },
+                            icon = { Icon(Icons.Default.MarkChatRead, contentDescription = null) },
+                            selected = false,
+                            onClick = {
+                                scope.launch { drawerState.close() }
+                                viewModel.markAllChannelsRead(communityId)
+                            },
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                        )
+                    }
+                    item {
+                        NavigationDrawerItem(
+                            label = { Text("Menzioni") },
+                            icon = { Icon(Icons.Default.AlternateEmail, contentDescription = null) },
+                            selected = false,
+                            onClick = { scope.launch { drawerState.close() }; showMentionsDialog = true },
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                        )
+                    }
+                    item {
+                        NavigationDrawerItem(
+                            label = { Text("Thread") },
+                            icon = { Icon(Icons.Outlined.ModeComment, contentDescription = null) },
+                            selected = false,
+                            onClick = { scope.launch { drawerState.close() }; showThreadsDialog = true },
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                        )
+                    }
+                    item {
+                        NavigationDrawerItem(
+                            label = { Text("Sincronizzazione e relay") },
+                            icon = { Icon(Icons.Default.Sync, contentDescription = null) },
+                            selected = false,
+                            onClick = {
+                                scope.launch { drawerState.close() }
+                                showSyncDialog = true
+                                viewModel.refreshChannels(communityId)
+                            },
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                        )
+                    }
+                    item {
+                        NavigationDrawerItem(
+                            label = { Text("Abbandona Community") },
+                            icon = { Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = null) },
+                            selected = false,
+                            onClick = { scope.launch { drawerState.close() }; showLeaveDialog = true },
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                        )
+                    }
                 }
             }
         },
@@ -919,59 +984,7 @@ fun ConcordRoomScreen(
                 },
                 actions = {
                     IconButton(onClick = { scope.launch { drawerState.open() } }) {
-                        Icon(Icons.Default.Menu, contentDescription = "Open channels and community navigation")
-                    }
-                    Box {
-                        IconButton(onClick = { showCommunityMenu = true }) {
-                            Icon(Icons.Default.MoreVert, contentDescription = "Community actions")
-                        }
-                        DropdownMenu(
-                            expanded = showCommunityMenu,
-                            onDismissRequest = { showCommunityMenu = false },
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text("Gestisci Community") },
-                                leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null) },
-                                onClick = { showCommunityMenu = false; if (isCommunityAdmin) showManageCommunityDialog = true else showCommunityInfoDialog = true },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Segna tutto come letto") },
-                                leadingIcon = { Icon(Icons.Default.MarkChatRead, contentDescription = null) },
-                                onClick = { showCommunityMenu = false; viewModel.markAllChannelsRead(communityId) },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Menzioni") },
-                                leadingIcon = { Icon(Icons.Default.AlternateEmail, contentDescription = null) },
-                                onClick = { showCommunityMenu = false; showMentionsDialog = true },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Thread") },
-                                leadingIcon = { Icon(Icons.Outlined.ModeComment, contentDescription = null) },
-                                onClick = { showCommunityMenu = false; showThreadsDialog = true },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Membri") },
-                                leadingIcon = { Icon(Icons.Default.Group, contentDescription = null) },
-                                onClick = { showCommunityMenu = false; showMembersDialog = true; viewModel.loadMembers(communityId, signer) },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Invita persone") },
-                                leadingIcon = { Icon(Icons.Default.PersonAdd, contentDescription = null) },
-                                enabled = signer != null,
-                                onClick = { showCommunityMenu = false; showDirectInviteDialog = true },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Sincronizzazione e relay") },
-                                leadingIcon = { Icon(Icons.Default.Sync, contentDescription = null) },
-                                onClick = { showCommunityMenu = false; showSyncDialog = true; viewModel.refreshChannels(communityId) },
-                            )
-                            HorizontalDivider()
-                            DropdownMenuItem(
-                                text = { Text("Abbandona Community") },
-                                leadingIcon = { Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = null) },
-                                onClick = { showCommunityMenu = false; showLeaveDialog = true },
-                            )
-                        }
+                        Icon(Icons.Default.Menu, contentDescription = "Apri menu Community")
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
@@ -1221,113 +1234,6 @@ fun ConcordRoomScreen(
             }
         } else {
             Column(modifier = Modifier.fillMaxSize().padding(padding)) {
-                val syncMessage = when {
-                    channelSync.isLoading -> "Synchronizing Concord channels…"
-                    channelSync.error != null -> "Channel synchronization warning: ${channelSync.error}"
-                    channelSync.controlRequested == 0 ->
-                        "The channel catalogue has not yet been synchronized for this account."
-                    !channelSync.controlReady ->
-                        "No authenticated Control Plane snapshot is available yet. Refresh the channel list and check the community relays."
-                    !channelSync.controlComplete ->
-                        "The Control Plane snapshot is readable, but its relay quorum is not verified (${channelSync.controlResponded}/${channelSync.controlRequested}). Channels remain read-only until permissions are confirmed."
-                    selectedChannel?.writeRestricted == true &&
-                        selectedChannel.writerCredential?.canSendMessages != true ->
-                        "This channel requires a current CORD-03 writer delivery for this account. Refresh channel access."
-                    else -> null
-                }
-                syncMessage?.let { message ->
-                    Surface(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                message,
-                                modifier = Modifier.weight(1f),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            TextButton(
-                                enabled = !channelSync.isLoading,
-                                onClick = { viewModel.refreshChannels(communityId) },
-                            ) { Text("Retry") }
-                        }
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    FilterChip(
-                        selected = false,
-                        onClick = {
-                            memberSearchQuery = ""
-                            memberRoleFilter = ""
-                            showMembersDialog = true
-                            viewModel.loadMembers(communityId, signer)
-                        },
-                        label = { Text("Members") },
-                    )
-                    FilterChip(
-                        selected = false,
-                        onClick = {
-                            showRolesDialog = true
-                            roleDialogError = null
-                            viewModel.refreshRoles(communityId, signer)
-                        },
-                        label = { Text("Roles") },
-                    )
-                    FilterChip(
-                        selected = false,
-                        onClick = { showDirectInviteDialog = true },
-                        label = { Text("Invite") },
-                    )
-                    FilterChip(
-                        selected = false,
-                        enabled = signer != null,
-                        onClick = {
-                            newChannelPrivate = false
-                            newChannelName = ""
-                            managementError = null
-                            showCreateChannelDialog = true
-                        },
-                        label = { Text("Create channel") },
-                    )
-                }
-                if (channels.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 10.dp, vertical = 7.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        visibleChannels.forEach { channel ->
-                            FilterChip(
-                                selected = selectedChannelId == channel.id,
-                                enabled = channel.canViewChannel &&
-                                    (!channel.isPrivate || !channel.privateKeyHex.isNullOrBlank()),
-                                onClick = { selectedChannelId = channel.id },
-                                label = {
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Text((if (channel.isPrivate) "🔒 " else "# ") + channel.name, maxLines = 1)
-                                        val key = "${communityId.lowercase()}:${channel.id.lowercase()}"
-                                        val unread = (channelLatestActivity[key] ?: 0L) > (channelReadAt[key] ?: 0L)
-                                        if (unread) Box(Modifier.size(7.dp).background(Color(0xFFF08A32), CircleShape))
-                                    }
-                                },
-                            )
-                        }
-                    }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                }
                 inviteState.error?.let {
                     Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
