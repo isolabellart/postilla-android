@@ -172,7 +172,7 @@ object Routes {
     const val DM_CONVERSATION = "dm/{pubkey}?prefill={prefill}&strictDm={strictDm}&protocol={protocol}"
     const val DM_CONVERSATION_GROUP = "dm/group/{conversationKey}"
     const val CONTACT_PICKER = "contact_picker?legacyDm={legacyDm}"
-    const val GROUP_ROOM = "group_room/{encodedRelay}/{groupId}?scrollTo={scrollTo}&inviteCode={inviteCode}
+    const val GROUP_ROOM = "group_room/{encodedRelay}/{groupId}?scrollTo={scrollTo}&inviteCode={inviteCode}"
     const val GROUP_DETAIL = "group_detail/{encodedRelay}/{groupId}"
     const val COMMUNITIES = "communities"
     const val NOTIFICATIONS = "notifications"
