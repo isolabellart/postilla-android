@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.encodeToString
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -282,7 +283,13 @@ class BlossomRepository(private val context: Context, pubkeyHex: String? = null)
         signer: NostrSigner? = null
     ): Boolean = withContext(Dispatchers.IO) {
         val normalizedServer = serverBaseUrl.trim().trimEnd('/')
-        if (!Blossom.isValidServerUrl(normalizedServer)) return@withContext false
+        val parsedServer = normalizedServer.toHttpUrlOrNull() ?: return@withContext false
+        if (!parsedServer.isHttps ||
+            parsedServer.host.isBlank() ||
+            parsedServer.username.isNotEmpty() ||
+            parsedServer.password.isNotEmpty() ||
+            com.darkwisp.app.nostr.Stories.isLocalOrPrivateHost(parsedServer.host)
+        ) return@withContext false
         val normalizedHash = sha256Hex.lowercase()
         if (!Regex("^[0-9a-f]{64}$").matches(normalizedHash)) return@withContext false
         val authHeader = if (signer != null) {
