@@ -101,6 +101,7 @@ fun ConcordCommunitiesScreen(
     val directInvites by viewModel.directInvites.collectAsState()
     val hubDirectory by viewModel.hubDirectory.collectAsState()
     val discoveredIcons by viewModel.discoveredIcons.collectAsState()
+    val directInviteIcons by viewModel.directInviteIcons.collectAsState()
     val membersByCommunity by viewModel.membersByCommunity.collectAsState()
     val channelsByCommunity by viewModel.channelsByCommunity.collectAsState()
     val context = LocalContext.current
@@ -140,6 +141,10 @@ fun ConcordCommunitiesScreen(
 
     LaunchedEffect(hubDirectory.entries) {
         hubDirectory.entries.forEach(viewModel::loadDiscoveredCommunityIcon)
+    }
+
+    LaunchedEffect(directInvites.invites) {
+        directInvites.invites.forEach { viewModel.loadDirectInviteIcon(it.invite.communityId, it.invite.icon) }
     }
     LaunchedEffect(join.result?.communityId) {
         if (join.result != null) {
@@ -348,7 +353,25 @@ fun ConcordCommunitiesScreen(
                                 val inviterProfile = eventRepository.getProfileData(opened.sender)
                                 Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)) {
                                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Text(opened.invite.name.ifBlank { opened.invite.communityId.take(12) }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            val inviteIcon = directInviteIcons[opened.invite.communityId.lowercase()]
+                                            Surface(
+                                                modifier = Modifier.size(48.dp),
+                                                shape = RoundedCornerShape(12.dp),
+                                                color = MaterialTheme.colorScheme.primaryContainer,
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    if (inviteIcon != null) AsyncImage(model = inviteIcon, contentDescription = "Avatar " + opened.invite.name, modifier = Modifier.fillMaxSize())
+                                                    else Text(opened.invite.name.take(1).uppercase(), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                                                }
+                                            }
+                                            Text(
+                                                opened.invite.name.ifBlank { opened.invite.communityId.take(12) },
+                                                modifier = Modifier.padding(start = 10.dp),
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                            )
+                                        }
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             ProfilePicture(url = inviterProfile?.picture, size = 36)
                                             Text(inviterProfile?.displayString ?: "Invito da " + opened.sender.take(12) + "…", modifier = Modifier.padding(start = 10.dp), style = MaterialTheme.typography.bodySmall)
