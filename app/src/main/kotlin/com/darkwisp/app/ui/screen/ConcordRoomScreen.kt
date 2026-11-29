@@ -657,6 +657,7 @@ fun ConcordRoomScreen(
         }
     }
 
+    // Community navigation and actions are intentionally centralized in this single drawer.
     ModalNavigationDrawer(
         drawerState = drawerState,
         gesturesEnabled = true,
