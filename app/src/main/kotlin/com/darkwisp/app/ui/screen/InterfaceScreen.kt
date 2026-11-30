@@ -98,7 +98,8 @@ fun InterfaceScreen(
     var autoLoadMedia by remember { mutableStateOf(interfacePrefs.isAutoLoadMedia()) }
     var videoAutoPlay by remember { mutableStateOf(interfacePrefs.isVideoAutoPlay()) }
     var mediaLayout by remember { mutableStateOf(interfacePrefs.getMediaLayoutStyle()) }
-    var homeMediaStripMode by remember { mutableStateOf(interfacePrefs.getHomeMediaStripMode()) }
+    var storiesHidden by remember { mutableStateOf(interfacePrefs.isStoriesHidden()) }
+    var liveStreamsHidden by remember { mutableStateOf(interfacePrefs.isLiveStreamsHidden()) }
     var autoDeleteExpiredStories by remember { mutableStateOf(interfacePrefs.isAutoDeleteExpiredStories()) }
     var autoHideFeedChrome by remember { mutableStateOf(interfacePrefs.isFeedChromeAutoHideEnabled()) }
     var notifFeedStyle by remember { mutableStateOf(interfacePrefs.getNotificationFeedStyle()) }
@@ -452,38 +453,52 @@ fun InterfaceScreen(
                 }
             }
             Spacer(Modifier.height(12.dp))
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.settings_home_strip_title), style = MaterialTheme.typography.bodyMedium)
-                Text(
-                    stringResource(R.string.settings_home_strip_summary),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(8.dp))
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    InterfacePreferences.HomeMediaStripMode.values().forEachIndexed { index, mode ->
-                        SegmentedButton(
-                            selected = homeMediaStripMode == mode,
-                            onClick = {
-                                homeMediaStripMode = mode
-                                interfacePrefs.setHomeMediaStripMode(mode)
-                                onChanged()
-                            },
-                            shape = SegmentedButtonDefaults.itemShape(index = index, count = 3)
-                        ) {
-                            Text(
-                                stringResource(
-                                    when (mode) {
-                                        InterfacePreferences.HomeMediaStripMode.STORIES -> R.string.settings_home_strip_stories
-                                        InterfacePreferences.HomeMediaStripMode.LIVE_STREAMS -> R.string.settings_home_strip_live
-                                        InterfacePreferences.HomeMediaStripMode.NONE -> R.string.settings_home_strip_none
-                                    }
-                                ),
-                                maxLines = 1
-                            )
-                        }
-                    }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(stringResource(R.string.settings_stories_hidden), style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        stringResource(R.string.settings_stories_hidden_summary),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
+                Switch(
+                    checked = storiesHidden,
+                    onCheckedChange = {
+                        storiesHidden = it
+                        interfacePrefs.setStoriesHidden(it)
+                        if (!it) liveStreamsHidden = true
+                        onChanged()
+                    },
+                    colors = wispSwitchColors()
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(stringResource(R.string.settings_hide_live_streams), style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        stringResource(R.string.settings_hide_live_streams_description),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = liveStreamsHidden,
+                    onCheckedChange = {
+                        liveStreamsHidden = it
+                        interfacePrefs.setLiveStreamsHidden(it)
+                        if (!it) storiesHidden = true
+                        onChanged()
+                    },
+                    colors = wispSwitchColors()
+                )
             }
 
             Spacer(Modifier.height(12.dp))
