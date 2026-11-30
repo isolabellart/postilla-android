@@ -132,8 +132,28 @@ class InterfacePreferences(context: Context) {
     fun isZapBoltIcon(): Boolean = prefs.getBoolean("zap_bolt_icon", false)
     fun setZapBoltIcon(enabled: Boolean) = prefs.edit().putBoolean("zap_bolt_icon", enabled).apply()
 
-    fun isLiveStreamsHidden(): Boolean = prefs.getBoolean("live_streams_hidden", false)
-    fun setLiveStreamsHidden(hidden: Boolean) = prefs.edit().putBoolean("live_streams_hidden", hidden).apply()
+    /** Preserve the previous home-strip selection when upgrading older installs. */
+    fun isStoriesHidden(): Boolean = prefs.getBoolean(
+        KEY_STORIES_HIDDEN,
+        getHomeMediaStripMode() != HomeMediaStripMode.STORIES
+    )
+
+    fun setStoriesHidden(hidden: Boolean) {
+        val edit = prefs.edit().putBoolean(KEY_STORIES_HIDDEN, hidden)
+        if (!hidden) edit.putBoolean(KEY_LIVE_STREAMS_HIDDEN, true)
+        edit.apply()
+    }
+
+    fun isLiveStreamsHidden(): Boolean = prefs.getBoolean(
+        KEY_LIVE_STREAMS_HIDDEN,
+        getHomeMediaStripMode() != HomeMediaStripMode.LIVE_STREAMS
+    )
+
+    fun setLiveStreamsHidden(hidden: Boolean) {
+        val edit = prefs.edit().putBoolean(KEY_LIVE_STREAMS_HIDDEN, hidden)
+        if (!hidden) edit.putBoolean(KEY_STORIES_HIDDEN, true)
+        edit.apply()
+    }
 
     /** Missing preference means Stories: show the feature on first upgrade. */
     fun getHomeMediaStripMode(): HomeMediaStripMode =
@@ -239,6 +259,8 @@ class InterfacePreferences(context: Context) {
         const val KEY_NOTIFICATION_FEED_STYLE = "notification_feed_style"
         const val KEY_DRAWER_ON_RIGHT = "drawer_on_right"
         const val KEY_HOME_MEDIA_STRIP_MODE = "home_media_strip_mode"
+        const val KEY_STORIES_HIDDEN = "stories_hidden"
+        const val KEY_LIVE_STREAMS_HIDDEN = "live_streams_hidden"
         private const val KEY_LEGACY_DM_ENABLED = "legacy_dm_enabled"
     }
 
