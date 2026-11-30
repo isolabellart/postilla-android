@@ -36,6 +36,16 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.outlined.PersonAdd
+import androidx.compose.material.icons.outlined.PersonRemove
+import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.PlaylistAdd
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.DataObject
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MoreVert
@@ -443,6 +453,7 @@ fun GalleryCard(
                     if (!isOwnEvent) {
                         DropdownMenuItem(
                             text = { Text(if (isFollowingAuthor) stringResource(R.string.btn_unfollow) else stringResource(R.string.btn_follow)) },
+                            leadingIcon = { Icon(if (isFollowingAuthor) Icons.Outlined.PersonRemove else Icons.Outlined.PersonAdd, contentDescription = null) },
                             onClick = {
                                 menuExpanded = false
                                 onFollowAuthor()
@@ -450,6 +461,7 @@ fun GalleryCard(
                         )
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.btn_block)) },
+                            leadingIcon = { Icon(Icons.Outlined.Block, contentDescription = null) },
                             onClick = {
                                 menuExpanded = false
                                 onBlockAuthor()
@@ -458,6 +470,7 @@ fun GalleryCard(
                     }
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.btn_add_to_list)) },
+                        leadingIcon = { Icon(Icons.Outlined.PlaylistAdd, contentDescription = null) },
                         onClick = {
                             menuExpanded = false
                             onAddToList()
@@ -467,6 +480,7 @@ fun GalleryCard(
                         if (Nip71.isAddressableVideo(event) && onEditVideo != null) {
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.video_edit_action)) },
+                                leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null) },
                                 onClick = {
                                     menuExpanded = false
                                     onEditVideo()
@@ -475,6 +489,7 @@ fun GalleryCard(
                         }
                         DropdownMenuItem(
                             text = { Text(if (isPinned) stringResource(R.string.btn_unpin_from_profile) else stringResource(R.string.btn_pin_to_profile)) },
+                            leadingIcon = { Icon(Icons.Outlined.PushPin, contentDescription = null) },
                             onClick = {
                                 menuExpanded = false
                                 onPin()
@@ -482,6 +497,7 @@ fun GalleryCard(
                         )
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.btn_delete)) },
+                            leadingIcon = { Icon(Icons.Outlined.DeleteOutline, contentDescription = null) },
                             onClick = {
                                 menuExpanded = false
                                 onDelete()
@@ -490,6 +506,7 @@ fun GalleryCard(
                     }
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.btn_share)) },
+                        leadingIcon = { Icon(Icons.Outlined.Share, contentDescription = null) },
                         onClick = {
                             menuExpanded = false
                             try {
@@ -505,6 +522,7 @@ fun GalleryCard(
                     )
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.btn_copy_note_id)) },
+                        leadingIcon = { Icon(Icons.Outlined.Link, contentDescription = null) },
                         onClick = {
                             menuExpanded = false
                             try {
@@ -520,6 +538,7 @@ fun GalleryCard(
                     )
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.btn_copy_note_json)) },
+                        leadingIcon = { Icon(Icons.Outlined.DataObject, contentDescription = null) },
                         onClick = {
                             menuExpanded = false
                             clipboardManager.setText(AnnotatedString(event.toJson()))
