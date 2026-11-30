@@ -7,6 +7,8 @@ import com.darkwisp.app.nostr.ClientMessage
 import com.darkwisp.app.nostr.Filter
 import com.darkwisp.app.nostr.LocalSigner
 import com.darkwisp.app.nostr.Nip09
+import com.darkwisp.app.nostr.Nip17
+import com.darkwisp.app.nostr.StoryViewReceipt
 import com.darkwisp.app.nostr.NostrEvent
 import com.darkwisp.app.nostr.NostrSigner
 import com.darkwisp.app.nostr.Stories
@@ -63,6 +65,8 @@ data class TrackedOwnStory(
     val remainingHosts: List<String> = emptyList()
 )
 
+data class StoryViewer(val pubkey: String, val viewedAt: Long)
+
 class StoryRepository(
     context: Context,
     initialPubkeyHex: String?,
@@ -76,6 +80,13 @@ class StoryRepository(
     private val cleanupRecords = LinkedHashMap<String, CleanupRecord>()
     private val cleanupMutex = Mutex()
     private val cleanupBusy = AtomicBoolean(false)
+    private val viewLock = Any()
+    private val viewReceiptMutex = Mutex()
+    private val viewersByStory = LinkedHashMap<String, LinkedHashMap<String, Long>>()
+    private val heldViewersByStory = LinkedHashMap<String, LinkedHashMap<String, Long>>()
+    private val sentViewReceiptIds = LinkedHashSet<String>()
+    private val pendingViewReceipts = LinkedHashMap<String, LinkedHashMap<String, Long>>()
+    @Volatile private var viewReceiptSender: (suspend (String, List<String>) -> Boolean)? = null
 
     @Volatile
     var currentUserPubkey: String? = initialPubkeyHex
@@ -83,12 +94,24 @@ class StoryRepository(
 
     private var seenPrefs: SharedPreferences = openSeenPrefs(initialPubkeyHex)
     private var cleanupPrefs: SharedPreferences = openCleanupPrefs(initialPubkeyHex)
+    private var viewPrefs: SharedPreferences = openViewPrefs(initialPubkeyHex)
+    private val viewSettingsPrefs = appContext.getSharedPreferences("wisp_settings", Context.MODE_PRIVATE)
+    private val viewSettingsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == KEY_STORY_VIEW_RECEIPTS_ENABLED && !interfacePrefs.isStoryViewReceiptsEnabled()) {
+            synchronized(viewLock) {
+                pendingViewReceipts.clear()
+                saveStoryViewsLocked()
+            }
+        }
+    }
 
     private val _storyGroups = MutableStateFlow<List<StoryAuthorGroup>>(emptyList())
     val storyGroups: StateFlow<List<StoryAuthorGroup>> = _storyGroups.asStateFlow()
 
     private val _trackedOwnStories = MutableStateFlow<List<TrackedOwnStory>>(emptyList())
     val trackedOwnStories: StateFlow<List<TrackedOwnStory>> = _trackedOwnStories.asStateFlow()
+    private val _storyViews = MutableStateFlow<Map<String, List<StoryViewer>>>(emptyMap())
+    val storyViews: StateFlow<Map<String, List<StoryViewer>>> = _storyViews.asStateFlow()
 
     private data class CleanupRecord(
         val id: String,
@@ -163,8 +186,218 @@ class StoryRepository(
         }
     }
 
+
     init {
+        viewSettingsPrefs.registerOnSharedPreferenceChangeListener(viewSettingsListener)
         loadFromPrefs()
+        loadStoryViews()
+    }
+
+    fun setStoryViewReceiptSender(sender: suspend (authorPubkey: String, storyIds: List<String>) -> Boolean) {
+        viewReceiptSender = sender
+    }
+
+    /** Persist the receipt before delivery; failed batches stay queued for the next Story view. */
+    suspend fun reportStoryViewed(story: StoryItem) {
+        val owner = currentUserPubkey ?: return
+        if (story.author == owner || !Stories.HEX_64.matches(story.id) ||
+            !Stories.HEX_64.matches(story.author)) return
+        if (!interfacePrefs.isStoryViewReceiptsEnabled()) {
+            clearPendingViewReceipts()
+            return
+        }
+        synchronized(viewLock) {
+            pruneViewReceiptQueueLocked(System.currentTimeMillis() / 1000L)
+            if (story.id !in sentViewReceiptIds) {
+                val queue = pendingViewReceipts.getOrPut(story.author) { LinkedHashMap() }
+                if (story.id !in queue && pendingViewReceipts.values.sumOf { it.size } < MAX_PENDING_VIEW_RECEIPTS) {
+                    queue[story.id] = System.currentTimeMillis() / 1000L
+                }
+                saveStoryViewsLocked()
+            }
+        }
+        flushViewReceipts(story.author)
+    }
+
+    private suspend fun flushViewReceipts(authorPubkey: String) {
+        viewReceiptMutex.withLock {
+            while (interfacePrefs.isStoryViewReceiptsEnabled()) {
+                val batch = synchronized(viewLock) {
+                    pruneViewReceiptQueueLocked(System.currentTimeMillis() / 1000L)
+                    pendingViewReceipts[authorPubkey]?.keys?.take(StoryViewReceipt.MAX_STORY_IDS).orEmpty()
+                }
+                if (batch.isEmpty()) break
+                val sender = viewReceiptSender ?: break
+                val delivered = runCatching { sender(authorPubkey, batch) }.getOrDefault(false)
+                if (!delivered) break
+                synchronized(viewLock) {
+                    val remaining = pendingViewReceipts[authorPubkey]
+                    batch.forEach { storyId ->
+                        if (remaining?.remove(storyId) != null) sentViewReceiptIds.add(storyId)
+                    }
+                    if (remaining.isNullOrEmpty()) pendingViewReceipts.remove(authorPubkey)
+                    while (sentViewReceiptIds.size > MAX_SENT_VIEW_RECEIPTS) {
+                        sentViewReceiptIds.remove(sentViewReceiptIds.first())
+                    }
+                    saveStoryViewsLocked()
+                }
+            }
+        }
+    }
+
+    private fun clearPendingViewReceipts() {
+        synchronized(viewLock) {
+            if (pendingViewReceipts.isNotEmpty()) {
+                pendingViewReceipts.clear()
+                saveStoryViewsLocked()
+            }
+        }
+    }
+
+    /** Accept only decrypted private kind-1417 receipts addressed to this account. */
+    fun ingestStoryView(rumor: Nip17.Rumor): Boolean {
+        val owner = currentUserPubkey ?: return false
+        val receipt = StoryViewReceipt.parse(rumor, owner) ?: return false
+        if (muteRepo?.isBlocked(receipt.viewerPubkey) == true) return false
+        var changed = false
+        synchronized(viewLock) {
+            pruneViewReceiptQueueLocked(System.currentTimeMillis() / 1000L)
+            receipt.storyIds.forEach { storyId ->
+                val ownCreatedAt = ownStoryCreatedAt(storyId)
+                when {
+                    ownCreatedAt != null && receipt.viewedAt >= ownCreatedAt ->
+                        changed = recordStoryViewerLocked(storyId, receipt.viewerPubkey, receipt.viewedAt) || changed
+                    ownCreatedAt == null && deletedEventsRepo?.isDeleted(storyId) != true ->
+                        changed = holdStoryViewerLocked(storyId, receipt.viewerPubkey, receipt.viewedAt) || changed
+                }
+            }
+            if (changed) saveStoryViewsLocked()
+        }
+        return changed
+    }
+
+    fun viewersForStory(storyId: String): List<StoryViewer> = _storyViews.value[storyId].orEmpty()
+
+    private fun ownStoryCreatedAt(storyId: String): Long? {
+        storiesById[storyId]?.takeIf { it.author == currentUserPubkey }?.let { return it.createdAt }
+        return synchronized(cleanupRecords) {
+            cleanupRecords[storyId]?.story?.takeIf { it.author == currentUserPubkey }?.createdAt
+        }
+    }
+
+    private fun recordStoryViewerLocked(storyId: String, viewer: String, viewedAt: Long): Boolean {
+        val entries = viewersByStory.getOrPut(storyId) { LinkedHashMap() }
+        if (viewer in entries || entries.size >= MAX_VIEWERS_PER_STORY) return false
+        entries[viewer] = viewedAt
+        publishStoryViewsLocked()
+        return true
+    }
+
+    private fun holdStoryViewerLocked(storyId: String, viewer: String, viewedAt: Long): Boolean {
+        val entries = heldViewersByStory.getOrPut(storyId) { LinkedHashMap() }
+        if (viewer in entries) return false
+        val total = heldViewersByStory.values.sumOf { it.size }
+        val perViewer = heldViewersByStory.values.count { viewer in it }
+        if (total >= MAX_HELD_STORY_VIEWS || perViewer >= MAX_HELD_PER_VIEWER) return false
+        entries[viewer] = viewedAt
+        return true
+    }
+
+    private fun verifyHeldStoryViews(story: StoryItem) {
+        if (story.author != currentUserPubkey) return
+        synchronized(viewLock) {
+            val pending = heldViewersByStory.remove(story.id) ?: return
+            pending.forEach { (viewer, at) ->
+                if (at >= story.createdAt) recordStoryViewerLocked(story.id, viewer, at)
+            }
+            saveStoryViewsLocked()
+        }
+    }
+
+    private fun publishStoryViewsLocked() {
+        _storyViews.value = viewersByStory.mapValues { (_, entries) ->
+            entries.map { (pubkey, at) -> StoryViewer(pubkey, at) }.sortedByDescending { it.viewedAt }
+        }
+    }
+
+    private fun pruneViewReceiptQueueLocked(nowSeconds: Long) {
+        val cutoff = nowSeconds - StoryViewReceipt.RETENTION_SECONDS
+        viewersByStory.values.forEach { it.entries.removeAll { entry -> entry.value < cutoff } }
+        viewersByStory.entries.removeAll { it.value.isEmpty() }
+        heldViewersByStory.values.forEach { it.entries.removeAll { entry -> entry.value < cutoff } }
+        heldViewersByStory.entries.removeAll { it.value.isEmpty() }
+        pendingViewReceipts.values.forEach { it.entries.removeAll { entry -> entry.value < cutoff } }
+        pendingViewReceipts.entries.removeAll { it.value.isEmpty() }
+        if (viewersByStory.size > MAX_STORY_VIEW_ITEMS) {
+            val keep = viewersByStory.entries.sortedByDescending { it.value.values.maxOrNull() ?: 0L }
+                .take(MAX_STORY_VIEW_ITEMS).map { it.key }.toSet()
+            viewersByStory.keys.retainAll(keep)
+        }
+        while (pendingViewReceipts.values.sumOf { it.size } > MAX_PENDING_VIEW_RECEIPTS) {
+            val oldest = pendingViewReceipts.flatMap { (author, entries) ->
+                entries.map { Triple(author, it.key, it.value) }
+            }.minByOrNull { it.third } ?: break
+            pendingViewReceipts[oldest.first]?.remove(oldest.second)
+            if (pendingViewReceipts[oldest.first].isNullOrEmpty()) pendingViewReceipts.remove(oldest.first)
+        }
+    }
+
+    private fun loadStoryViews() {
+        synchronized(viewLock) {
+            viewersByStory.clear()
+            heldViewersByStory.clear()
+            sentViewReceiptIds.clear()
+            pendingViewReceipts.clear()
+            val raw = viewPrefs.getString(KEY_STORY_VIEWS_JSON, null)
+            if (!raw.isNullOrBlank()) runCatching {
+                val root = JSONObject(raw)
+                fun readEntries(container: JSONObject?, target: LinkedHashMap<String, LinkedHashMap<String, Long>>) {
+                    if (container == null) return
+                    val keys = container.keys()
+                    while (keys.hasNext()) {
+                        val storyId = keys.next().lowercase()
+                        if (!Stories.HEX_64.matches(storyId)) continue
+                        val entries = container.optJSONObject(storyId) ?: continue
+                        val viewers = entries.keys()
+                        while (viewers.hasNext()) {
+                            val pubkey = viewers.next().lowercase()
+                            val at = entries.optLong(pubkey, 0L)
+                            if (Stories.HEX_64.matches(pubkey) && at > 0L) {
+                                target.getOrPut(storyId) { LinkedHashMap() }[pubkey] = at
+                            }
+                        }
+                    }
+                }
+                readEntries(root.optJSONObject("views"), viewersByStory)
+                readEntries(root.optJSONObject("held"), heldViewersByStory)
+                readEntries(root.optJSONObject("pending"), pendingViewReceipts)
+                root.optJSONArray("sent")?.let { sent ->
+                    for (i in 0 until sent.length()) {
+                        sent.optString(i).lowercase().takeIf { Stories.HEX_64.matches(it) }?.let(sentViewReceiptIds::add)
+                    }
+                }
+            }
+            pruneViewReceiptQueueLocked(System.currentTimeMillis() / 1000L)
+            publishStoryViewsLocked()
+            saveStoryViewsLocked()
+        }
+    }
+
+    private fun saveStoryViewsLocked() {
+        fun writeEntries(source: Map<String, Map<String, Long>>): JSONObject = JSONObject().apply {
+            source.forEach { (storyId, entries) ->
+                val item = JSONObject()
+                entries.forEach { (pubkey, at) -> item.put(pubkey, at) }
+                put(storyId, item)
+            }
+        }
+        val root = JSONObject()
+            .put("version", 1)
+            .put("views", writeEntries(viewersByStory))
+            .put("held", writeEntries(heldViewersByStory))
+            .put("pending", writeEntries(pendingViewReceipts))
+            .put("sent", JSONArray(sentViewReceiptIds.toList()))
+        viewPrefs.edit().putString(KEY_STORY_VIEWS_JSON, root.toString()).apply()
     }
 
     fun reload(newPubkey: String?) {
@@ -174,7 +407,16 @@ class StoryRepository(
         synchronized(cleanupRecords) { cleanupRecords.clear() }
         seenPrefs = openSeenPrefs(newPubkey)
         cleanupPrefs = openCleanupPrefs(newPubkey)
+        viewPrefs = openViewPrefs(newPubkey)
+        synchronized(viewLock) {
+            viewersByStory.clear()
+            heldViewersByStory.clear()
+            sentViewReceiptIds.clear()
+            pendingViewReceipts.clear()
+            publishStoryViewsLocked()
+        }
         loadFromPrefs()
+        loadStoryViews()
         rebuildGroups()
         publishCleanupState()
     }
@@ -190,6 +432,7 @@ class StoryRepository(
             // Expired own stories are tracked too, so a story published from another
             // device (or by MiaLuna) is still taken down once its 24 hours are over.
             trackOwnStory(story, explicitKeep = if (story.asksToBeKept) true else null)
+            verifyHeldStoryViews(story)
         }
 
         val now = System.currentTimeMillis() / 1000L
@@ -216,6 +459,14 @@ class StoryRepository(
                 groupsDirty = true
             }
             if (isOwnDeletion) {
+                synchronized(viewLock) {
+                    viewersByStory.remove(id)
+                    heldViewersByStory.remove(id)
+                    pendingViewReceipts.values.forEach { it.remove(id) }
+                    pendingViewReceipts.entries.removeAll { it.value.isEmpty() }
+                    publishStoryViewsLocked()
+                    saveStoryViewsLocked()
+                }
                 synchronized(cleanupRecords) {
                     cleanupRecords[id]?.let { rec ->
                         if (rec.event.pubkey == deletionEvent.pubkey && !rec.relaysDone) {
@@ -779,10 +1030,23 @@ class StoryRepository(
         return appContext.getSharedPreferences("wisp_story_cleanup_$suffix", Context.MODE_PRIVATE)
     }
 
+    private fun openViewPrefs(pubkeyHex: String?): SharedPreferences {
+        val suffix = pubkeyHex?.take(16) ?: "anon"
+        return appContext.getSharedPreferences("wisp_story_views_$suffix", Context.MODE_PRIVATE)
+    }
+
     companion object {
         private const val TAG = "StoryRepo"
         private const val KEY_SEEN_SET = "seen_ids"
         private const val KEY_CLEANUP_JSON = "records"
+        private const val KEY_STORY_VIEWS_JSON = "receipts"
+        private const val KEY_STORY_VIEW_RECEIPTS_ENABLED = "story_view_receipts_enabled"
+        private const val MAX_STORY_VIEW_ITEMS = 400
+        private const val MAX_VIEWERS_PER_STORY = 2000
+        private const val MAX_HELD_STORY_VIEWS = 600
+        private const val MAX_HELD_PER_VIEWER = 60
+        private const val MAX_PENDING_VIEW_RECEIPTS = 400
+        private const val MAX_SENT_VIEW_RECEIPTS = 800
         private const val MAX_SEEN_IDS = 1000
         private const val MAX_CLEANUP_ENTRIES = 200
         private const val MAX_ATTEMPTS = 8
