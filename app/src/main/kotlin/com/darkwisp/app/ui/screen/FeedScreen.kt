@@ -165,6 +165,9 @@ import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Tag
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.Schedule
 import com.darkwisp.app.ui.component.PostillaBrandMark
 import com.darkwisp.app.ui.component.PostillaWordmark
 import androidx.compose.material.icons.outlined.Repeat
@@ -1085,6 +1088,7 @@ fun FeedScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 },
+                                leadingIcon = { Icon(Icons.Outlined.Hub, contentDescription = null) },
                                 onClick = {}
                             )
                         } else {
@@ -3261,6 +3265,7 @@ private fun NewNotesButton(
             ) {
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.new_notes_hide_temporary)) },
+                    leadingIcon = { Icon(Icons.Outlined.VisibilityOff, contentDescription = null) },
                     onClick = {
                         showMenu = false
                         onHide(false)
@@ -3268,6 +3273,7 @@ private fun NewNotesButton(
                 )
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.new_notes_hide_forever)) },
+                    leadingIcon = { Icon(Icons.Outlined.Block, contentDescription = null) },
                     onClick = {
                         showMenu = false
                         onHide(true)
@@ -3374,6 +3380,7 @@ private fun TrendingFilterBar(
                             TrendingTimeframe.entries.forEach { t ->
                                 DropdownMenuItem(
                                     text = { Text(t.label) },
+                                    leadingIcon = { Icon(Icons.Outlined.Schedule, contentDescription = null) },
                                     onClick = {
                                         showTimeframeDropdown = false
                                         onTimeframeChange(t)
