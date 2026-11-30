@@ -171,7 +171,18 @@ fun StoryViewerDialog(
         eventRepo.storyRepo?.storyViews ?: flowOf(emptyMap<String, List<com.darkwisp.app.repo.StoryViewer>>())
     }
     val storyViews by storyViewsFlow.collectAsState(initial = emptyMap())
-    val viewers = storyViews[story.id].orEmpty()
+    val profileVersion by eventRepo.statusVersion.collectAsState()
+    val viewers = remember(storyViews[story.id], profileVersion) { storyViews[story.id].orEmpty() }
+
+    LaunchedEffect(showStoryViewers, viewers) {
+        if (showStoryViewers) {
+            viewers.forEach { viewer ->
+                if (eventRepo.getProfileData(viewer.pubkey) == null) {
+                    eventRepo.requestProfileIfMissing(viewer.pubkey)
+                }
+            }
+        }
+    }
 
     fun advanceNext() {
         if (safeStoryIndex < currentGroup.stories.lastIndex) {
