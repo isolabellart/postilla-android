@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -599,6 +600,7 @@ private fun RelaySelector(
             // Default search relay
             DropdownMenuItem(
                 text = { Text(SearchViewModel.DEFAULT_SEARCH_RELAY.removePrefix("wss://")) },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                 onClick = {
                     onSelectDefault()
                     expanded = false
@@ -619,6 +621,7 @@ private fun RelaySelector(
                             overflow = TextOverflow.Ellipsis
                         )
                     },
+                    leadingIcon = { Icon(Icons.Default.Hub, contentDescription = null) },
                     trailingIcon = {
                         IconButton(
                             onClick = { onRemoveRelay(url) },
@@ -643,6 +646,7 @@ private fun RelaySelector(
             // All relays option
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.tab_all_relays)) },
+                leadingIcon = { Icon(Icons.Default.Tune, contentDescription = null) },
                 onClick = {
                     onSelectAllRelays()
                     expanded = false
