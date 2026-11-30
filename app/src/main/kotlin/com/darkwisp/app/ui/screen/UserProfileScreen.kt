@@ -222,7 +222,8 @@ fun UserProfileScreen(
     onReactStory: ((NostrEvent, String) -> Unit)? = null,
     onQuickReplyStory: ((String, String) -> Unit)? = null,
     onDeleteStory: (suspend (String) -> Result<Boolean>)? = null,
-    onToggleKeepStory: ((String, Boolean?) -> Unit)? = null
+    onToggleKeepStory: ((String, Boolean?) -> Unit)? = null,
+    onShareAsStory: ((NostrEvent) -> Unit)? = null
 ) {
     val resolvedEmojisState = rememberUpdatedState(resolvedEmojis)
     val unicodeEmojisState = rememberUpdatedState(unicodeEmojis)
@@ -984,6 +985,7 @@ fun UserProfileScreen(
                                 event = event,
                                 profile = eventProfile,
                                 onReply = { onReply(event) },
+                                onShareAsStory = onShareAsStory?.let { share -> { share(event) } },
                                 onNavigateToProfile = onNavigateToProfile,
                                 onNoteClick = { handleProfileNoteClick(event) },
                                 onQuotedNoteClick = onQuotedNoteClick,
@@ -1087,6 +1089,7 @@ fun UserProfileScreen(
                                     event = event,
                                     profile = if (repostPubkey != null) eventRepo?.getProfileData(event.pubkey) else profile,
                                     onReply = { onReply(event) },
+                                    onShareAsStory = onShareAsStory?.let { share -> { share(event) } },
                                     onProfileClick = { onNavigateToProfile?.invoke(event.pubkey) },
                                     onNavigateToProfile = onNavigateToProfile,
                                     onNoteClick = { handleProfileNoteClick(event) },
@@ -1352,6 +1355,7 @@ fun UserProfileScreen(
                                 event = event,
                                 profile = profile,
                                 onReply = { onReply(event) },
+                                onShareAsStory = onShareAsStory?.let { share -> { share(event) } },
                                 onNavigateToProfile = onNavigateToProfile,
                                 onNoteClick = { handleProfileNoteClick(event) },
                                 onQuotedNoteClick = onQuotedNoteClick,
