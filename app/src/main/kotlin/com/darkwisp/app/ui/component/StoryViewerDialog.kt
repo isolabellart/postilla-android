@@ -20,12 +20,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -36,6 +39,7 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.ElectricBolt
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -49,6 +53,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -85,6 +90,7 @@ import com.darkwisp.app.relay.HttpClientFactory
 import com.darkwisp.app.repo.EventRepository
 import com.darkwisp.app.repo.StoryAuthorGroup
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import androidx.compose.ui.res.stringResource
@@ -144,6 +150,8 @@ fun StoryViewerDialog(
     var floatingEmoji by remember { mutableStateOf<String?>(null) }
     val floatOffset = remember { Animatable(0f) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var showStoryViewers by remember(story.id) { mutableStateOf(false) }
+    var mediaReady by remember(story.id) { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     var deleteError by remember { mutableStateOf<String?>(null) }
     val deleteFailedText = stringResource(R.string.story_delete_failed)
@@ -159,6 +167,11 @@ fun StoryViewerDialog(
 
     val profile = remember(currentGroup.pubkey) { eventRepo.getProfileData(currentGroup.pubkey) }
     val isOwn = currentUserPubkey != null && currentGroup.pubkey == currentUserPubkey
+    val storyViewsFlow = remember(eventRepo.storyRepo) {
+        eventRepo.storyRepo?.storyViews ?: flowOf(emptyMap<String, List<com.darkwisp.app.repo.StoryViewer>>())
+    }
+    val storyViews by storyViewsFlow.collectAsState(initial = emptyMap())
+    val viewers = storyViews[story.id].orEmpty()
 
     fun advanceNext() {
         if (safeStoryIndex < currentGroup.stories.lastIndex) {
@@ -185,6 +198,15 @@ fun StoryViewerDialog(
 
     LaunchedEffect(story.id) {
         onMarkSeen(story.id)
+    }
+
+    // Send only after media is actually available and remains visible briefly.
+    // Sensitive media, paused playback and the owner's own Stories are excluded.
+    LaunchedEffect(story.id, paused, revealSensitive, canLoadMedia, mediaReady, currentUserPubkey) {
+        if (!isOwn && !paused && revealSensitive && canLoadMedia && mediaReady) {
+            delay(1_200L)
+            eventRepo.storyRepo?.reportStoryViewed(story)
+        }
     }
 
     // Photo playback timer; video progress is driven by ExoPlayer
@@ -282,7 +304,8 @@ fun StoryViewerDialog(
                                 paused = paused || confirmDelete,
                                 onProgress = { progress = it },
                                 onEnded = { advanceNext() },
-                                onAspect = { loadedAspect = it }
+                                onAspect = { loadedAspect = it },
+                                onReady = { mediaReady = true }
                             )
                         } else if (com.darkwisp.app.nostr.Stories.isUsableStoryMediaUrl(story.media.url)) {
                             AsyncImage(
@@ -292,6 +315,7 @@ fun StoryViewerDialog(
                                 onSuccess = { state ->
                                     val size = state.painter.intrinsicSize
                                     if (size.width > 0f && size.height > 0f) loadedAspect = size.width / size.height
+                                    mediaReady = true
                                 },
                                 modifier = Modifier.fillMaxSize()
                             )
@@ -412,6 +436,22 @@ fun StoryViewerDialog(
                             }
                         }
                         if (isOwn) {
+                            Row(
+                                modifier = Modifier.clip(CircleShape).clickable {
+                                    paused = true
+                                    showStoryViewers = true
+                                }.padding(horizontal = 7.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    Icons.Outlined.Visibility,
+                                    contentDescription = stringResource(R.string.story_views_button),
+                                    tint = Color.White,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(viewers.size.toString(), color = Color.White, style = MaterialTheme.typography.labelMedium)
+                            }
                             IconButton(
                                 onClick = {
                                     val next = !keptLocally
@@ -577,6 +617,50 @@ fun StoryViewerDialog(
                 }
             }
 
+            if (showStoryViewers) {
+                AlertDialog(
+                    onDismissRequest = { showStoryViewers = false; paused = false },
+                    title = { Text(stringResource(R.string.story_views_title, viewers.size)) },
+                    text = {
+                        if (viewers.isEmpty()) {
+                            Text(stringResource(R.string.story_views_empty))
+                        } else {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().heightIn(max = 340.dp).verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                viewers.forEach { viewer ->
+                                    val viewerProfile = eventRepo.getProfileData(viewer.pubkey)
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        ProfilePicture(url = viewerProfile?.picture, size = 36)
+                                        Spacer(Modifier.width(10.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                viewerProfile?.displayString ?: viewer.pubkey.take(12),
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                formatStoryRelativeAge(viewer.viewedAt),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                style = MaterialTheme.typography.bodySmall
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = { showStoryViewers = false; paused = false }) {
+                            Text(stringResource(R.string.btn_close))
+                        }
+                    }
+                )
+            }
+
             if (confirmDelete) {
                 AlertDialog(
                     onDismissRequest = { if (!deleting) confirmDelete = false },
@@ -624,7 +708,8 @@ private fun StoryVideoLayer(
     paused: Boolean,
     onProgress: (Float) -> Unit,
     onEnded: () -> Unit,
-    onAspect: (Float) -> Unit = {}
+    onAspect: (Float) -> Unit = {},
+    onReady: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val player = remember(url) {
@@ -654,6 +739,10 @@ private fun StoryVideoLayer(
 
     DisposableEffect(player) {
         val listener = object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_READY) onReady()
+            }
+
             override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
                 if (videoSize.width > 0 && videoSize.height > 0) {
                     onAspect(videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height)

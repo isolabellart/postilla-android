@@ -1638,6 +1638,13 @@
     <string name="story_share_copy_link">Copia link</string>
     <string name="story_share_sending">Invio dei messaggi NIP-17…</string>
     <string name="story_share_failed_recipients">Consegna non confermata per %1$d destinatari. Puoi riprovare.</string>
+    <string name="story_share_missing_dm_relays">Questa persona non ha pubblicato una lista di relay di ricezione NIP-17 (kind 10050), oppure nessuno dei relay indicati ha accettato il messaggio. Chiedile di configurare relay DM compatibili.</string>
+    <string name="story_share_delivery_unconfirmed">Nessun relay della lista di ricezione NIP-17 del destinatario ha confermato la consegna. Puoi copiare il link pubblico oppure chiedergli di controllare la configurazione dei relay DM.</string>
+    <string name="settings_story_view_receipts">Consenti agli altri di vedere quando guardo le Storie</string>
+    <string name="settings_story_view_receipts_description">Avvisa in privato l’autore di una Storia quando la visualizzi. Disattiva questa opzione per non inviare ricevute di visualizzazione.</string>
+    <string name="story_views_button">Visualizzazioni della storia</string>
+    <string name="story_views_title">Visto da %1$d</string>
+    <string name="story_views_empty">Nessuna visualizzazione ricevuta finora.</string>
     <string name="story_share_dm_story">Ti ha condiviso una storia:</string>
     <string name="story_share_dm_note">Ti ha condiviso una nota:</string>
     <string name="story_shared_preview">STORIA CONDIVISA</string>

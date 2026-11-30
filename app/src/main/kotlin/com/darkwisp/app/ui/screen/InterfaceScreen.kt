@@ -101,6 +101,7 @@ fun InterfaceScreen(
     var storiesHidden by remember { mutableStateOf(interfacePrefs.isStoriesHidden()) }
     var liveStreamsHidden by remember { mutableStateOf(interfacePrefs.isLiveStreamsHidden()) }
     var autoDeleteExpiredStories by remember { mutableStateOf(interfacePrefs.isAutoDeleteExpiredStories()) }
+    var storyViewReceiptsEnabled by remember { mutableStateOf(interfacePrefs.isStoryViewReceiptsEnabled()) }
     var autoHideFeedChrome by remember { mutableStateOf(interfacePrefs.isFeedChromeAutoHideEnabled()) }
     var notifFeedStyle by remember { mutableStateOf(interfacePrefs.getNotificationFeedStyle()) }
     var selectedLanguage by remember { mutableStateOf(interfacePrefs.getLanguage()) }
@@ -501,6 +502,29 @@ fun InterfaceScreen(
                 )
             }
 
+            Spacer(Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(stringResource(R.string.settings_story_view_receipts), style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        stringResource(R.string.settings_story_view_receipts_description),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = storyViewReceiptsEnabled,
+                    onCheckedChange = {
+                        storyViewReceiptsEnabled = it
+                        interfacePrefs.setStoryViewReceiptsEnabled(it)
+                        onChanged()
+                    },
+                    colors = wispSwitchColors()
+                )
+            }
             Spacer(Modifier.height(12.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),

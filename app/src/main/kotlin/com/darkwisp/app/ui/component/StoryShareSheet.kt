@@ -83,6 +83,7 @@ fun StoryShareSheet(
     var selectedPubkeys by remember(event.id) { mutableStateOf(emptySet<String>()) }
     var sentPubkeys by remember(event.id) { mutableStateOf(emptySet<String>()) }
     var failedPubkeys by remember(event.id) { mutableStateOf(emptySet<String>()) }
+    var failedReasons by remember(event.id) { mutableStateOf(emptyMap<String, String>()) }
     var sending by remember(event.id) { mutableStateOf(false) }
 
     val uniqueContacts = remember(contacts) { contacts.distinctBy { it.pubkey } }
@@ -233,11 +234,16 @@ fun StoryShareSheet(
             }
 
             if (failedPubkeys.isNotEmpty()) {
-                Text(
-                    text = stringResource(R.string.story_share_failed_recipients, failedPubkeys.size),
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodySmall
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = stringResource(R.string.story_share_failed_recipients, failedPubkeys.size),
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    failedReasons.values.firstOrNull()?.takeIf { it.isNotBlank() }?.let { reason ->
+                        Text(reason, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
             }
 
             Row(
@@ -260,10 +266,12 @@ fun StoryShareSheet(
                         scope.launch {
                             sending = true
                             failedPubkeys = emptySet()
+                            failedReasons = emptyMap()
                             val recipients = uniqueContacts.filter {
                                 it.pubkey in selectedPubkeys && it.pubkey !in sentPubkeys
                             }
                             val failed = mutableSetOf<String>()
+                            val reasons = mutableMapOf<String, String>()
                             for (contact in recipients) {
                                 val payload = buildString {
                                     if (message.isNotBlank()) {
@@ -285,9 +293,11 @@ fun StoryShareSheet(
                                     sentPubkeys = sentPubkeys + contact.pubkey
                                 } else {
                                     failed.add(contact.pubkey)
+                                    result.exceptionOrNull()?.message?.takeIf { it.isNotBlank() }?.let { reasons[contact.pubkey] = it }
                                 }
                             }
                             failedPubkeys = failed
+                            failedReasons = reasons
                             sending = false
                             if (failed.isEmpty() && selectedPubkeys.all { it in sentPubkeys }) {
                                 onDismiss()

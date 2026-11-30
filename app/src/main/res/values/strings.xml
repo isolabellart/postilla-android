@@ -1648,6 +1648,13 @@
     <string name="story_share_copy_link">Copy link</string>
     <string name="story_share_sending">Sending NIP-17 messages…</string>
     <string name="story_share_failed_recipients">Could not confirm delivery to %1$d recipient(s). You can retry.</string>
+    <string name="story_share_missing_dm_relays">This person has not published a NIP-17 inbox relay list (kind 10050), or none of their listed relays accepted the message. Ask them to configure compatible DM receiving relays.</string>
+    <string name="story_share_delivery_unconfirmed">No relay from the recipient’s NIP-17 inbox list confirmed delivery. You can copy the public link or ask them to check their DM relay setup.</string>
+    <string name="settings_story_view_receipts">Let others know when I view Stories</string>
+    <string name="settings_story_view_receipts_description">Privately notify a Story’s author when you view it. Turn this off to browse without sending view receipts.</string>
+    <string name="story_views_button">Story views</string>
+    <string name="story_views_title">Seen by %1$d</string>
+    <string name="story_views_empty">No views received yet.</string>
     <string name="story_share_dm_story">Shared a story with you:</string>
     <string name="story_share_dm_note">Shared a note with you:</string>
     <string name="story_shared_preview">SHARED STORY</string>
