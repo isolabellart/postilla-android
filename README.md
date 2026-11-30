@@ -27,6 +27,7 @@ Postilla is a mobile home for your Nostr identity. From one Android app you can:
 - **Message privately:** exchange encrypted direct messages, share media and translate conversations when needed.
 - **Explore the Marketplace:** browse products and services, publish listings, save favourites, comment and contact sellers.
 - **Use Lightning:** manage a wallet, send and receive payments, create a Lightning address and send Zaps.
+- **Create and share Stories:** publish temporary photo or video Stories with captions and text overlays, add profile notes to your Story, and share Stories or notes privately through NIP-17.
 - **Join communities:** discover and participate in NIP-29 groups and follow live activities.
 - **Stay in control:** manage accounts, keys, relays, privacy filters and optional Tor routing.
 
@@ -64,6 +65,17 @@ Postilla's visual language is editorial and understated: warm ivory, deep charco
 - Notifications, bookmarks, pinned notes, mute lists and custom lists/follow sets (NIP-51).
 - Draft creation and restoration using NIP-37.
 - Profile editing, NIP-05 verification, mentions, QR codes and NIP-19 identifiers.
+
+## Stories
+
+- Publish temporary photo and video Stories, with captions and text overlays.
+- Add a note to your own Story directly from its profile menu; this is available for ordinary profile notes as well as pinned notes.
+- Share a Story or a note with selected contacts through private NIP-17 messages. Recipients can open the original event from the tappable preview.
+- Story view receipts are sent privately rather than published as public feed events. They can be disabled in Settings; disabling them stops future receipts, but cannot recall receipts already delivered.
+- The viewer list may be incomplete: people who disable receipts, or use clients that do not support the MiaLuna-compatible receipt convention, will not appear.
+- Choose whether expired Stories are removed automatically or kept, and whether Stories or live streams appear in the home strip.
+
+Story events use the MiaLuna-compatible format (kind 1418), with a private view-receipt convention.
 
 ## Private messaging
 
@@ -244,6 +256,7 @@ Postilla è uno spazio mobile per la tua identità Nostr. Da un'unica app Androi
 - **Comunicare in privato:** scambiare messaggi diretti cifrati, condividere contenuti multimediali e tradurre le conversazioni quando serve.
 - **Esplorare il Marketplace:** consultare prodotti e servizi, pubblicare annunci, salvare i preferiti, commentare e contattare i venditori.
 - **Usare Lightning:** gestire un wallet, inviare e ricevere pagamenti, creare un indirizzo Lightning e inviare Zap.
+- **Creare e condividere Storie:** pubblicare Storie temporanee con foto o video, didascalie e testi sovrapposti, aggiungere note del profilo alla propria Storia e condividere Storie o note in privato tramite NIP-17.
 - **Entrare nelle comunità:** scoprire e frequentare gruppi NIP-29 e seguire attività in diretta.
 - **Mantenere il controllo:** gestire account, chiavi, relay, filtri per la privacy e instradamento opzionale tramite Tor.
 
@@ -281,6 +294,17 @@ Il linguaggio visivo di Postilla è editoriale e misurato: avorio caldo, antraci
 - Notifiche, segnalibri, note fissate, liste di silenziamento e liste personalizzate/insiemi di account seguiti (NIP-51).
 - Creazione e ripristino delle bozze tramite NIP-37.
 - Modifica del profilo, verifica NIP-05, menzioni, codici QR e identificativi NIP-19.
+
+## Storie
+
+- Pubblicare Storie temporanee con foto o video, didascalie e testi sovrapposti.
+- Aggiungere una nota alla propria Storia direttamente dal menu nel profilo; la funzione è disponibile anche per le normali note del profilo, non soltanto per quelle fissate.
+- Condividere una Storia o una nota con contatti selezionati tramite messaggi privati NIP-17. Chi riceve può aprire l'evento originale toccando l'anteprima.
+- Le ricevute di visualizzazione delle Storie vengono inviate in privato e non pubblicate nel feed. È possibile disattivarle dalle Impostazioni: in tal caso non verranno inviate nuove ricevute, mentre quelle già consegnate non possono essere richiamate.
+- L'elenco delle visualizzazioni può essere incompleto: non compariranno le persone che disattivano le ricevute o utilizzano client che non supportano la convenzione compatibile con MiaLuna.
+- È possibile scegliere se eliminare automaticamente le Storie scadute oppure conservarle e decidere se mostrare Storie o dirette nella fascia iniziale del feed.
+
+Gli eventi Storie utilizzano il formato compatibile con MiaLuna (kind 1418), con una convenzione privata per le ricevute di visualizzazione.
 
 ## Messaggistica privata
 
