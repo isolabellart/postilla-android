@@ -30,6 +30,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.CurrencyBitcoin
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -255,6 +256,7 @@ fun MarketplaceEditorScreen(
                                     MARKETPLACE_CURRENCY_CODES.forEach { code ->
                                         DropdownMenuItem(
                                             text = { Text(code) },
+                                            leadingIcon = { Icon(Icons.Outlined.CurrencyBitcoin, contentDescription = null) },
                                             onClick = {
                                                 currency = code
                                                 currencyMenuExpanded = false
