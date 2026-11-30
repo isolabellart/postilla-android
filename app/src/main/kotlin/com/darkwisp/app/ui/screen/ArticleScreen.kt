@@ -25,6 +25,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Translate
+import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.CircularProgressIndicator
@@ -235,6 +237,7 @@ fun ArticleScreen(
                             DropdownMenu(expanded = articleShareMenuExpanded, onDismissRequest = { articleShareMenuExpanded = false }) {
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.article_copy_link)) },
+                                    leadingIcon = { Icon(Icons.Outlined.Link, contentDescription = null) },
                                     onClick = {
                                         articleShareMenuExpanded = false
                                         val address = Nip19.naddrEncode(
@@ -248,6 +251,7 @@ fun ArticleScreen(
                                 )
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.article_share)) },
+                                    leadingIcon = { Icon(Icons.Filled.Share, contentDescription = null) },
                                     onClick = {
                                         articleShareMenuExpanded = false
                                         val address = Nip19.naddrEncode(
@@ -264,6 +268,7 @@ fun ArticleScreen(
                                 )
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.article_copy_text)) },
+                                    leadingIcon = { Icon(Icons.Outlined.ContentCopy, contentDescription = null) },
                                     onClick = {
                                         articleShareMenuExpanded = false
                                         val rawTitle = shareableArticle.tags.firstOrNull { it.size >= 2 && it[0] == "title" }?.get(1).orEmpty()
