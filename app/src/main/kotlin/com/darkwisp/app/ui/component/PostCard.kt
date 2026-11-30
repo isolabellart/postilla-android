@@ -553,14 +553,6 @@ fun PostCard(
                                 onPin()
                             }
                         )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.btn_delete), color = danger) },
-                            leadingIcon = { Icon(Icons.Outlined.DeleteOutline, contentDescription = null, tint = danger) },
-                            onClick = {
-                                menuExpanded = false
-                                showDeleteConfirm = true
-                            }
-                        )
                     }
                     if (isPublicBroadcastEvent) {
                         DropdownMenuItem(
@@ -662,6 +654,16 @@ fun PostCard(
                             }
                         }
                     )
+                    if (isOwnEvent) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.btn_delete), color = danger) },
+                            leadingIcon = { Icon(Icons.Outlined.DeleteOutline, contentDescription = null, tint = danger) },
+                            onClick = {
+                                menuExpanded = false
+                                showDeleteConfirm = true
+                            }
+                        )
+                    }
                 }
                 if (broadcastInProgress) {
                     AlertDialog(
