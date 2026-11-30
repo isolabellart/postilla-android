@@ -38,6 +38,12 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.outlined.PersonAdd
+import androidx.compose.material.icons.outlined.PersonRemove
+import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.CircularProgressIndicator
@@ -907,6 +913,7 @@ private fun LiveChatBubble(
                         val following = isFollowing?.invoke(message.senderPubkey) ?: false
                         DropdownMenuItem(
                             text = { Text(if (following) stringResource(R.string.btn_unfollow) else stringResource(R.string.btn_follow)) },
+                            leadingIcon = { Icon(if (following) Icons.Outlined.PersonRemove else Icons.Outlined.PersonAdd, contentDescription = null) },
                             onClick = {
                                 menuExpanded = false
                                 onFollowAuthor(message.senderPubkey)
@@ -916,6 +923,7 @@ private fun LiveChatBubble(
                     if (!isOwnMessage && onBlockAuthor != null) {
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.btn_block)) },
+                            leadingIcon = { Icon(Icons.Outlined.Block, contentDescription = null) },
                             onClick = {
                                 menuExpanded = false
                                 onBlockAuthor(message.senderPubkey)
@@ -924,6 +932,7 @@ private fun LiveChatBubble(
                     }
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.btn_share)) },
+                        leadingIcon = { Icon(Icons.Outlined.Share, contentDescription = null) },
                         onClick = {
                             menuExpanded = false
                             try {
@@ -939,6 +948,7 @@ private fun LiveChatBubble(
                     )
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.btn_copy_note_id)) },
+                        leadingIcon = { Icon(Icons.Outlined.Link, contentDescription = null) },
                         onClick = {
                             menuExpanded = false
                             try {
@@ -954,6 +964,7 @@ private fun LiveChatBubble(
                     )
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.btn_copy_note_json)) },
+                        leadingIcon = { Icon(Icons.Outlined.ContentCopy, contentDescription = null) },
                         onClick = {
                             menuExpanded = false
                             val event = eventRepo.getEvent(message.id)
@@ -964,6 +975,7 @@ private fun LiveChatBubble(
                     )
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.btn_copy_text)) },
+                        leadingIcon = { Icon(Icons.Outlined.ContentCopy, contentDescription = null) },
                         onClick = {
                             menuExpanded = false
                             clipboardManager.setText(AnnotatedString(message.content))
