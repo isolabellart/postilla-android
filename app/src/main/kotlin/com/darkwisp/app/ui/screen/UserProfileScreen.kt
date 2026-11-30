@@ -85,6 +85,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -139,6 +140,9 @@ import android.widget.Toast
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 private sealed class ProfileZapStatus {
     object Idle : ProfileZapStatus()
@@ -281,6 +285,8 @@ fun UserProfileScreen(
     }
     var showAuthorStoryViewer by remember { mutableStateOf(false) }
     val storyReplyPrefix = stringResource(R.string.story_reply_prefix)
+    val storyReferenceScope = rememberCoroutineScope()
+    val storyContext = LocalContext.current
     if (showAuthorStoryViewer && authorStoryGroup != null && storyRepo != null && eventRepo != null) {
         com.darkwisp.app.ui.component.StoryViewerDialog(
             groups = listOf(authorStoryGroup),
@@ -305,9 +311,31 @@ fun UserProfileScreen(
                 showAuthorStoryViewer = false
                 if (pk != profilePubkey) onNavigateToProfile?.invoke(pk)
             },
-            onOpenQuotedEvent = { eventId ->
+            onOpenQuotedEvent = { eventId, relayHint ->
                 showAuthorStoryViewer = false
-                onQuotedNoteClick?.invoke(eventId)
+                val repository = eventRepo
+                if (repository == null || repository.getEvent(eventId) != null) {
+                    onQuotedNoteClick?.invoke(eventId)
+                } else {
+                    repository.requestQuotedEvent(
+                        eventId = eventId,
+                        relayHints = listOfNotNull(relayHint)
+                    )
+                    storyReferenceScope.launch {
+                        val resolved = withTimeoutOrNull(12_000L) {
+                            repository.observeEvent(eventId).first { it != null }
+                        }
+                        if (resolved != null) {
+                            onQuotedNoteClick?.invoke(eventId)
+                        } else {
+                            Toast.makeText(
+                                storyContext,
+                                storyContext.getString(R.string.story_original_unavailable),
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    }
+                }
             },
             onDeleteStory = { storyId ->
                 onDeleteStory?.invoke(storyId) ?: Result.success(false)

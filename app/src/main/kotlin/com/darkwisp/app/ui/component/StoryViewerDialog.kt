@@ -311,7 +311,7 @@ fun StoryViewerDialog(
                                     .size(width = maxWidth * area.width.toFloat(), height = maxHeight * area.height.toFloat())
                                     .clickable {
                                         onDismiss()
-                                        onOpenQuotedEvent(postLink.eventId)
+                                        onOpenQuotedEvent(postLink.eventId, postLink.relay)
                                     }
                             )
                         }
