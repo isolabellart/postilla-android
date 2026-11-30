@@ -94,6 +94,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.darkwisp.app.nostr.NostrEvent
+import com.darkwisp.app.nostr.Nip71
 import com.darkwisp.app.nostr.Stories
 import com.darkwisp.app.nostr.StoryArea
 import com.darkwisp.app.nostr.StoryItem
@@ -196,8 +197,9 @@ fun StoryComposerDialog(
         val authorName = eventRepo.getProfileData(quoted.pubkey)?.displayString ?: quoted.pubkey.take(10)
         val photoUrl = extractStoryQuoteImageUrl(quoted)
         val photoPreview = photoUrl?.let { loadStoryQuotePreview(it) }
+        val quoteText = stripStoryMediaLinksForQuoteCard(quoted)
         val (cardBmp, cardBytes, area) = withContext(Dispatchers.Default) {
-            renderQuotedNoteCard(authorName, quoted.content, cardFooterText, photoPreview)
+            renderQuotedNoteCard(authorName, quoteText, cardFooterText, photoPreview)
         }
         previewBitmap = cardBmp
         mediaBytes = cardBytes
@@ -838,19 +840,30 @@ private suspend fun loadStoryQuotePreview(url: String): Bitmap? = withContext(Di
 }
 
 private fun extractStoryQuoteImageUrl(event: NostrEvent): String? {
+    // NIP-71 publishes the still frame of a video in the "image" imeta field.
+    // Prefer it to the video stream URL so the Story card remains a lightweight image.
+    val videoPoster = Nip71.parseVideoMeta(event)
+        .asSequence()
+        .mapNotNull { it.thumbnailUrl?.takeIf(::isStoryQuoteHttpUrl) }
+        .firstOrNull()
+    if (videoPoster != null) return videoPoster
+
     val tagged = parseImetaTags(event.tags).values.firstOrNull { meta ->
         meta.mime?.startsWith("image/", ignoreCase = true) == true
-    }?.url
+    }?.url?.takeIf(::isStoryQuoteHttpUrl)
     if (!tagged.isNullOrBlank()) return tagged
 
-    val imageExtensions = setOf("jpg", "jpeg", "png", "gif", "webp", "avif")
+    val imageExtensions = setOf("jpg", "jpeg", "png", "gif", "webp", "avif", "heic")
     val urls = Regex("""https?://[^\s<>"']+""").findAll(event.content)
     return urls.map { it.value.trimEnd('.', ',', ')', ']', '"', '\'') }
         .firstOrNull { url ->
             val extension = url.substringBefore('?').substringBefore('#').substringAfterLast('.', "").lowercase()
-            extension in imageExtensions
+            extension in imageExtensions && isStoryQuoteHttpUrl(url)
         }
 }
+
+private fun isStoryQuoteHttpUrl(url: String): Boolean =
+    url.startsWith("https://", ignoreCase = true) || url.startsWith("http://", ignoreCase = true)
 
 private fun renderQuotedNoteCard(
     authorName: String,
@@ -870,11 +883,12 @@ private fun renderQuotedNoteCard(
     val orange = AndroidColor.rgb(0xF0, 0x8A, 0x32)
     canvas.drawColor(ebony)
 
-    // Slightly larger than before, with space for the original note photo.
-    val cardLeft = 70f
-    val cardTop = 430f
-    val cardRight = 1010f
-    val cardBottom = 1490f
+    // A little more generous on screen: the original note and its media preview
+    // should read clearly without filling the whole Story frame.
+    val cardLeft = 42f
+    val cardTop = 360f
+    val cardRight = 1038f
+    val cardBottom = 1560f
     val cardRect = RectF(cardLeft, cardTop, cardRight, cardBottom)
     val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ivory }
     canvas.drawRoundRect(cardRect, 40f, 40f, cardPaint)
@@ -893,7 +907,7 @@ private fun renderQuotedNoteCard(
     canvas.drawText(authorName.take(28), textLeft, cardTop + 112f, authorPaint)
 
     if (photoPreview != null) {
-        val photoRect = RectF(textLeft, cardTop + 150f, cardRight - 64f, cardTop + 540f)
+        val photoRect = RectF(textLeft, cardTop + 150f, cardRight - 64f, cardTop + 640f)
         val clip = Path().apply { addRoundRect(photoRect, 24f, 24f, Path.Direction.CW) }
         val sourceRatio = photoPreview.width.toFloat() / photoPreview.height.coerceAtLeast(1)
         val targetRatio = photoRect.width() / photoRect.height()
@@ -918,7 +932,7 @@ private fun renderQuotedNoteCard(
     }
     val hasPhoto = photoPreview != null
     val snippet = content.trim().take(if (hasPhoto) 220 else 280).ifEmpty { "Nostr" }
-    val bodyTop = if (hasPhoto) cardTop + 600f else cardTop + 176f
+    val bodyTop = if (hasPhoto) cardTop + 660f else cardTop + 176f
     val staticLayout = StaticLayout.Builder.obtain(snippet, 0, snippet.length, bodyPaint, textWidth)
         .setLineSpacing(10f, 1f)
         .setEllipsize(android.text.TextUtils.TruncateAt.END)
