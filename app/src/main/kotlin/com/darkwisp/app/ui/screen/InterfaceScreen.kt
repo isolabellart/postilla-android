@@ -787,6 +787,7 @@ fun InterfaceScreen(
                         ExchangeRateRepository.SUPPORTED.forEach { c ->
                             DropdownMenuItem(
                                 text = { Text("${c.symbol}  ${c.code} — ${c.name}") },
+                                leadingIcon = { Icon(Icons.Outlined.CurrencyBitcoin, contentDescription = null) },
                                 onClick = {
                                     fiatPrefs.setCurrency(c.code)
                                     currencyPickerExpanded = false
