@@ -15,6 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -324,7 +325,11 @@ private fun CreateNip29GroupDialog(
                 TextButton(onClick = { relayMenu = true }) { Text("Relay: $relay") }
                 DropdownMenu(expanded = relayMenu, onDismissRequest = { relayMenu = false }) {
                     Nip29.DEFAULT_GROUP_RELAYS.forEach { option ->
-                        DropdownMenuItem(text = { Text(option) }, onClick = { relay = option; relayMenu = false })
+                        DropdownMenuItem(
+                            text = { Text(option) },
+                            leadingIcon = { Icon(Icons.Outlined.Hub, contentDescription = null) },
+                            onClick = { relay = option; relayMenu = false }
+                        )
                     }
                 }
                 GroupCreateSwitch("Privato", "Solo i membri possono leggere i messaggi", isPrivate) { isPrivate = it }
