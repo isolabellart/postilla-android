@@ -50,6 +50,9 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.PlaylistAdd
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.CurrencyBitcoin
 import androidx.compose.material.icons.outlined.Storefront
@@ -699,6 +702,7 @@ fun UserProfileScreen(
                     ) {
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.postilla_profile_share)) },
+                            leadingIcon = { Icon(Icons.Outlined.Share, contentDescription = null) },
                             onClick = {
                                 menuExpanded = false
                                 try {
@@ -713,6 +717,7 @@ fun UserProfileScreen(
                         )
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.postilla_profile_copy_npub)) },
+                            leadingIcon = { Icon(Icons.Outlined.ContentCopy, contentDescription = null) },
                             onClick = {
                                 menuExpanded = false
                                 try {
@@ -726,6 +731,7 @@ fun UserProfileScreen(
                         if (!isOwnProfile) {
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.profile_add_to_list)) },
+                                leadingIcon = { Icon(Icons.Outlined.PlaylistAdd, contentDescription = null) },
                                 onClick = {
                                     menuExpanded = false
                                     showAddToListDialog = true
@@ -734,6 +740,7 @@ fun UserProfileScreen(
                             if (isBlocked) {
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.profile_unblock)) },
+                                    leadingIcon = { Icon(Icons.Default.PersonRemove, contentDescription = null) },
                                     onClick = {
                                         menuExpanded = false
                                         onUnblockUser?.invoke()
@@ -742,6 +749,7 @@ fun UserProfileScreen(
                             } else {
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.profile_block)) },
+                                    leadingIcon = { Icon(Icons.Default.Block, contentDescription = null) },
                                     onClick = {
                                         menuExpanded = false
                                         onBlockUser?.invoke()
@@ -926,6 +934,7 @@ fun UserProfileScreen(
                                 ProfileSortMode.entries.forEach { mode ->
                                     DropdownMenuItem(
                                         text = { Text(stringResource(mode.labelResId)) },
+                                        leadingIcon = { Icon(Icons.Default.ArrowDropDown, contentDescription = null) },
                                         onClick = {
                                             showSortDropdown = false
                                             if (selectedTab == 0) viewModel.setNotesSortMode(mode)
