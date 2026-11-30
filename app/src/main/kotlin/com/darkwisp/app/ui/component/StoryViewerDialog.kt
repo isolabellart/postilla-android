@@ -171,7 +171,7 @@ fun StoryViewerDialog(
         eventRepo.storyRepo?.storyViews ?: flowOf(emptyMap<String, List<com.darkwisp.app.repo.StoryViewer>>())
     }
     val storyViews by storyViewsFlow.collectAsState(initial = emptyMap())
-    val profileVersion by eventRepo.statusVersion.collectAsState()
+    val profileVersion by eventRepo.profileVersion.collectAsState()
     val viewers = remember(storyViews[story.id], profileVersion) { storyViews[story.id].orEmpty() }
 
     LaunchedEffect(showStoryViewers, viewers) {
