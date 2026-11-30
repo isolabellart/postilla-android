@@ -140,18 +140,26 @@ object Nip17 {
             // Parse rumor
             val rumorObj = json.parseToJsonElement(rumorJson).jsonObject
             val kind = rumorObj["kind"]?.jsonPrimitive?.content?.toIntOrNull()
-            if (kind != 14 && kind != 7 && kind != 15 && kind != 1) return null
+            if (kind != 14 && kind != 7 && kind != 15 && kind != 1 && kind != Stories.KIND_STORY_VIEW_RECEIPT) return null
 
             val tags = rumorObj["tags"]?.jsonArray?.map { tagArr ->
                 tagArr.jsonArray.map { it.jsonPrimitive.content }
             } ?: emptyList()
+            val rumorPubkey = rumorObj["pubkey"]?.jsonPrimitive?.content ?: seal.pubkey
+            val createdAt = rumorObj["created_at"]?.jsonPrimitive?.content?.toLongOrNull() ?: seal.created_at
+            val content = rumorObj["content"]?.jsonPrimitive?.content ?: ""
+            if (kind == Stories.KIND_STORY_VIEW_RECEIPT) {
+                val declaredId = rumorObj["id"]?.jsonPrimitive?.content ?: return null
+                if (!giftWrap.verifySignature() || !seal.verifySignature() ||
+                    rumorPubkey != seal.pubkey ||
+                    declaredId != NostrEvent.computeId(rumorPubkey, createdAt, kind, tags, content)) return null
+            }
 
             Rumor(
-                pubkey = rumorObj["pubkey"]?.jsonPrimitive?.content ?: seal.pubkey,
-                createdAt = rumorObj["created_at"]?.jsonPrimitive?.content?.toLongOrNull()
-                    ?: seal.created_at,
+                pubkey = rumorPubkey,
+                createdAt = createdAt,
                 kind = kind,
-                content = rumorObj["content"]?.jsonPrimitive?.content ?: "",
+                content = content,
                 tags = tags
             )
         } catch (_: Exception) {
@@ -269,18 +277,26 @@ object Nip17 {
             // Parse rumor
             val rumorObj = json.parseToJsonElement(rumorJson).jsonObject
             val kind = rumorObj["kind"]?.jsonPrimitive?.content?.toIntOrNull()
-            if (kind != 14 && kind != 7 && kind != 15 && kind != 1) return null
+            if (kind != 14 && kind != 7 && kind != 15 && kind != 1 && kind != Stories.KIND_STORY_VIEW_RECEIPT) return null
 
             val tags = rumorObj["tags"]?.jsonArray?.map { tagArr ->
                 tagArr.jsonArray.map { it.jsonPrimitive.content }
             } ?: emptyList()
+            val rumorPubkey = rumorObj["pubkey"]?.jsonPrimitive?.content ?: seal.pubkey
+            val createdAt = rumorObj["created_at"]?.jsonPrimitive?.content?.toLongOrNull() ?: seal.created_at
+            val content = rumorObj["content"]?.jsonPrimitive?.content ?: ""
+            if (kind == Stories.KIND_STORY_VIEW_RECEIPT) {
+                val declaredId = rumorObj["id"]?.jsonPrimitive?.content ?: return null
+                if (!giftWrap.verifySignature() || !seal.verifySignature() ||
+                    rumorPubkey != seal.pubkey ||
+                    declaredId != NostrEvent.computeId(rumorPubkey, createdAt, kind, tags, content)) return null
+            }
 
             Rumor(
-                pubkey = rumorObj["pubkey"]?.jsonPrimitive?.content ?: seal.pubkey,
-                createdAt = rumorObj["created_at"]?.jsonPrimitive?.content?.toLongOrNull()
-                    ?: seal.created_at,
+                pubkey = rumorPubkey,
+                createdAt = createdAt,
                 kind = kind,
-                content = rumorObj["content"]?.jsonPrimitive?.content ?: "",
+                content = content,
                 tags = tags
             )
         } catch (_: Exception) {

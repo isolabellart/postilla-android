@@ -246,6 +246,7 @@ data class StoryItem(
 }
 
 object Stories {
+    const val KIND_STORY_VIEW_RECEIPT = 1417
     const val KIND_STORY = 1418
     const val KIND_LEGACY_PHOTO_STORY = 20
     const val KIND_LEGACY_VIDEO_STORY = 22
