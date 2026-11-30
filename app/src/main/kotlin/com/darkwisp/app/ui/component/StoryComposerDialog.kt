@@ -87,17 +87,45 @@ import com.darkwisp.app.nostr.StoryPostLink
 import com.darkwisp.app.nostr.StoryTextBackground
 import com.darkwisp.app.nostr.StoryTextFont
 import com.darkwisp.app.nostr.StoryTextOverlay
-import com.darkwisp.app.relay.HttpClientFactory
 import com.darkwisp.app.repo.EventRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import com.darkwisp.app.R
 import androidx.compose.ui.res.stringResource
 
 private const val MAX_STORY_IMAGE_PICK_BYTES = 25 * 1024 * 1024
 private const val MAX_STORY_VIDEO_PICK_BYTES = 80 * 1024 * 1024
+
+/**
+ * Reads picked media without trusting the provider's reported Content-Length.
+ * The limit is enforced while streaming, so oversized files are never buffered
+ * completely in memory.
+ */
+private fun readStoryBytesBounded(
+    input: InputStream,
+    maxBytes: Int,
+    tooLargeMessage: String
+): ByteArray {
+    require(maxBytes > 0) { "Media size limit must be positive" }
+    val output = ByteArrayOutputStream(minOf(maxBytes, 64 * 1024))
+    val buffer = ByteArray(16 * 1024)
+    var totalBytes = 0
+
+    while (true) {
+        val read = input.read(buffer)
+        if (read < 0) break
+        if (read == 0) continue
+        if (read > maxBytes - totalBytes) {
+            throw IllegalStateException(tooLargeMessage)
+        }
+        output.write(buffer, 0, read)
+        totalBytes += read
+    }
+    return output.toByteArray()
+}
 
 @Composable
 fun StoryComposerDialog(
@@ -185,7 +213,7 @@ fun StoryComposerDialog(
                 val limit = if (pickedIsVideo) MAX_STORY_VIDEO_PICK_BYTES else MAX_STORY_IMAGE_PICK_BYTES
                 val loaded = withContext(Dispatchers.IO) {
                     context.contentResolver.openInputStream(uri)?.use { stream ->
-                        HttpClientFactory.readBoundedBytes(
+                        readStoryBytesBounded(
                             stream,
                             limit,
                             if (pickedIsVideo) videoTooLargeText else photoTooLargeText
