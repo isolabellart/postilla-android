@@ -22,6 +22,7 @@ import com.darkwisp.app.nostr.Nip88
 import com.darkwisp.app.nostr.Nip65
 import com.darkwisp.app.nostr.NipA3
 import com.darkwisp.app.nostr.NostrEvent
+import com.darkwisp.app.nostr.Stories
 import com.darkwisp.app.nostr.NostrSigner
 import com.darkwisp.app.nostr.toHex
 import com.darkwisp.app.relay.RelayConfig
@@ -86,7 +87,8 @@ class EventRouter(
     private val getRelayFeedSubId: () -> String,
     private val getIsTrendingFeed: () -> Boolean,
     private val onRelayFeedEventReceived: () -> Unit,
-    private val isNip04Enabled: () -> Boolean = { true }
+    private val isNip04Enabled: () -> Boolean = { true },
+    private val storyRepo: com.darkwisp.app.repo.StoryRepository? = null
 ) {
     /**
      * IDs of the user's own recent events used to build the notif-replies-etag subscription.
@@ -665,6 +667,11 @@ class EventRouter(
             Log.w("EventRouter", "Failed to unwrap gift wrap ${event.id}: ${e.message}")
             null
         } ?: return
+
+        if (rumor.kind == Stories.KIND_STORY_VIEW_RECEIPT) {
+            if (!muteRepo.isBlocked(rumor.pubkey)) storyRepo?.ingestStoryView(rumor)
+            return
+        }
 
         // Private reaction (kind 7 rumor). The "k" tag carries the kind of the message
         // being reacted to: k=1 → reaction on a NIP-17 private reply, route through the

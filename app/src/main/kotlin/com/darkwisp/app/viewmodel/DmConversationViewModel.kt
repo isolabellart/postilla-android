@@ -104,6 +104,7 @@ class DmConversationViewModel(app: Application) : AndroidViewModel(app) {
     private var peerPubkey: String = ""
     private var protocol: DmProtocol = DmProtocol.NIP17
     private var requireRecipientDmRelays: Boolean = false
+    private var oneOffStoryShare: Boolean = false
     private var conversationKey: String = ""
     /** All participants in this conversation, excluding the local user. */
     private var participants: List<String> = emptyList()
@@ -152,6 +153,7 @@ class DmConversationViewModel(app: Application) : AndroidViewModel(app) {
         peerPubkey = peerPubkeyHex
         this.protocol = protocol
         this.requireRecipientDmRelays = requireRecipientDmRelays
+        oneOffStoryShare = false
         if (!initialMessage.isNullOrBlank()) _messageText.value = initialMessage
         participants = participantPubkeys.ifEmpty { listOf(peerPubkeyHex) }
         val myKey = myPubkeyHex ?: keyRepo.getPubkeyHex() ?: ""
@@ -256,7 +258,8 @@ class DmConversationViewModel(app: Application) : AndroidViewModel(app) {
         signer: NostrSigner,
         muteRepo: MuteRepository? = null,
         eventRepo: com.darkwisp.app.repo.EventRepository? = null,
-        notifRepo: com.darkwisp.app.repo.NotificationRepository? = null
+        notifRepo: com.darkwisp.app.repo.NotificationRepository? = null,
+        storyRepository: com.darkwisp.app.repo.StoryRepository? = null
     ) {
         val repo = dmRepo ?: return
         val myPubkey = signer.pubkeyHex
@@ -270,6 +273,10 @@ class DmConversationViewModel(app: Application) : AndroidViewModel(app) {
                     val wrap = repo.takeNextPendingGiftWrap() ?: break
                     try {
                         val rumor = Nip17.unwrapGiftWrapRemote(signer, wrap.event) ?: continue
+                        if (rumor.kind == com.darkwisp.app.nostr.Stories.KIND_STORY_VIEW_RECEIPT) {
+                            storyRepository?.ingestStoryView(rumor)
+                            continue
+                        }
 
                         // NIP-17 private reply (kind 1 rumor) or a reaction on one (k=1) —
                         // belongs in threads, not DMs
@@ -725,7 +732,8 @@ class DmConversationViewModel(app: Application) : AndroidViewModel(app) {
 
         peerPubkey = recipientPubkey
         protocol = DmProtocol.NIP17
-        requireRecipientDmRelays = false
+        requireRecipientDmRelays = true
+        oneOffStoryShare = true
         participants = listOf(recipientPubkey)
         conversationKey = DmRepository.conversationKey(participants + ownPubkey)
         dmRepo = dmRepository
@@ -784,7 +792,7 @@ class DmConversationViewModel(app: Application) : AndroidViewModel(app) {
                     val recipientDmRelays = fetchRecipientDmRelays(relayPool, forceRefresh = requireRecipientDmRelays)
                     if (requireRecipientDmRelays && recipientDmRelays.isEmpty()) {
                         _messageText.value = text
-                        _sendError.value = getApplication<Application>().getString(R.string.marketplace_dm_relay_required)
+                        _sendError.value = getApplication<Application>().getString(if (oneOffStoryShare) R.string.story_share_missing_dm_relays else R.string.marketplace_dm_relay_required)
                         return@launch
                     }
                     val deliveryRelays = if (requireRecipientDmRelays) recipientDmRelays else resolveRecipientRelaysWithSource(recipientDmRelays, relayPool).urls
@@ -839,7 +847,7 @@ class DmConversationViewModel(app: Application) : AndroidViewModel(app) {
 
                     if (firstSentRelayUrls.isEmpty() && participants.size == 1) {
                         _messageText.value = text
-                        _sendError.value = getApplication<Application>().getString(R.string.dm_delivery_unconfirmed)
+                        _sendError.value = getApplication<Application>().getString(if (oneOffStoryShare) R.string.story_share_delivery_unconfirmed else R.string.dm_delivery_unconfirmed)
                         return@launch
                     }
 
@@ -911,7 +919,7 @@ class DmConversationViewModel(app: Application) : AndroidViewModel(app) {
                 val recipientDmRelays = fetchRecipientDmRelays(relayPool, forceRefresh = requireRecipientDmRelays)
                 if (requireRecipientDmRelays && recipientDmRelays.isEmpty()) {
                     _messageText.value = text
-                    _sendError.value = getApplication<Application>().getString(R.string.marketplace_dm_relay_required)
+                    _sendError.value = getApplication<Application>().getString(if (oneOffStoryShare) R.string.story_share_missing_dm_relays else R.string.marketplace_dm_relay_required)
                     return@launch
                 }
                 val deliveryRelays = if (requireRecipientDmRelays) recipientDmRelays else resolveRecipientRelaysWithSource(recipientDmRelays, relayPool).urls
@@ -964,7 +972,7 @@ class DmConversationViewModel(app: Application) : AndroidViewModel(app) {
 
                 if (firstSentRelayUrls.isEmpty() && participants.size == 1) {
                     _messageText.value = text
-                    _sendError.value = getApplication<Application>().getString(R.string.dm_delivery_unconfirmed)
+                    _sendError.value = getApplication<Application>().getString(if (oneOffStoryShare) R.string.story_share_delivery_unconfirmed else R.string.dm_delivery_unconfirmed)
                     return@launch
                 }
 

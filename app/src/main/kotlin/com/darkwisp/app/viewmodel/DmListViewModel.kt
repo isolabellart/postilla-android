@@ -38,22 +38,29 @@ class DmListViewModel(app: Application) : AndroidViewModel(app) {
     private var muteRepo: MuteRepository? = null
     private var eventRepo: EventRepository? = null
     private var notifRepo: NotificationRepository? = null
+    private var storyRepo: com.darkwisp.app.repo.StoryRepository? = null
 
     fun init(
         dmRepository: DmRepository,
         muteRepository: MuteRepository? = null,
         eventRepository: EventRepository? = null,
-        notificationRepository: NotificationRepository? = null
+        notificationRepository: NotificationRepository? = null,
+        storyRepository: com.darkwisp.app.repo.StoryRepository? = null
     ) {
         dmRepo = dmRepository
         muteRepo = muteRepository
         eventRepo = eventRepository
         notifRepo = notificationRepository
+        storyRepo = storyRepository
     }
 
     /** Route a non-DM rumor (kind 1 private reply, or a kind 7 reaction on one) out of the
      *  DM pipeline. Returns true when the rumor was consumed. */
     private fun routePrivateRumor(rumor: Nip17.Rumor, myPubkey: String): Boolean {
+        if (rumor.kind == com.darkwisp.app.nostr.Stories.KIND_STORY_VIEW_RECEIPT) {
+            if (muteRepo?.isBlocked(rumor.pubkey) != true) storyRepo?.ingestStoryView(rumor)
+            return true
+        }
         val isPrivateReplyReaction = PrivateRumorHandler.isPrivateReplyReaction(rumor)
         if (rumor.kind != 1 && !isPrivateReplyReaction) return false
         val eRepo = eventRepo ?: return true   // can't materialise without repos — drop, don't misfile as DM

@@ -162,6 +162,10 @@ class InterfacePreferences(context: Context) {
         prefs.edit().putString(KEY_HOME_MEDIA_STRIP_MODE, mode.key).apply()
 
 
+    fun isStoryViewReceiptsEnabled(): Boolean = prefs.getBoolean("story_view_receipts_enabled", true)
+    fun setStoryViewReceiptsEnabled(enabled: Boolean) =
+        prefs.edit().putBoolean("story_view_receipts_enabled", enabled).apply()
+
     fun isAutoDeleteExpiredStories(): Boolean = prefs.getBoolean("delete_expired_stories", true)
     fun setAutoDeleteExpiredStories(enabled: Boolean) =
         prefs.edit().putBoolean("delete_expired_stories", enabled).apply()
@@ -278,6 +282,7 @@ class InterfacePreferences(context: Context) {
             .remove("stories_hidden")
             .remove(KEY_HOME_MEDIA_STRIP_MODE)
             .remove("delete_expired_stories")
+            .remove("story_view_receipts_enabled")
             .remove("post_undo_timer_enabled")
             .remove("post_undo_timer_seconds")
             .remove("post_undo_timer_for_replies")

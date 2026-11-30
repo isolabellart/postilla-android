@@ -1,6 +1,9 @@
 package com.darkwisp.app.viewmodel
 
 import com.darkwisp.app.nostr.Nip71
+import com.darkwisp.app.nostr.Nip17
+import com.darkwisp.app.nostr.StoryViewReceipt
+import com.darkwisp.app.nostr.hexToByteArray
 
 import android.app.Application
 import android.util.Log
@@ -252,6 +255,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     val blossomRepo = BlossomRepository(app, pubkeyHex)
     val storyRepo = com.darkwisp.app.repo.StoryRepository(app, pubkeyHex, muteRepo, deletedEventsRepo).also {
         eventRepo.storyRepo = it
+        it.setStoryViewReceiptSender { authorPubkey, storyIds -> sendStoryViewReceipt(authorPubkey, storyIds) }
     }
     val interestRepo = InterestRepository(app, pubkeyHex, deletedEventsRepo)
     val relayInfoRepo = RelayInfoRepository()
@@ -307,6 +311,58 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
             notifRepo.spamClassifier = nspamClassifier
         }
     }
+    private suspend fun sendStoryViewReceipt(authorPubkey: String, storyIds: List<String>): Boolean {
+        val myPubkey = getUserPubkey() ?: return false
+        if (myPubkey == authorPubkey || storyRepo.currentUserPubkey != myPubkey ||
+            !interfacePrefs.isStoryViewReceiptsEnabled()) return false
+        val tags = StoryViewReceipt.buildTags(storyIds, authorPubkey) ?: return false
+        val deliveryRelays = com.darkwisp.app.repo.DmRelayLookup.fetch(
+            pubkey = authorPubkey,
+            relayPool = relayPool,
+            dmRepo = dmRepo,
+            forceRefresh = true
+        )
+        if (deliveryRelays.isEmpty()) return false
+        val currentSigner = signer?.takeIf { it.pubkeyHex == myPubkey }
+        val giftWrap = if (currentSigner != null) {
+            Nip17.createGiftWrapRemote(
+                signer = currentSigner,
+                recipientPubkeyHex = authorPubkey,
+                message = "",
+                replyTags = tags,
+                rumorKind = StoryViewReceipt.KIND
+            )
+        } else {
+            val keypair = keyRepo.getKeypair() ?: return false
+            if (keypair.pubkey.toHex() != myPubkey) return false
+            Nip17.createGiftWrap(
+                senderPrivkey = keypair.privkey,
+                senderPubkey = keypair.pubkey,
+                recipientPubkey = authorPubkey.hexToByteArray(),
+                message = "",
+                replyTags = tags,
+                rumorKind = StoryViewReceipt.KIND
+            )
+        }
+        var sentRelays = emptySet<String>()
+        val outcome = relayPool.publishWithConfirmation(giftWrap.id, timeoutMs = 12_000L) {
+            val accepted = mutableSetOf<String>()
+            deliveryRelays.forEach { url ->
+                relayPool.markDmDeliveryTarget(url)
+                try {
+                    if (relayPool.sendToRelayOrEphemeral(url, ClientMessage.event(giftWrap), skipBadCheck = true)) {
+                        accepted.add(url)
+                    }
+                } catch (error: Exception) {
+                    Log.w("StoryViews", "Receipt relay send failed: ${url.take(48)}", error)
+                }
+            }
+            sentRelays = accepted
+            accepted.size
+        }
+        return outcome.confirmed && sentRelays.isNotEmpty()
+    }
+
     val customEmojiRepo = CustomEmojiRepository(app, pubkeyHex)
     val translationRepo = TranslationRepository(app)
     val zapPrefs = ZapPreferences(app, pubkeyHex)
@@ -355,7 +411,8 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         getRelayFeedSubId = { feedSub.relayFeedSubId },
         getIsTrendingFeed = { feedSub.feedType.value == FeedType.TRENDING },
         onRelayFeedEventReceived = { feedSub.onRelayFeedEventReceived() },
-        isNip04Enabled = { interfacePrefs.isLegacyDmEnabled() }
+        isNip04Enabled = { interfacePrefs.isLegacyDmEnabled() },
+        storyRepo = storyRepo
     )
 
     val socialActions: SocialActionManager = SocialActionManager(
