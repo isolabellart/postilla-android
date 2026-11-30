@@ -75,7 +75,7 @@ Postilla's visual language is editorial and understated: warm ivory, deep charco
 - The viewer list may be incomplete: people who disable receipts, or use clients that do not support the MiaLuna-compatible receipt convention, will not appear.
 - Choose whether expired Stories are removed automatically or kept, and whether Stories or live streams appear in the home strip.
 
-Story events use the MiaLuna-compatible format (kind 1418), with a private view-receipt convention.
+Story events use the MiaLuna-compatible format (kind 1418), normally have a 24-hour lifetime, and use a private view-receipt convention.
 
 ## Private messaging
 
@@ -304,7 +304,7 @@ Il linguaggio visivo di Postilla è editoriale e misurato: avorio caldo, antraci
 - L'elenco delle visualizzazioni può essere incompleto: non compariranno le persone che disattivano le ricevute o utilizzano client che non supportano la convenzione compatibile con MiaLuna.
 - È possibile scegliere se eliminare automaticamente le Storie scadute oppure conservarle e decidere se mostrare Storie o dirette nella fascia iniziale del feed.
 
-Gli eventi Storie utilizzano il formato compatibile con MiaLuna (kind 1418), con una convenzione privata per le ricevute di visualizzazione.
+Gli eventi Storie utilizzano il formato compatibile con MiaLuna (kind 1418), hanno normalmente una durata di 24 ore e adottano una convenzione privata per le ricevute di visualizzazione.
 
 ## Messaggistica privata
 
