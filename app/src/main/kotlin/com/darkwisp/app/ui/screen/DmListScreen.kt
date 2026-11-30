@@ -170,11 +170,13 @@ fun DmListScreen(
                         DropdownMenu(expanded = showChatMenu, onDismissRequest = { showChatMenu = false }) {
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.dm_mark_all_read)) },
-                                onClick = { showChatMenu = false; viewModel.markDmsRead() }
+                                                                leadingIcon = { Icon(Icons.Outlined.MailOutline, contentDescription = null) },
+onClick = { showChatMenu = false; viewModel.markDmsRead() }
                             )
                             DropdownMenuItem(
                                 text = { Text(stringResource(if (showHiddenChats) R.string.dm_hide_hidden else R.string.dm_show_hidden)) },
-                                onClick = {
+                                                                leadingIcon = { Icon(Icons.Outlined.Lock, contentDescription = null) },
+onClick = {
                                     showChatMenu = false
                                     showHiddenChats = !showHiddenChats
                                     selectedConversationKeys = emptySet()
