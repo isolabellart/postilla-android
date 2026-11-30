@@ -29,6 +29,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -72,11 +75,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.darkwisp.app.nostr.NostrEvent
@@ -253,6 +265,7 @@ fun StoryComposerDialog(
                 .background(com.darkwisp.app.ui.theme.PostillaPalette.Ebony)
                 .statusBarsPadding()
                 .navigationBarsPadding()
+                .imePadding()
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -470,7 +483,8 @@ fun StoryComposerDialog(
         }
     }
 
-    // Sticker editor modal
+    // Full-screen text editor: keep the original story image visible while typing,
+    // with the text style controls arranged below the canvas like the reference UI.
     editingOverlayIdx?.let { idx ->
         val current = overlays.getOrNull(idx) ?: return@let
         var draftText by remember(idx) { mutableStateOf(current.text) }
@@ -478,107 +492,237 @@ fun StoryComposerDialog(
         var draftBg by remember(idx) { mutableStateOf(current.background) }
         var draftColor by remember(idx) { mutableIntStateOf(current.colorRgb) }
         var draftScale by remember(idx) { mutableDoubleStateOf(current.scale) }
+        val focusRequester = remember(idx) { FocusRequester() }
+        val keyboardController = LocalSoftwareKeyboardController.current
 
-        AlertDialog(
-            onDismissRequest = { editingOverlayIdx = null },
-            title = { Text(stringResource(R.string.story_text_edit_title)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
-                        value = draftText,
-                        onValueChange = {
-                            if (!NsecPasteGuard.blockIfNsec(draftText, it)) {
-                                draftText = it.take(Stories.MAX_TEXT_LENGTH)
-                            }
-                        },
-                        label = { Text(stringResource(R.string.story_text_field)) },
-                        singleLine = false,
-                        maxLines = 3,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Text(stringResource(R.string.story_text_font), style = MaterialTheme.typography.labelMedium)
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        StoryTextFont.entries.forEach { font ->
-                            FilterChip(
-                                selected = draftFont == font,
-                                onClick = { draftFont = font },
-                                label = { Text(stringResource(storyFontLabel(font))) }
-                            )
-                        }
-                    }
-                    Text(stringResource(R.string.story_text_background), style = MaterialTheme.typography.labelMedium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        StoryTextBackground.entries.forEach { bg ->
-                            FilterChip(
-                                selected = draftBg == bg,
-                                onClick = { draftBg = bg },
-                                label = { Text(stringResource(storyBackgroundLabel(bg))) }
-                            )
-                        }
-                    }
-                    Text(stringResource(R.string.story_text_color), style = MaterialTheme.typography.labelMedium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(0xFFFFFF, 0xF4EBDD, 0xF08A32, 0xFFD8B4, 0xB8AEA1, 0x1B1916).forEach { hex ->
-                            Surface(
-                                shape = CircleShape,
-                                color = Color(hex or 0xFF000000.toInt()),
-                                border = BorderStroke(
-                                    width = if (draftColor == hex) 3.dp else 1.dp,
-                                    color = if (draftColor == hex) MaterialTheme.colorScheme.primary else Color.Gray
-                                ),
-                                modifier = Modifier
-                                    .size(28.dp)
-                                    .clickable { draftColor = hex }
-                            ) {}
-                        }
-                    }
-                    Text(stringResource(R.string.story_text_size), style = MaterialTheme.typography.labelMedium)
-                    Slider(
-                        value = draftScale.toFloat(),
-                        onValueChange = { draftScale = it.toDouble() },
-                        valueRange = 0.6f..2.6f
+        val fontFamily = when (draftFont) {
+            StoryTextFont.SERIF -> FontFamily.Serif
+            StoryTextFont.MONO -> FontFamily.Monospace
+            else -> FontFamily.SansSerif
+        }
+        val fontWeight = when (draftFont) {
+            StoryTextFont.BOLD -> FontWeight.Black
+            StoryTextFont.SERIF -> FontWeight.Bold
+            else -> FontWeight.SemiBold
+        }
+        val fontStyle = if (draftFont == StoryTextFont.ITALIC) FontStyle.Italic else FontStyle.Normal
+        val selectedTextColor = if (draftBg == StoryTextBackground.SOLID) {
+            val bg = Color(draftColor or 0xFF000000.toInt())
+            if ((bg.luminance() + 0.05f) * (bg.luminance() + 0.05f) > 0.15f) Color.Black else Color.White
+        } else {
+            Color(draftColor or 0xFF000000.toInt())
+        }
+        val stickerBackground = when (draftBg) {
+            StoryTextBackground.NONE -> Color.Transparent
+            StoryTextBackground.SOLID -> Color(draftColor or 0xFF000000.toInt())
+            StoryTextBackground.VEIL -> Color.Black.copy(alpha = 0.55f)
+        }
+
+        val saveDraft = {
+            val clean = StoryTextOverlay.cleanText(draftText)
+            overlays = if (clean.isEmpty()) {
+                overlays.filterIndexed { i, _ -> i != idx }
+            } else {
+                overlays.toMutableList().also { list ->
+                    list[idx] = current.copy(
+                        text = clean,
+                        colorRgb = draftColor,
+                        font = draftFont,
+                        background = draftBg,
+                        scale = draftScale
                     )
                 }
+            }
+            editingOverlayIdx = null
+            keyboardController?.hide()
+        }
+
+        LaunchedEffect(idx) {
+            focusRequester.requestFocus()
+            keyboardController?.show()
+        }
+
+        Dialog(
+            onDismissRequest = {
+                editingOverlayIdx = null
+                keyboardController?.hide()
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val clean = StoryTextOverlay.cleanText(draftText)
-                        overlays = if (clean.isEmpty()) {
-                            overlays.filterIndexed { i, _ -> i != idx }
-                        } else {
-                            overlays.toMutableList().also { list ->
-                                list[idx] = current.copy(
-                                    text = clean,
-                                    colorRgb = draftColor,
-                                    font = draftFont,
-                                    background = draftBg,
-                                    scale = draftScale
+            properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black)
+                    .imePadding()
+            ) {
+                previewBitmap?.let { bitmap ->
+                    Image(
+                        bitmap = bitmap.asImageBitmap(),
+                        contentDescription = stringResource(R.string.story_preview),
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.34f))
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(onClick = {
+                            editingOverlayIdx = null
+                            keyboardController?.hide()
+                        }) {
+                            Icon(Icons.Default.Close, contentDescription = stringResource(R.string.btn_cancel), tint = Color.White)
+                        }
+                        Text(
+                            stringResource(R.string.story_text_edit_title),
+                            color = Color.White,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(onClick = { saveDraft() }) {
+                            Text(stringResource(R.string.btn_done), color = Color.White, fontWeight = FontWeight.Bold)
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        OutlinedTextField(
+                            value = draftText,
+                            onValueChange = {
+                                if (!NsecPasteGuard.blockIfNsec(draftText, it)) {
+                                    draftText = it.take(Stories.MAX_TEXT_LENGTH)
+                                }
+                            },
+                            placeholder = {
+                                Text(
+                                    stringResource(R.string.story_text_field),
+                                    color = selectedTextColor.copy(alpha = 0.68f),
+                                    textAlign = TextAlign.Center
+                                )
+                            },
+                            textStyle = TextStyle(
+                                color = selectedTextColor,
+                                fontSize = (28f * draftScale.toFloat()).sp,
+                                fontFamily = fontFamily,
+                                fontWeight = fontWeight,
+                                fontStyle = fontStyle,
+                                textAlign = TextAlign.Center
+                            ),
+                            minLines = 1,
+                            maxLines = 5,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = selectedTextColor,
+                                unfocusedTextColor = selectedTextColor,
+                                cursorColor = selectedTextColor,
+                                focusedBorderColor = Color.White.copy(alpha = 0.65f),
+                                unfocusedBorderColor = Color.White.copy(alpha = 0.25f),
+                                focusedContainerColor = Color.Transparent,
+                                unfocusedContainerColor = Color.Transparent
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(stickerBackground)
+                                .focusRequester(focusRequester)
+                        )
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 270.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(stringResource(R.string.story_text_font), color = Color.White, style = MaterialTheme.typography.labelMedium)
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            StoryTextFont.entries.forEach { font ->
+                                FilterChip(
+                                    selected = draftFont == font,
+                                    onClick = { draftFont = font },
+                                    label = { Text(stringResource(storyFontLabel(font))) }
                                 )
                             }
                         }
-                        editingOverlayIdx = null
+
+                        Text(stringResource(R.string.story_text_background), color = Color.White, style = MaterialTheme.typography.labelMedium)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            StoryTextBackground.entries.forEach { bg ->
+                                FilterChip(
+                                    selected = draftBg == bg,
+                                    onClick = { draftBg = bg },
+                                    label = { Text(stringResource(storyBackgroundLabel(bg))) }
+                                )
+                            }
+                        }
+
+                        Text(stringResource(R.string.story_text_color), color = Color.White, style = MaterialTheme.typography.labelMedium)
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf(0xFFFFFF, 0xF4EBDD, 0xF08A32, 0xFFD8B4, 0xB8AEA1, 0x1B1916).forEach { hex ->
+                                Surface(
+                                    shape = CircleShape,
+                                    color = Color(hex or 0xFF000000.toInt()),
+                                    border = BorderStroke(
+                                        width = if (draftColor == hex) 3.dp else 1.dp,
+                                        color = if (draftColor == hex) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.55f)
+                                    ),
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .clickable { draftColor = hex }
+                                ) {}
+                            }
+                        }
+
+                        Text(stringResource(R.string.story_text_size), color = Color.White, style = MaterialTheme.typography.labelMedium)
+                        Slider(
+                            value = draftScale.toFloat(),
+                            onValueChange = { draftScale = it.toDouble() },
+                            valueRange = 0.6f..2.6f
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TextButton(onClick = {
+                                overlays = overlays.filterIndexed { i, _ -> i != idx }
+                                editingOverlayIdx = null
+                                keyboardController?.hide()
+                            }) {
+                                Icon(Icons.Outlined.DeleteOutline, contentDescription = null, tint = Color.White)
+                                Text(stringResource(R.string.story_text_remove), color = Color.White)
+                            }
+                            TextButton(onClick = { saveDraft() }) {
+                                Text(stringResource(R.string.btn_done), color = Color.White, fontWeight = FontWeight.Bold)
+                            }
+                        }
                     }
-                ) { Text(stringResource(R.string.btn_save)) }
-            },
-            dismissButton = {
-                Row {
-                    IconButton(onClick = {
-                        overlays = overlays.filterIndexed { i, _ -> i != idx }
-                        editingOverlayIdx = null
-                    }) {
-                        Icon(Icons.Outlined.DeleteOutline, contentDescription = stringResource(R.string.story_text_remove), tint = MaterialTheme.colorScheme.error)
-                    }
-                    TextButton(onClick = { editingOverlayIdx = null }) { Text(stringResource(R.string.btn_cancel)) }
                 }
             }
-        )
+        }
     }
 }
-
 private data class PickedVideoInfo(
     val frame: Bitmap?,
     val dim: String?,

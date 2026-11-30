@@ -1263,6 +1263,9 @@ fun QuotedNote(
 ) {
     val event = rememberObservedEvent(eventRepo, eventId)
     val profile = rememberProfile(eventRepo, event?.pubkey)
+    val storyPreview = remember(eventId, event) {
+        event?.let { com.darkwisp.app.nostr.Stories.tryParse(it) }
+    }
 
     // Trigger on-demand fetch if the quoted event isn't cached
     LaunchedEffect(eventRepo, eventId, relayHints) {
@@ -1288,7 +1291,67 @@ fun QuotedNote(
         }
     }
 
-    if (event != null && effectiveActions != null) {
+    if (event != null && storyPreview != null) {
+        // A shared story is rendered as a compact media preview, not as plain text.
+        // Tapping the preview resolves the referenced original story event.
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            color = MaterialTheme.colorScheme.surface,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 6.dp)
+                .then(
+                    if (effectiveNoteClick != null) Modifier.clickable { effectiveNoteClick(eventId) }
+                    else Modifier
+                )
+        ) {
+            Row(
+                modifier = Modifier.padding(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                AsyncImage(
+                    model = storyPreview.media.previewUrl ?: storyPreview.media.url,
+                    contentDescription = stringResource(R.string.story_shared_preview),
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(width = 76.dp, height = 104.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        stringResource(R.string.story_shared_preview),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        profile?.displayString ?: event.pubkey.take(10),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        storyPreview.caption.ifBlank { storyPreview.title.orEmpty() },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        stringResource(R.string.story_open_original),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+        }
+    } else if (event != null && effectiveActions != null) {
         // Full rendering with all interactive features
         val engagement by remember(eventRepo, eventId) {
             eventRepo.engagementVersion(eventId)

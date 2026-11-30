@@ -29,6 +29,19 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material.icons.outlined.PersonAdd
+import androidx.compose.material.icons.outlined.PersonRemove
+import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.VolumeOff
+import androidx.compose.material.icons.outlined.PlaylistAdd
+import androidx.compose.material.icons.outlined.AddPhotoAlternate
+import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Podcasts
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.DataObject
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -473,16 +486,30 @@ fun PostCard(
                     expanded = menuExpanded,
                     onDismissRequest = { menuExpanded = false }
                 ) {
+                    val danger = Color(0xFFE05252)
                     if (!isOwnEvent) {
                         DropdownMenuItem(
-                            text = { Text(if (isFollowingAuthor) stringResource(R.string.btn_unfollow) else stringResource(R.string.btn_follow)) },
+                            text = {
+                                Text(
+                                    if (isFollowingAuthor) stringResource(R.string.btn_unfollow) else stringResource(R.string.btn_follow),
+                                    color = if (isFollowingAuthor) danger else MaterialTheme.colorScheme.onSurface
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    if (isFollowingAuthor) Icons.Outlined.PersonRemove else Icons.Outlined.PersonAdd,
+                                    contentDescription = null,
+                                    tint = if (isFollowingAuthor) danger else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            },
                             onClick = {
                                 menuExpanded = false
                                 onFollowAuthor()
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text(stringResource(R.string.btn_block)) },
+                            text = { Text(stringResource(R.string.btn_block), color = danger) },
+                            leadingIcon = { Icon(Icons.Outlined.Block, contentDescription = null, tint = danger) },
                             onClick = {
                                 menuExpanded = false
                                 onBlockAuthor()
@@ -491,30 +518,44 @@ fun PostCard(
                     }
                     if (onMuteThread != null) {
                         DropdownMenuItem(
-                            text = { Text(stringResource(R.string.btn_mute_thread)) },
+                            text = { Text(stringResource(R.string.btn_mute_thread), color = danger) },
+                            leadingIcon = { Icon(Icons.Outlined.VolumeOff, contentDescription = null, tint = danger) },
                             onClick = {
                                 menuExpanded = false
                                 onMuteThread()
                             }
                         )
                     }
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.btn_add_to_list)) },
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.btn_add_to_list)) },
+                        leadingIcon = { Icon(Icons.Outlined.PlaylistAdd, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
                         onClick = {
                             menuExpanded = false
                             onAddToList()
                         }
                     )
+                    if (onShareAsStory != null) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.story_add_to_story)) },
+                            leadingIcon = { Icon(Icons.Outlined.AddPhotoAlternate, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                            onClick = {
+                                menuExpanded = false
+                                onShareAsStory()
+                            }
+                        )
+                    }
                     if (isOwnEvent) {
                         DropdownMenuItem(
                             text = { Text(if (isPinned) stringResource(R.string.btn_unpin_from_profile) else stringResource(R.string.btn_pin_to_profile)) },
+                            leadingIcon = { Icon(Icons.Outlined.PushPin, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
                             onClick = {
                                 menuExpanded = false
                                 onPin()
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text(stringResource(R.string.btn_delete)) },
+                            text = { Text(stringResource(R.string.btn_delete), color = danger) },
+                            leadingIcon = { Icon(Icons.Outlined.DeleteOutline, contentDescription = null, tint = danger) },
                             onClick = {
                                 menuExpanded = false
                                 showDeleteConfirm = true
@@ -524,6 +565,7 @@ fun PostCard(
                     if (isPublicBroadcastEvent) {
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.btn_broadcast)) },
+                            leadingIcon = { Icon(Icons.Outlined.Podcasts, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
                             enabled = canBroadcast && !broadcastInProgress,
                             onClick = {
                                 menuExpanded = false
@@ -549,6 +591,7 @@ fun PostCard(
                     }
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.btn_share)) },
+                        leadingIcon = { Icon(Icons.Outlined.Share, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
                         onClick = {
                             menuExpanded = false
                             try {
@@ -562,8 +605,9 @@ fun PostCard(
                             } catch (_: Exception) {}
                         }
                     )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.btn_copy_note_id)) },
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.btn_copy_note_id)) },
+                        leadingIcon = { Icon(Icons.Outlined.Link, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
                         onClick = {
                             menuExpanded = false
                             try {
@@ -577,15 +621,17 @@ fun PostCard(
                             } catch (_: Exception) {}
                         }
                     )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.btn_copy_note_text)) },
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.btn_copy_note_text)) },
+                        leadingIcon = { Icon(Icons.Outlined.ContentCopy, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
                         onClick = {
                             menuExpanded = false
                             clipboardManager.setText(AnnotatedString(event.content))
                         }
                     )
                     DropdownMenuItem(
-                            text = { Text(stringResource(R.string.btn_copy_note_json)) },
+                        text = { Text(stringResource(R.string.btn_copy_note_json)) },
+                        leadingIcon = { Icon(Icons.Outlined.DataObject, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
                         onClick = {
                             menuExpanded = false
                             clipboardManager.setText(AnnotatedString(event.toJson()))
@@ -605,6 +651,7 @@ fun PostCard(
                                 }
                             )
                         },
+                        leadingIcon = { Icon(Icons.Outlined.Translate, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
                         enabled = !translating && translationState.status != TranslationStatus.SAME_LANGUAGE,
                         onClick = {
                             menuExpanded = false

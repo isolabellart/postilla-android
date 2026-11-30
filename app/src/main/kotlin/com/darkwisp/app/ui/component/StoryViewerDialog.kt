@@ -36,6 +36,7 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.ElectricBolt
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -102,10 +103,12 @@ fun StoryViewerDialog(
     onQuickReply: (authorPubkey: String, storyId: String, text: String) -> Unit,
     onZap: ((NostrEvent) -> Unit)? = null,
     onOpenProfile: (String) -> Unit,
-    onOpenQuotedEvent: (String) -> Unit,
+    onOpenQuotedEvent: (eventId: String, relayHint: String?) -> Unit,
     onDeleteStory: suspend (String) -> Result<Boolean>,
     onToggleKeep: (storyId: String, keep: Boolean?) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    initialStoryId: String? = null,
+    onShareStory: ((NostrEvent) -> Unit)? = null
 ) {
     if (groups.isEmpty()) {
         onDismiss()
@@ -118,9 +121,17 @@ fun StoryViewerDialog(
         onDismiss()
         return
     }
-    var storyIndex by remember(currentGroup.pubkey) {
-        val firstUnseen = currentGroup.stories.indexOfFirst { !eventRepo.storyRepo?.isSeen(it.id).let { seen -> seen == true } }
-        mutableIntStateOf(if (firstUnseen >= 0) firstUnseen else 0)
+    var storyIndex by remember(currentGroup.pubkey, initialStoryId) {
+        val requestedIndex = initialStoryId?.let { id ->
+            currentGroup.stories.indexOfFirst { it.id == id }
+        } ?: -1
+        val firstUnseen = currentGroup.stories.indexOfFirst {
+            !eventRepo.storyRepo?.isSeen(it.id).let { seen -> seen == true }
+        }
+        mutableIntStateOf(
+            if (requestedIndex >= 0) requestedIndex
+            else if (firstUnseen >= 0) firstUnseen else 0
+        )
     }
     val safeStoryIndex = storyIndex.coerceIn(0, currentGroup.stories.lastIndex)
     val story = currentGroup.stories[safeStoryIndex]
@@ -391,6 +402,15 @@ fun StoryViewerDialog(
                             }
                         }
 
+                        if (onShareStory != null) {
+                            IconButton(onClick = { onShareStory(story.event) }) {
+                                Icon(
+                                    Icons.Outlined.Share,
+                                    contentDescription = stringResource(R.string.story_share_send),
+                                    tint = Color.White
+                                )
+                            }
+                        }
                         if (isOwn) {
                             IconButton(
                                 onClick = {
@@ -439,7 +459,7 @@ fun StoryViewerDialog(
                         Surface(
                             onClick = {
                                 onDismiss()
-                                onOpenQuotedEvent(link.eventId)
+                                onOpenQuotedEvent(link.eventId, link.relay)
                             },
                             shape = RoundedCornerShape(20.dp),
                             color = Color.White.copy(alpha = 0.18f),

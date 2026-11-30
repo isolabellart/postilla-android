@@ -44,6 +44,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.collectAsState
 import com.darkwisp.app.nostr.Nip10
 import com.darkwisp.app.nostr.Nip19
+import com.darkwisp.app.nostr.hexToByteArray
 import com.darkwisp.app.nostr.Nip23
 import com.darkwisp.app.nostr.Nip51
 import com.darkwisp.app.viewmodel.MarketplaceViewModel
@@ -168,6 +169,7 @@ object Routes {
     const val PROFILE_EDIT = "profile/edit"
     const val USER_PROFILE = "profile/{pubkey}"
     const val THREAD = "thread/{eventId}"
+    const val STORY_VIEW = "story_view/{eventId}"
     const val DM_LIST = "dms"
     const val DM_CONVERSATION = "dm/{pubkey}?prefill={prefill}&strictDm={strictDm}&protocol={protocol}"
     const val DM_CONVERSATION_GROUP = "dm/group/{conversationKey}"
@@ -280,6 +282,7 @@ fun WispNavHost(
     onInterfaceChanged: () -> Unit = {}
 ) {
     val navController = rememberNavController()
+    val storyReferenceScope = rememberCoroutineScope()
     val authViewModel: AuthViewModel = viewModel()
     val feedViewModel: FeedViewModel = viewModel()
     val marketplaceViewModel: MarketplaceViewModel = viewModel()
@@ -945,6 +948,7 @@ fun WispNavHost(
         }
 
         composable(Routes.FEED) {
+            val storyShareDmViewModel: DmConversationViewModel = viewModel()
             FeedScreen(
                 viewModel = feedViewModel,
                 isDarkTheme = isDarkTheme,
@@ -1003,6 +1007,18 @@ fun WispNavHost(
                     val encoded = android.net.Uri.encode(prefill)
                     navController.navigate("dm/$authorPubkey?prefill=$encoded")
                 },
+                onSendStoryDm = { recipientPubkey, message ->
+                    storyShareDmViewModel.sendOneOffNip17(
+                        recipientPubkey = recipientPubkey,
+                        message = message,
+                        dmRepository = feedViewModel.dmRepo,
+                        relayListRepository = feedViewModel.relayListRepo,
+                        relayPool = feedViewModel.relayPool,
+                        powPreferences = feedViewModel.powPrefs,
+                        myPubkeyHex = feedViewModel.getUserPubkey(),
+                        signer = activeSigner
+                    )
+                },
                 onReact = { event, emoji ->
                     feedViewModel.toggleReaction(event, emoji)
                 },
@@ -1010,7 +1026,12 @@ fun WispNavHost(
                     navController.navigate("thread/${event.id}")
                 },
                 onQuotedNoteClick = { eventId ->
-                    navController.navigate("thread/$eventId")
+                    val referencedEvent = feedViewModel.eventRepo.getEvent(eventId)
+                    if (referencedEvent != null && com.darkwisp.app.nostr.Stories.isStoryEvent(referencedEvent)) {
+                        navController.navigate("story_view/$eventId")
+                    } else {
+                        navController.navigate("thread/$eventId")
+                    }
                 },
                 onScanResult = { route ->
                     navController.navigate(route)
@@ -1911,7 +1932,14 @@ fun WispNavHost(
                         navController.navigate("thread/${event.id}")
                     }
                 },
-                onQuotedNoteClick = { eventId -> navController.navigate("thread/$eventId") },
+                onQuotedNoteClick = { eventId ->
+                    val referencedEvent = feedViewModel.eventRepo.getEvent(eventId)
+                    if (referencedEvent != null && com.darkwisp.app.nostr.Stories.isStoryEvent(referencedEvent)) {
+                        navController.navigate("story_view/$eventId")
+                    } else {
+                        navController.navigate("thread/$eventId")
+                    }
+                },
                 onReact = { event, emoji -> feedViewModel.toggleReaction(event, emoji) },
                 onZap = { event, amountMsats, message, isAnonymous, isPrivate -> feedViewModel.sendZap(event, amountMsats, message, isAnonymous, isPrivate) },
                 onZapInstant = { event ->
@@ -2078,7 +2106,12 @@ fun WispNavHost(
                     navController.navigate("thread/${event.id}")
                 },
                 onQuotedNoteClick = { eventId ->
-                    navController.navigate("thread/$eventId")
+                    val referencedEvent = feedViewModel.eventRepo.getEvent(eventId)
+                    if (referencedEvent != null && com.darkwisp.app.nostr.Stories.isStoryEvent(referencedEvent)) {
+                        navController.navigate("story_view/$eventId")
+                    } else {
+                        navController.navigate("thread/$eventId")
+                    }
                 },
                 onReply = { event ->
                     replyTarget = event
@@ -2311,7 +2344,14 @@ fun WispNavHost(
                 signer = activeSigner,
                 onBack = { navController.popBackStack() },
                 onProfileClick = { pk -> navController.navigate("profile/$pk") },
-                onNoteClick = { eventId -> navController.navigate("thread/$eventId") },
+                onNoteClick = { eventId ->
+                    val referencedEvent = feedViewModel.eventRepo.getEvent(eventId)
+                    if (referencedEvent != null && com.darkwisp.app.nostr.Stories.isStoryEvent(referencedEvent)) {
+                        navController.navigate("story_view/$eventId")
+                    } else {
+                        navController.navigate("thread/$eventId")
+                    }
+                },
                 onGroupDetail = { navController.navigate("group_detail/$encodedRelay/${android.net.Uri.encode(groupId)}") },
                 onJoin = { inviteCode -> groupListViewModel.joinGroup(relayUrl, groupId, activeSigner, inviteCode) },
                 onAlreadyMember = { groupListViewModel.silentJoin(relayUrl, groupId, activeSigner) },
@@ -2402,7 +2442,14 @@ fun WispNavHost(
                         },
                         nip05Repo = feedViewModel.nip05Repo,
                         onPayInvoice = { bolt11 -> feedViewModel.payInvoice(bolt11) },
-                        onNoteClick = { eventId -> navController.navigate("thread/$eventId") },
+                        onNoteClick = { eventId ->
+                    val referencedEvent = feedViewModel.eventRepo.getEvent(eventId)
+                    if (referencedEvent != null && com.darkwisp.app.nostr.Stories.isStoryEvent(referencedEvent)) {
+                        navController.navigate("story_view/$eventId")
+                    } else {
+                        navController.navigate("thread/$eventId")
+                    }
+                },
                         onAddEmojiSet = { pk, dTag -> feedViewModel.addSetToEmojiList(pk, dTag) },
                         onRemoveEmojiSet = { pk, dTag -> feedViewModel.removeSetFromEmojiList(pk, dTag) },
                         isEmojiSetAdded = { pk, dTag ->
@@ -2570,7 +2617,14 @@ fun WispNavHost(
                 relayInfoRepo = feedViewModel.relayInfoRepo,
                 onBack = { navController.popBackStack() },
                 onProfileClick = { pk -> navController.navigate("profile/$pk") },
-                onNoteClick = { eventId -> navController.navigate("thread/$eventId") },
+                onNoteClick = { eventId ->
+                    val referencedEvent = feedViewModel.eventRepo.getEvent(eventId)
+                    if (referencedEvent != null && com.darkwisp.app.nostr.Stories.isStoryEvent(referencedEvent)) {
+                        navController.navigate("story_view/$eventId")
+                    } else {
+                        navController.navigate("thread/$eventId")
+                    }
+                },
                 peerPubkey = pubkey,
                 signer = activeSigner,
                 protocol = protocol,
@@ -2678,7 +2732,14 @@ fun WispNavHost(
                 relayInfoRepo = feedViewModel.relayInfoRepo,
                 onBack = { navController.popBackStack() },
                 onProfileClick = { pk -> navController.navigate("profile/$pk") },
-                onNoteClick = { eventId -> navController.navigate("thread/$eventId") },
+                onNoteClick = { eventId ->
+                    val referencedEvent = feedViewModel.eventRepo.getEvent(eventId)
+                    if (referencedEvent != null && com.darkwisp.app.nostr.Stories.isStoryEvent(referencedEvent)) {
+                        navController.navigate("story_view/$eventId")
+                    } else {
+                        navController.navigate("thread/$eventId")
+                    }
+                },
                 peerPubkey = participantList.firstOrNull() ?: "",
                 participants = participantList,
                 signer = activeSigner,
@@ -2741,6 +2802,109 @@ fun WispNavHost(
                         showDmGroupEmojiLibrary = false
                     },
                     onDismiss = { showDmGroupEmojiLibrary = false; pendingEmojiReactCallback = null }
+                )
+            }
+        }
+
+        composable(
+            Routes.STORY_VIEW,
+            arguments = listOf(navArgument("eventId") { type = NavType.StringType })
+        ) { backStackEntry ->
+            val eventId = backStackEntry.arguments?.getString("eventId") ?: return@composable
+            val storyFlow = remember(eventId) { feedViewModel.eventRepo.observeEvent(eventId) }
+            val storyEvent by storyFlow.collectAsState(
+                initial = feedViewModel.eventRepo.getEvent(eventId)
+            )
+            var storyRetryNonce by remember(eventId) { mutableLongStateOf(0L) }
+            var storyLookupFinished by remember(eventId) { mutableStateOf(false) }
+            LaunchedEffect(eventId, storyRetryNonce) {
+                storyLookupFinished = false
+                if (storyEvent == null) feedViewModel.eventRepo.requestQuotedEvent(eventId)
+                kotlinx.coroutines.withTimeoutOrNull(12_000L) {
+                    snapshotFlow { storyEvent }.first { it != null }
+                }
+                storyLookupFinished = true
+            }
+            val story = remember(storyEvent) {
+                storyEvent?.let { com.darkwisp.app.nostr.Stories.tryParse(it) }
+                    ?.takeIf { it.remainingSeconds() > 0L }
+            }
+            if (story == null) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        if (!storyLookupFinished) CircularProgressIndicator()
+                        Text(
+                            text = androidx.compose.ui.res.stringResource(
+                                if (storyLookupFinished) R.string.story_original_unavailable else R.string.story_open_original
+                            ),
+                            modifier = Modifier.padding(top = 12.dp)
+                        )
+                        TextButton(onClick = { storyRetryNonce++ }) {
+                            Text(androidx.compose.ui.res.stringResource(R.string.retry))
+                        }
+                    }
+                }
+            } else {
+                val directGroup = remember(story) {
+                    com.darkwisp.app.repo.StoryAuthorGroup(
+                        pubkey = story.author,
+                        stories = listOf(story),
+                        hasUnseen = !feedViewModel.storyRepo.isSeen(story.id),
+                        latestCreatedAt = story.createdAt
+                    )
+                }
+                com.darkwisp.app.ui.component.StoryViewerDialog(
+                    groups = listOf(directGroup),
+                    initialAuthorPubkey = story.author,
+                    currentUserPubkey = feedViewModel.getUserPubkey(),
+                    eventRepo = feedViewModel.eventRepo,
+                    onMarkSeen = { storyId -> feedViewModel.markStorySeen(storyId) },
+                    onReact = { event, emoji -> feedViewModel.toggleReaction(event, emoji) },
+                    onQuickReply = { authorPubkey, storyId, text ->
+                        val nevent = Nip19.neventEncode(
+                            eventId = storyId.hexToByteArray(),
+                            author = authorPubkey.hexToByteArray()
+                        )
+                        val prefill = "nostr:$nevent" + if (text.isBlank()) "" else "\n\n$text"
+                        navController.navigate("dm/$authorPubkey?prefill=${android.net.Uri.encode(prefill)}")
+                    },
+                    onOpenProfile = { pubkey -> navController.navigate("profile/$pubkey") },
+                    onOpenQuotedEvent = { targetId, relayHint ->
+                        val openResolvedTarget: (NostrEvent) -> Unit = { referencedEvent ->
+                            if (com.darkwisp.app.nostr.Stories.isStoryEvent(referencedEvent)) {
+                                navController.navigate("story_view/$targetId")
+                            } else {
+                                navController.navigate("thread/$targetId")
+                            }
+                        }
+                        val cachedTarget = feedViewModel.eventRepo.getEvent(targetId)
+                        if (cachedTarget != null) {
+                            openResolvedTarget(cachedTarget)
+                        } else {
+                            feedViewModel.eventRepo.requestQuotedEvent(
+                                eventId = targetId,
+                                relayHints = listOfNotNull(relayHint)
+                            )
+                            storyReferenceScope.launch {
+                                val resolved = withTimeoutOrNull(12_000L) {
+                                    feedViewModel.eventRepo.observeEvent(targetId).first { it != null }
+                                }
+                                if (resolved != null) {
+                                    openResolvedTarget(resolved)
+                                } else {
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        context.getString(R.string.story_original_unavailable),
+                                        android.widget.Toast.LENGTH_LONG
+                                    ).show()
+                                }
+                            }
+                        }
+                    },
+                    onDeleteStory = { storyId -> feedViewModel.deleteStoryNow(storyId) },
+                    onToggleKeep = { storyId, keep -> feedViewModel.setStoryKeepOverride(storyId, keep) },
+                    onDismiss = { navController.popBackStack() },
+                    initialStoryId = story.id
                 )
             }
         }
@@ -2844,7 +3008,12 @@ fun WispNavHost(
                 },
                 onMarketplaceListingClick = { event -> navController.navigate(marketplaceAddressRoute(event)) },
                 onQuotedNoteClick = { eventId ->
-                    navController.navigate("thread/$eventId")
+                    val referencedEvent = feedViewModel.eventRepo.getEvent(eventId)
+                    if (referencedEvent != null && com.darkwisp.app.nostr.Stories.isStoryEvent(referencedEvent)) {
+                        navController.navigate("story_view/$eventId")
+                    } else {
+                        navController.navigate("thread/$eventId")
+                    }
                 },
                 onReact = { event, emoji ->
                     feedViewModel.toggleReaction(event, emoji)
@@ -3035,7 +3204,14 @@ fun WispNavHost(
                         }
                     },
                     onProfileClick = { pubkey -> navController.navigate("profile/$pubkey") },
-                    onNoteClick = { eventId -> navController.navigate("thread/$eventId") },
+                    onNoteClick = { eventId ->
+                    val referencedEvent = feedViewModel.eventRepo.getEvent(eventId)
+                    if (referencedEvent != null && com.darkwisp.app.nostr.Stories.isStoryEvent(referencedEvent)) {
+                        navController.navigate("story_view/$eventId")
+                    } else {
+                        navController.navigate("thread/$eventId")
+                    }
+                },
                     onAddToList = { eventId -> addToListEventId = eventId },
                     onFollowAuthor = { pubkey -> feedViewModel.toggleFollow(pubkey) },
                     onBlockAuthor = { pubkey -> feedViewModel.blockUser(pubkey) },
@@ -3204,7 +3380,14 @@ fun WispNavHost(
                         }
                     },
                     onProfileClick = { pubkey -> navController.navigate("profile/$pubkey") },
-                    onNoteClick = { eventId -> navController.navigate("thread/$eventId") },
+                    onNoteClick = { eventId ->
+                    val referencedEvent = feedViewModel.eventRepo.getEvent(eventId)
+                    if (referencedEvent != null && com.darkwisp.app.nostr.Stories.isStoryEvent(referencedEvent)) {
+                        navController.navigate("story_view/$eventId")
+                    } else {
+                        navController.navigate("thread/$eventId")
+                    }
+                },
                     onAddToList = { eventId -> addToListEventId = eventId },
                     onFollowAuthor = { pubkey -> feedViewModel.toggleFollow(pubkey) },
                     onBlockAuthor = { pubkey -> feedViewModel.blockUser(pubkey) },
@@ -3423,7 +3606,14 @@ fun WispNavHost(
                         }
                     },
                     onProfileClick = { pubkey -> navController.navigate("profile/$pubkey") },
-                    onNoteClick = { eventId -> navController.navigate("thread/$eventId") },
+                    onNoteClick = { eventId ->
+                    val referencedEvent = feedViewModel.eventRepo.getEvent(eventId)
+                    if (referencedEvent != null && com.darkwisp.app.nostr.Stories.isStoryEvent(referencedEvent)) {
+                        navController.navigate("story_view/$eventId")
+                    } else {
+                        navController.navigate("thread/$eventId")
+                    }
+                },
                     onAddToList = { eventId -> addToListEventId = eventId },
                     onFollowAuthor = { pubkey -> feedViewModel.toggleFollow(pubkey) },
                     onBlockAuthor = { pubkey -> feedViewModel.blockUser(pubkey) },
@@ -3962,7 +4152,14 @@ fun WispNavHost(
                 userPubkey = feedViewModel.getUserPubkey(),
                 onBack = { navController.popBackStack() },
                 onNoteClick = { event -> navController.navigate("thread/${event.id}") },
-                onQuotedNoteClick = { eventId -> navController.navigate("thread/$eventId") },
+                onQuotedNoteClick = { eventId ->
+                    val referencedEvent = feedViewModel.eventRepo.getEvent(eventId)
+                    if (referencedEvent != null && com.darkwisp.app.nostr.Stories.isStoryEvent(referencedEvent)) {
+                        navController.navigate("story_view/$eventId")
+                    } else {
+                        navController.navigate("thread/$eventId")
+                    }
+                },
                 onReply = { event ->
                     replyTarget = event
                     quoteTarget = null
@@ -4010,7 +4207,14 @@ fun WispNavHost(
                     navController.popBackStack()
                 }} else null,
                 onNoteClick = { event -> navController.navigate("thread/${event.id}") },
-                onQuotedNoteClick = { eventId -> navController.navigate("thread/$eventId") },
+                onQuotedNoteClick = { eventId ->
+                    val referencedEvent = feedViewModel.eventRepo.getEvent(eventId)
+                    if (referencedEvent != null && com.darkwisp.app.nostr.Stories.isStoryEvent(referencedEvent)) {
+                        navController.navigate("story_view/$eventId")
+                    } else {
+                        navController.navigate("thread/$eventId")
+                    }
+                },
                 onReply = { event ->
                     replyTarget = event
                     quoteTarget = null

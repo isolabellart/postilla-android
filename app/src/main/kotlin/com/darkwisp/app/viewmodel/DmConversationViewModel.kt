@@ -700,6 +700,52 @@ class DmConversationViewModel(app: Application) : AndroidViewModel(app) {
         return relayPool.getWriteRelayUrls()
     }
 
+    /**
+     * Sends one direct NIP-17 message outside the currently displayed conversation.
+     * The caller awaits the relay-confirmed completion used by the DM composer.
+     */
+    suspend fun sendOneOffNip17(
+        recipientPubkey: String,
+        message: String,
+        dmRepository: DmRepository,
+        relayListRepository: RelayListRepository?,
+        relayPool: RelayPool,
+        powPreferences: PowPreferences?,
+        myPubkeyHex: String?,
+        signer: NostrSigner?
+    ): Result<Unit> {
+        if (_sending.value) return Result.failure(IllegalStateException("A DM is already being sent"))
+        val ownPubkey = myPubkeyHex?.takeIf { it.isNotBlank() } ?: keyRepo.getPubkeyHex()
+        if (ownPubkey.isNullOrBlank()) {
+            return Result.failure(IllegalStateException(getApplication<Application>().getString(R.string.dm_signer_unavailable)))
+        }
+        if (!com.darkwisp.app.nostr.Stories.HEX_64.matches(recipientPubkey) || message.isBlank()) {
+            return Result.failure(IllegalArgumentException("Invalid story-share recipient or message"))
+        }
+
+        peerPubkey = recipientPubkey
+        protocol = DmProtocol.NIP17
+        requireRecipientDmRelays = false
+        participants = listOf(recipientPubkey)
+        conversationKey = DmRepository.conversationKey(participants + ownPubkey)
+        dmRepo = dmRepository
+        relayListRepo = relayListRepository
+        powPrefs = powPreferences
+        _replyingToMessage.value = null
+        _messageText.value = message
+        _sendError.value = null
+
+        sendMessage(relayPool, signer)
+        if (!_sending.value) {
+            val error = _sendError.value ?: "NIP-17 message was not started"
+            return Result.failure(IllegalStateException(error))
+        }
+        val completed = withTimeoutOrNull(45_000L) { _sending.first { !it } }
+            ?: return Result.failure(IllegalStateException("NIP-17 delivery confirmation timed out"))
+        val error = _sendError.value
+        return if (error == null) Result.success(Unit) else Result.failure(IllegalStateException(error))
+    }
+
     fun sendMessage(relayPool: RelayPool, signer: NostrSigner? = null, resolvedEmojis: Map<String, String> = emptyMap()) {
         if (protocol == DmProtocol.NIP04 && !InterfacePreferences(getApplication()).isLegacyDmEnabled()) {
             _sendError.value = getApplication<Application>().getString(R.string.dm_legacy_chat_disabled)
@@ -912,7 +958,7 @@ class DmConversationViewModel(app: Application) : AndroidViewModel(app) {
                         val dmRelays = fetchRelaysForParticipant(recipient, relayPool)
                         dmRelays.ifEmpty { resolveRelaysForParticipant(recipient, relayPool) }
                     }
-                    val sent = sendToDeliveryRelays(relayPool, recipientRelays, ClientMessage.event(wrap))
+                    val sent = sendGiftWrapToDeliveryRelays(relayPool, recipientRelays, wrap.id, ClientMessage.event(wrap))
                     if (recipient == peerPubkey) firstSentRelayUrls = sent
                 }
 

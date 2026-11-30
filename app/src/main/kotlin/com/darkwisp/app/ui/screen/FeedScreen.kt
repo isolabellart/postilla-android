@@ -178,6 +178,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -244,6 +246,7 @@ fun FeedScreen(
     onWalletRefresh: () -> Unit = {},
     onCurationClick: ((String, String, List<String>) -> Unit)? = null,
     onReplyStoryDm: ((String, String) -> Unit)? = null,
+    onSendStoryDm: (suspend (String, String) -> Result<Unit>)? = null,
 ) {
     val feed by viewModel.feed.collectAsState()
     val feedType by viewModel.feedType.collectAsState()
@@ -280,6 +283,8 @@ fun FeedScreen(
     val storyGroups by viewModel.storyGroups.collectAsState()
     val trackedOwnStories by viewModel.trackedOwnStories.collectAsState()
     var viewingStoryAuthorPubkey by remember { mutableStateOf<String?>(null) }
+    var viewingStoryId by remember { mutableStateOf<String?>(null) }
+    var storyShareEvent by remember { mutableStateOf<NostrEvent?>(null) }
     var showStoryComposer by remember { mutableStateOf(false) }
     var storyComposerQuotedEvent by remember { mutableStateOf<NostrEvent?>(null) }
     var showStoryManager by remember { mutableStateOf(false) }
@@ -1626,8 +1631,7 @@ fun FeedScreen(
                                         onRepost = itemOnRepost,
                                         onQuote = itemOnQuote,
                                         onShareAsStory = {
-                                            storyComposerQuotedEvent = event
-                                            showStoryComposer = true
+                                            storyShareEvent = event
                                         },
                                         onZap = itemOnZap,
                                         onAddToList = itemOnAddToList,
@@ -1652,8 +1656,7 @@ fun FeedScreen(
                                     onRepost = itemOnRepost,
                                     onQuote = itemOnQuote,
                                     onShareAsStory = {
-                                        storyComposerQuotedEvent = event
-                                        showStoryComposer = true
+                                        storyShareEvent = event
                                     },
                                     onZap = itemOnZap,
                                     onZapLongPress = { noteActions.onZapInstant(event) },
@@ -1769,17 +1772,62 @@ fun FeedScreen(
                     viewingStoryAuthorPubkey = null
                     onProfileClick(pk)
                 },
-                onOpenQuotedEvent = { eventId ->
-                    viewingStoryAuthorPubkey = null
-                    onQuotedNoteClick?.invoke(eventId)
+                onOpenQuotedEvent = { eventId, relayHint ->
+                    val targetGroup = storyGroups.firstOrNull { group ->
+                        group.stories.any { it.id == eventId }
+                    }
+                    if (targetGroup != null) {
+                        viewingStoryAuthorPubkey = targetGroup.pubkey
+                        viewingStoryId = eventId
+                    } else {
+                        viewingStoryAuthorPubkey = null
+                        viewingStoryId = null
+                        scope.launch {
+                            viewModel.eventRepo.requestQuotedEvent(
+                                eventId = eventId,
+                                relayHints = listOfNotNull(relayHint)
+                            )
+                            withTimeoutOrNull(12_000L) {
+                                viewModel.eventRepo.observeEvent(eventId).first { it != null }
+                            }
+                            onQuotedNoteClick?.invoke(eventId)
+                        }
+                    }
                 },
                 onDeleteStory = { storyId -> viewModel.deleteStoryNow(storyId) },
                 onToggleKeep = { storyId, keep -> viewModel.setStoryKeepOverride(storyId, keep) },
-                onDismiss = { viewingStoryAuthorPubkey = null }
+                onDismiss = {
+                    viewingStoryAuthorPubkey = null
+                    viewingStoryId = null
+                },
+                initialStoryId = viewingStoryId,
+                onShareStory = { sharedStory ->
+                    viewingStoryAuthorPubkey = null
+                    viewingStoryId = null
+                    storyShareEvent = sharedStory
+                }
             )
         } else {
             viewingStoryAuthorPubkey = null
         }
+    }
+
+    storyShareEvent?.let { sharedEvent ->
+        com.darkwisp.app.ui.component.StoryShareSheet(
+            event = sharedEvent,
+            contacts = followList,
+            eventRepo = viewModel.eventRepo,
+            onSendToRecipient = { recipientPubkey, message ->
+                onSendStoryDm?.invoke(recipientPubkey, message)
+                    ?: Result.failure(IllegalStateException("NIP-17 story sharing is unavailable"))
+            },
+            onAddToOwnStory = {
+                storyComposerQuotedEvent = sharedEvent
+                storyShareEvent = null
+                showStoryComposer = true
+            },
+            onDismiss = { storyShareEvent = null }
+        )
     }
 
     if (showStoryComposer) {

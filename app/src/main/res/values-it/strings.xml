@@ -1627,4 +1627,20 @@
     <string name="settings_home_strip_stories">Storie</string>
     <string name="settings_home_strip_live">Dirette</string>
     <string name="settings_home_strip_none">Nessuna</string>
+
+    <string name="story_add_to_story">Aggiungi storia</string>
+    <string name="story_share_add_to_own">Aggiungi alla tua storia</string>
+    <string name="story_share_search">Cerca per nome o username</string>
+    <string name="story_share_select_first">Seleziona le persone a cui inviare l’anteprima</string>
+    <string name="story_share_empty_contacts">Nessun contatto corrispondente</string>
+    <string name="story_share_message">Aggiungi un messaggio…</string>
+    <string name="story_share_send">Invia</string>
+    <string name="story_share_copy_link">Copia link</string>
+    <string name="story_share_sending">Invio dei messaggi NIP-17…</string>
+    <string name="story_share_failed_recipients">Consegna non confermata per %1$d destinatari. Puoi riprovare.</string>
+    <string name="story_share_dm_story">Ti ha condiviso una storia:</string>
+    <string name="story_share_dm_note">Ti ha condiviso una nota:</string>
+    <string name="story_shared_preview">STORIA CONDIVISA</string>
+    <string name="story_open_original">Tocca per aprire la storia originale</string>
+    <string name="story_original_unavailable">Questa storia originale non è più disponibile.</string>
 </resources>

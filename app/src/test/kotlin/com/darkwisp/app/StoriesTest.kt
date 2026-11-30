@@ -345,4 +345,37 @@ class StoriesTest {
         ).toJsonObject()
         assertEquals(Stories.LABEL_NAMESPACE, filterJson["#L"]?.toString()?.let { it.trim('[', ']', '"') })
     }
+
+    @Test
+    fun storiesCanReferenceOtherStoriesByTheirOriginalEventId() {
+        val originalStory = makeEvent(kind = Stories.KIND_STORY, content = "Original story")
+        val media = StoryMedia(
+            url = "https://blossom.azzamo.media/$blobHash.jpg",
+            mimeType = "image/jpeg",
+            sha256 = blobHash,
+            dim = "1080x1920"
+        )
+        val sharedTags = Stories.buildStoryTags(
+            media = media,
+            caption = "Condivido questa storia",
+            createdAtSeconds = 1_800_000_001L,
+            link = StoryPostLink(
+                eventId = originalStory.id,
+                relay = "wss://relay.damus.io",
+                author = originalStory.pubkey
+            )
+        )
+        val sharedStory = makeEvent(
+            kind = Stories.KIND_STORY,
+            createdAt = 1_800_000_001L,
+            tags = sharedTags,
+            content = "Condivido questa storia"
+        )
+
+        val parsed = Stories.tryParse(sharedStory)
+        assertTrue(Stories.isStoryEvent(originalStory))
+        assertNotNull(parsed)
+        assertEquals(originalStory.id, parsed!!.link!!.eventId)
+    }
+
 }
