@@ -1146,6 +1146,7 @@ fun UserProfileScreen(
                                     event = event,
                                     profile = if (repostPubkey != null) eventRepo?.getProfileData(event.pubkey) else profile,
                                     onReply = { onReply(event) },
+                                    onShareAsStory = onShareAsStory?.let { share -> { share(event) } },
                                     onNavigateToProfile = onNavigateToProfile,
                                     onNoteClick = { handleProfileNoteClick(event) },
                                     onQuotedNoteClick = onQuotedNoteClick,

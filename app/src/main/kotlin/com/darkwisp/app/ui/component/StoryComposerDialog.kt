@@ -95,6 +95,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.darkwisp.app.nostr.NostrEvent
 import com.darkwisp.app.nostr.Stories
+import com.darkwisp.app.nostr.Nip71
+import com.darkwisp.app.nostr.Nip68
 import com.darkwisp.app.nostr.StoryArea
 import com.darkwisp.app.nostr.StoryItem
 import com.darkwisp.app.nostr.StoryPostLink
@@ -194,10 +196,22 @@ fun StoryComposerDialog(
     LaunchedEffect(initialQuotedEvent?.id) {
         val quoted = initialQuotedEvent ?: return@LaunchedEffect
         val authorName = eventRepo.getProfileData(quoted.pubkey)?.displayString ?: quoted.pubkey.take(10)
-        val photoUrl = extractStoryQuoteImageUrl(quoted)
+        val photoUrl = extractStoryQuotePreviewUrl(quoted)
         val photoPreview = photoUrl?.let { loadStoryQuotePreview(it) }
+        val mediaUrls = buildSet {
+            Nip68.parseImetaEntries(quoted).forEach { media ->
+                add(media.url)
+                media.fallback.forEach(::add)
+            }
+            Nip71.parseVideoMeta(quoted).forEach { media ->
+                add(media.url)
+                media.thumbnailUrl?.let(::add)
+                media.fallback.forEach(::add)
+            }
+        }
+        val cleanQuoteText = removeStoryQuoteMediaLinks(quoted.content, mediaUrls)
         val (cardBmp, cardBytes, area) = withContext(Dispatchers.Default) {
-            renderQuotedNoteCard(authorName, quoted.content, cardFooterText, photoPreview)
+            renderQuotedNoteCard(authorName, cleanQuoteText, cardFooterText, photoPreview)
         }
         previewBitmap = cardBmp
         mediaBytes = cardBytes
@@ -837,11 +851,21 @@ private suspend fun loadStoryQuotePreview(url: String): Bitmap? = withContext(Di
     }.getOrNull()
 }
 
-private fun extractStoryQuoteImageUrl(event: NostrEvent): String? {
-    val tagged = parseImetaTags(event.tags).values.firstOrNull { meta ->
+private fun extractStoryQuotePreviewUrl(event: NostrEvent): String? {
+    // NIP-71 video posts commonly publish an image thumbnail in the imeta "image" field.
+    Nip71.parseVideoMeta(event).firstOrNull()?.thumbnailUrl
+        ?.takeIf { it.startsWith("https://", ignoreCase = true) }
+        ?.let { return it }
+
+    val taggedImage = Nip68.parseImetaEntries(event).firstOrNull { media ->
+        media.mimeType?.startsWith("image/", ignoreCase = true) == true
+    }?.url
+    if (!taggedImage.isNullOrBlank()) return taggedImage
+
+    val legacyTagged = parseImetaTags(event.tags).values.firstOrNull { meta ->
         meta.mime?.startsWith("image/", ignoreCase = true) == true
     }?.url
-    if (!tagged.isNullOrBlank()) return tagged
+    if (!legacyTagged.isNullOrBlank()) return legacyTagged
 
     val imageExtensions = setOf("jpg", "jpeg", "png", "gif", "webp", "avif")
     val urls = Regex("""https?://[^\s<>"']+""").findAll(event.content)
@@ -871,10 +895,10 @@ private fun renderQuotedNoteCard(
     canvas.drawColor(ebony)
 
     // Slightly larger than before, with space for the original note photo.
-    val cardLeft = 70f
-    val cardTop = 430f
-    val cardRight = 1010f
-    val cardBottom = 1490f
+    val cardLeft = 48f
+    val cardTop = 390f
+    val cardRight = 1032f
+    val cardBottom = 1530f
     val cardRect = RectF(cardLeft, cardTop, cardRight, cardBottom)
     val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ivory }
     canvas.drawRoundRect(cardRect, 40f, 40f, cardPaint)
@@ -893,7 +917,7 @@ private fun renderQuotedNoteCard(
     canvas.drawText(authorName.take(28), textLeft, cardTop + 112f, authorPaint)
 
     if (photoPreview != null) {
-        val photoRect = RectF(textLeft, cardTop + 150f, cardRight - 64f, cardTop + 540f)
+        val photoRect = RectF(textLeft, cardTop + 150f, cardRight - 64f, cardTop + 610f)
         val clip = Path().apply { addRoundRect(photoRect, 24f, 24f, Path.Direction.CW) }
         val sourceRatio = photoPreview.width.toFloat() / photoPreview.height.coerceAtLeast(1)
         val targetRatio = photoRect.width() / photoRect.height()

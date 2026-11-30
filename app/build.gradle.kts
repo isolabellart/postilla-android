@@ -31,8 +31,8 @@ android {
         minSdk = 26
         targetSdk = 35
         // Preview 1.0.86: private Story-view receipts, viewer privacy and strict NIP-17 inbox delivery.
-        versionCode = 86
-        versionName = "1.0.86"
+        versionCode = 87
+        versionName = "1.0.87"
         resValue("string", "app_name", "Postilla")
 
         ndk {
