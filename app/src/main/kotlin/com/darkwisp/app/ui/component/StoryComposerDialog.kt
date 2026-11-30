@@ -6,6 +6,8 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color as AndroidColor
 import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.media.MediaMetadataRetriever
@@ -192,8 +194,10 @@ fun StoryComposerDialog(
     LaunchedEffect(initialQuotedEvent?.id) {
         val quoted = initialQuotedEvent ?: return@LaunchedEffect
         val authorName = eventRepo.getProfileData(quoted.pubkey)?.displayString ?: quoted.pubkey.take(10)
+        val photoUrl = extractStoryQuoteImageUrl(quoted)
+        val photoPreview = photoUrl?.let { loadStoryQuotePreview(it) }
         val (cardBmp, cardBytes, area) = withContext(Dispatchers.Default) {
-            renderQuotedNoteCard(authorName, quoted.content, cardFooterText)
+            renderQuotedNoteCard(authorName, quoted.content, cardFooterText, photoPreview)
         }
         previewBitmap = cardBmp
         mediaBytes = cardBytes
@@ -799,7 +803,61 @@ private fun decodeStoryPreview(bytes: ByteArray): Bitmap? {
         .also { if (it !== decoded) decoded.recycle() }
 }
 
-private fun renderQuotedNoteCard(authorName: String, content: String, footer: String): Triple<Bitmap, ByteArray, StoryArea> {
+private suspend fun loadStoryQuotePreview(url: String): Bitmap? = withContext(Dispatchers.IO) {
+    runCatching {
+        val request = okhttp3.Request.Builder().url(url).header("Accept", "image/*").build()
+        com.darkwisp.app.relay.HttpClientFactory.getDownloadClient()
+            .newCall(request).execute().use { response ->
+                val body = response.body
+                if (
+                    response.isSuccessful &&
+                    body != null &&
+                    body.contentType()?.type == "image" &&
+                    body.contentLength() <= 8L * 1024 * 1024
+                ) {
+                    val output = ByteArrayOutputStream()
+                    val buffer = ByteArray(8192)
+                    var total = 0L
+                    var tooLarge = false
+                    body.byteStream().use { input ->
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            total += count
+                            if (total > 8L * 1024 * 1024) {
+                                tooLarge = true
+                                break
+                            }
+                            output.write(buffer, 0, count)
+                        }
+                    }
+                    if (tooLarge || total == 0L) null else decodeStoryPreview(output.toByteArray())
+                } else null
+            }
+    }.getOrNull()
+}
+
+private fun extractStoryQuoteImageUrl(event: NostrEvent): String? {
+    val tagged = parseImetaTags(event.tags).values.firstOrNull { meta ->
+        meta.mime?.startsWith("image/", ignoreCase = true) == true
+    }?.url
+    if (!tagged.isNullOrBlank()) return tagged
+
+    val imageExtensions = setOf("jpg", "jpeg", "png", "gif", "webp", "avif")
+    val urls = Regex("""https?://[^\s<>"']+""").findAll(event.content)
+    return urls.map { it.value.trimEnd('.', ',', ')', ']', '"', '\'') }
+        .firstOrNull { url ->
+            val extension = url.substringBefore('?').substringBefore('#').substringAfterLast('.', "").lowercase()
+            extension in imageExtensions
+        }
+}
+
+private fun renderQuotedNoteCard(
+    authorName: String,
+    content: String,
+    footer: String,
+    photoPreview: Bitmap? = null
+): Triple<Bitmap, ByteArray, StoryArea> {
     val width = 1080
     val height = 1920
     val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
@@ -812,15 +870,15 @@ private fun renderQuotedNoteCard(authorName: String, content: String, footer: St
     val orange = AndroidColor.rgb(0xF0, 0x8A, 0x32)
     canvas.drawColor(ebony)
 
-    val cardLeft = 108f
-    val cardTop = 520f
-    val cardRight = 972f
-    val cardBottom = 1400f
+    // Slightly larger than before, with space for the original note photo.
+    val cardLeft = 70f
+    val cardTop = 430f
+    val cardRight = 1010f
+    val cardBottom = 1490f
     val cardRect = RectF(cardLeft, cardTop, cardRight, cardBottom)
     val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ivory }
     canvas.drawRoundRect(cardRect, 40f, 40f, cardPaint)
 
-    // Orange margin rule, like the annotation mark of a postilla.
     val rulePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = orange }
     canvas.drawRoundRect(RectF(cardLeft + 40f, cardTop + 64f, cardLeft + 52f, cardBottom - 64f), 6f, 6f, rulePaint)
 
@@ -832,20 +890,42 @@ private fun renderQuotedNoteCard(authorName: String, content: String, footer: St
         textSize = 44f
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
     }
-    canvas.drawText(authorName.take(28), textLeft, cardTop + 120f, authorPaint)
+    canvas.drawText(authorName.take(28), textLeft, cardTop + 112f, authorPaint)
+
+    if (photoPreview != null) {
+        val photoRect = RectF(textLeft, cardTop + 150f, cardRight - 64f, cardTop + 540f)
+        val clip = Path().apply { addRoundRect(photoRect, 24f, 24f, Path.Direction.CW) }
+        val sourceRatio = photoPreview.width.toFloat() / photoPreview.height.coerceAtLeast(1)
+        val targetRatio = photoRect.width() / photoRect.height()
+        val src = if (sourceRatio > targetRatio) {
+            val cropWidth = (photoPreview.height * targetRatio).toInt().coerceIn(1, photoPreview.width)
+            val left = (photoPreview.width - cropWidth) / 2
+            Rect(left, 0, left + cropWidth, photoPreview.height)
+        } else {
+            val cropHeight = (photoPreview.width / targetRatio).toInt().coerceIn(1, photoPreview.height)
+            val top = (photoPreview.height - cropHeight) / 2
+            Rect(0, top, photoPreview.width, top + cropHeight)
+        }
+        canvas.save()
+        canvas.clipPath(clip)
+        canvas.drawBitmap(photoPreview, src, photoRect, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+        canvas.restore()
+    }
 
     val bodyPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         color = ebony
         textSize = 42f
     }
-    val snippet = content.trim().take(280).ifEmpty { "Nostr" }
+    val hasPhoto = photoPreview != null
+    val snippet = content.trim().take(if (hasPhoto) 220 else 280).ifEmpty { "Nostr" }
+    val bodyTop = if (hasPhoto) cardTop + 600f else cardTop + 176f
     val staticLayout = StaticLayout.Builder.obtain(snippet, 0, snippet.length, bodyPaint, textWidth)
         .setLineSpacing(10f, 1f)
         .setEllipsize(android.text.TextUtils.TruncateAt.END)
-        .setMaxLines(12)
+        .setMaxLines(if (hasPhoto) 6 else 12)
         .build()
     canvas.save()
-    canvas.translate(textLeft, cardTop + 176f)
+    canvas.translate(textLeft, bodyTop)
     staticLayout.draw(canvas)
     canvas.restore()
 
