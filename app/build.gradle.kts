@@ -31,8 +31,8 @@ android {
         minSdk = 26
         targetSdk = 35
         // Preview 1.0.84: contact-based NIP-17 sharing, linked Story previews and full-screen text editing.
-        versionCode = 84
-        versionName = "1.0.84"
+        versionCode = 85
+        versionName = "1.0.85"
         resValue("string", "app_name", "Postilla")
 
         ndk {
