@@ -1853,6 +1853,11 @@ fun WispNavHost(
             val pubkey = backStackEntry.arguments?.getString("pubkey") ?: return@composable
             val isOwnProfile = pubkey == feedViewModel.getUserPubkey()
             val userProfileViewModel: UserProfileViewModel = viewModel()
+            val profileStoryDmViewModel: DmConversationViewModel = viewModel()
+            val profileStoryContacts by feedViewModel.contactRepo.followList.collectAsState()
+            var profileStoryShareEvent by remember { mutableStateOf<NostrEvent?>(null) }
+            var profileStoryComposerQuotedEvent by remember { mutableStateOf<NostrEvent?>(null) }
+            var showProfileStoryComposer by remember { mutableStateOf(false) }
             LaunchedEffect(pubkey) {
                 userProfileViewModel.loadProfile(
                     pubkey = pubkey,
@@ -2007,6 +2012,7 @@ fun WispNavHost(
                 },
                 onOpenStorefront = { navController.navigate("marketplace/seller/$pubkey") },
                 onMarketplaceListingClick = { event -> navController.navigate(marketplaceAddressRoute(event)) },
+                onShareAsStory = { event -> profileStoryShareEvent = event },
                 storyRepo = feedViewModel.storyRepo,
                 onReactStory = { storyEvent, emoji -> feedViewModel.toggleReaction(storyEvent, emoji) },
                 onQuickReplyStory = { authorPubkey, prefill ->
@@ -2030,6 +2036,62 @@ fun WispNavHost(
                     feedViewModel.customEmojiRepo.userEmojiList.value?.setReferences?.contains(ref) ?: false
                 }
             )
+            profileStoryShareEvent?.let { sharedEvent ->
+                com.darkwisp.app.ui.component.StoryShareSheet(
+                    event = sharedEvent,
+                    contacts = profileStoryContacts,
+                    eventRepo = feedViewModel.eventRepo,
+                    onSendToRecipient = { recipientPubkey, message ->
+                        profileStoryDmViewModel.sendOneOffNip17(
+                            recipientPubkey = recipientPubkey,
+                            message = message,
+                            dmRepository = feedViewModel.dmRepo,
+                            relayListRepository = feedViewModel.relayListRepo,
+                            relayPool = feedViewModel.relayPool,
+                            powPreferences = feedViewModel.powPrefs,
+                            myPubkeyHex = feedViewModel.getUserPubkey(),
+                            signer = activeSigner
+                        )
+                    },
+                    onAddToOwnStory = {
+                        profileStoryComposerQuotedEvent = sharedEvent
+                        profileStoryShareEvent = null
+                        showProfileStoryComposer = true
+                    },
+                    onDismiss = { profileStoryShareEvent = null }
+                )
+            }
+            if (showProfileStoryComposer) {
+                com.darkwisp.app.ui.component.StoryComposerDialog(
+                    eventRepo = feedViewModel.eventRepo,
+                    defaultAutoDelete = feedViewModel.interfacePrefs.isAutoDeleteExpiredStories(),
+                    initialQuotedEvent = profileStoryComposerQuotedEvent,
+                    onPublish = { rawBytes, sourceMime, isVideo, dim, durationSeconds, caption, title, contentWarning, overlays, link, keepStory ->
+                        feedViewModel.publishStory(
+                            rawBytes = rawBytes,
+                            sourceMime = sourceMime,
+                            isVideo = isVideo,
+                            dim = dim,
+                            durationSeconds = durationSeconds,
+                            caption = caption,
+                            title = title,
+                            contentWarning = contentWarning,
+                            overlays = overlays,
+                            link = link,
+                            keepStory = keepStory
+                        )
+                    },
+                    onPublished = {
+                        showProfileStoryComposer = false
+                        profileStoryComposerQuotedEvent = null
+                        feedViewModel.refreshStories()
+                    },
+                    onDismiss = {
+                        showProfileStoryComposer = false
+                        profileStoryComposerQuotedEvent = null
+                    }
+                )
+            }
             if (showProfileEmojiLibrary) {
                 com.darkwisp.app.ui.component.EmojiLibrarySheet(
                     currentEmojis = profileUnicodeEmojis,
