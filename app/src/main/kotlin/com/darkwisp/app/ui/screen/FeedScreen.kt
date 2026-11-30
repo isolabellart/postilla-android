@@ -164,6 +164,7 @@ import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Tag
 import com.darkwisp.app.ui.component.PostillaBrandMark
 import com.darkwisp.app.ui.component.PostillaWordmark
 import androidx.compose.material.icons.outlined.Repeat
@@ -1098,6 +1099,7 @@ fun FeedScreen(
                                     text = {
                                         Text(label, style = MaterialTheme.typography.bodyMedium)
                                     },
+                                    leadingIcon = { Icon(Icons.Outlined.Hub, contentDescription = null) },
                                     onClick = {
                                         showRelayDropdown = false
                                         viewModel.setSelectedRelay(url)
@@ -1191,6 +1193,7 @@ fun FeedScreen(
                             ) {
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.tab_all)) },
+                                    leadingIcon = { Icon(Icons.Outlined.GridView, contentDescription = null) },
                                     onClick = {
                                         viewModel.setFeedContentFilter(FeedContentFilter.ALL)
                                         showContentFilterDropdown = false
@@ -1201,6 +1204,7 @@ fun FeedScreen(
                                 )
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.tab_text)) },
+                                    leadingIcon = { Icon(Icons.AutoMirrored.Outlined.Article, contentDescription = null) },
                                     onClick = {
                                         viewModel.setFeedContentFilter(FeedContentFilter.TEXT_ONLY)
                                         showContentFilterDropdown = false
@@ -1212,6 +1216,7 @@ fun FeedScreen(
                                 if (feedType != FeedType.WITH_REPLIES) {
                                     DropdownMenuItem(
                                         text = { Text(stringResource(R.string.tab_gallery)) },
+                                        leadingIcon = { Icon(Icons.Outlined.Photo, contentDescription = null) },
                                         onClick = {
                                             viewModel.setFeedContentFilter(FeedContentFilter.GALLERY_ONLY)
                                             showContentFilterDropdown = false
@@ -1222,6 +1227,7 @@ fun FeedScreen(
                                     )
                                     DropdownMenuItem(
                                         text = { Text(stringResource(R.string.tab_polls)) },
+                                        leadingIcon = { Icon(Icons.Outlined.HowToVote, contentDescription = null) },
                                         onClick = {
                                             viewModel.setFeedContentFilter(FeedContentFilter.POLLS_ONLY)
                                             showContentFilterDropdown = false
@@ -1292,6 +1298,7 @@ fun FeedScreen(
                             ) {
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.tab_trending)) },
+                                    leadingIcon = { Icon(Icons.Outlined.FavoriteBorder, contentDescription = null) },
                                     onClick = {
                                         showFeedTypeDropdown = false
                                         viewModel.setFeedType(FeedType.TRENDING)
@@ -1302,6 +1309,7 @@ fun FeedScreen(
                                 )
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.tab_relay)) },
+                                    leadingIcon = { Icon(Icons.Outlined.Hub, contentDescription = null) },
                                     onClick = {
                                         showFeedTypeDropdown = false
                                         showRelayPicker = true
@@ -1312,6 +1320,7 @@ fun FeedScreen(
                                 )
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.tab_list)) },
+                                    leadingIcon = { Icon(Icons.Outlined.Dashboard, contentDescription = null) },
                                     onClick = {
                                         showFeedTypeDropdown = false
                                         showListPicker = true
@@ -1322,6 +1331,7 @@ fun FeedScreen(
                                 )
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.tab_hashtags)) },
+                                    leadingIcon = { Icon(Icons.Outlined.Tag, contentDescription = null) },
                                     onClick = {
                                         showFeedTypeDropdown = false
                                         showHashtagPicker = true
@@ -1329,6 +1339,7 @@ fun FeedScreen(
                                 )
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.tab_extended)) },
+                                    leadingIcon = { Icon(Icons.Outlined.Hub, contentDescription = null) },
                                     onClick = {
                                         showFeedTypeDropdown = false
                                         if (viewModel.extendedNetworkRepo.cachedNetwork.value == null) {
