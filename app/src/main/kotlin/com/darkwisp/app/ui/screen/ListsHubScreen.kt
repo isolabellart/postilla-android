@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.People
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.DataObject
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -344,14 +345,16 @@ private fun FollowSetRow(
         ) {
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.btn_copy_list_json)) },
-                onClick = {
+                                leadingIcon = { Icon(Icons.Outlined.DataObject, contentDescription = null) },
+onClick = {
                     menuExpanded = false
                     showJsonDialog = true
                 }
             )
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.btn_delete), color = MaterialTheme.colorScheme.error) },
-                onClick = {
+                                leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null) },
+onClick = {
                     menuExpanded = false
                     onDelete()
                 }
@@ -434,14 +437,16 @@ private fun BookmarkSetRow(
         ) {
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.btn_copy_list_json)) },
-                onClick = {
+                                leadingIcon = { Icon(Icons.Outlined.DataObject, contentDescription = null) },
+onClick = {
                     menuExpanded = false
                     showJsonDialog = true
                 }
             )
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.btn_delete), color = MaterialTheme.colorScheme.error) },
-                onClick = {
+                                leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null) },
+onClick = {
                     menuExpanded = false
                     onDelete()
                 }
