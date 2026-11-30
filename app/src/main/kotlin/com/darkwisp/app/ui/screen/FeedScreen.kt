@@ -255,7 +255,8 @@ fun FeedScreen(
     val drawerPrefsContext = LocalContext.current.applicationContext
     val interfacePrefs = remember(drawerPrefsContext) { InterfacePreferences(drawerPrefsContext) }
     var drawerOnRight by remember { mutableStateOf(interfacePrefs.isDrawerOnRight()) }
-    var homeMediaStripMode by remember { mutableStateOf(interfacePrefs.getHomeMediaStripMode()) }
+    var storiesHidden by remember { mutableStateOf(interfacePrefs.isStoriesHidden()) }
+    var liveStreamsHidden by remember { mutableStateOf(interfacePrefs.isLiveStreamsHidden()) }
     var autoDeleteStoriesDefault by remember { mutableStateOf(interfacePrefs.isAutoDeleteExpiredStories()) }
     val drawerSharedPreferences = remember(drawerPrefsContext) {
         drawerPrefsContext.getSharedPreferences("wisp_settings", android.content.Context.MODE_PRIVATE)
@@ -264,7 +265,8 @@ fun FeedScreen(
         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             when (key) {
                 InterfacePreferences.KEY_DRAWER_ON_RIGHT -> drawerOnRight = interfacePrefs.isDrawerOnRight()
-                InterfacePreferences.KEY_HOME_MEDIA_STRIP_MODE -> homeMediaStripMode = interfacePrefs.getHomeMediaStripMode()
+                InterfacePreferences.KEY_STORIES_HIDDEN -> storiesHidden = interfacePrefs.isStoriesHidden()
+                InterfacePreferences.KEY_LIVE_STREAMS_HIDDEN -> liveStreamsHidden = interfacePrefs.isLiveStreamsHidden()
                 "delete_expired_stories" -> autoDeleteStoriesDefault = interfacePrefs.isAutoDeleteExpiredStories()
             }
         }
@@ -1561,37 +1563,30 @@ fun FeedScreen(
                                     }
                                 }
                             }
-                            when (homeMediaStripMode) {
-                                InterfacePreferences.HomeMediaStripMode.STORIES -> {
-                                    if (feedType != FeedType.TRENDING) {
-                                        item(key = "home-media-strip", contentType = "stories-strip") {
-                                            com.darkwisp.app.ui.component.StoryRail(
-                                                storyGroups = storyGroups,
-                                                trackedOwnStories = trackedOwnStories,
-                                                currentUserPubkey = userPubkey,
-                                                eventRepo = viewModel.eventRepo,
-                                                onOpenGroup = { group -> viewingStoryAuthorPubkey = group.pubkey },
-                                                onAddStory = {
-                                                    storyComposerQuotedEvent = null
-                                                    showStoryComposer = true
-                                                },
-                                                onOpenManager = { showStoryManager = true }
-                                            )
-                                        }
-                                    }
+                            if (!storiesHidden && feedType != FeedType.TRENDING) {
+                                item(key = "home-stories-strip", contentType = "stories-strip") {
+                                    com.darkwisp.app.ui.component.StoryRail(
+                                        storyGroups = storyGroups,
+                                        trackedOwnStories = trackedOwnStories,
+                                        currentUserPubkey = userPubkey,
+                                        eventRepo = viewModel.eventRepo,
+                                        onOpenGroup = { group -> viewingStoryAuthorPubkey = group.pubkey },
+                                        onAddStory = {
+                                            storyComposerQuotedEvent = null
+                                            showStoryComposer = true
+                                        },
+                                        onOpenManager = { showStoryManager = true }
+                                    )
                                 }
-                                InterfacePreferences.HomeMediaStripMode.LIVE_STREAMS -> {
-                                    if (liveNowStreams.isNotEmpty() && onLiveStreamClick != null) {
-                                        item(key = "home-media-strip", contentType = "live-now") {
-                                            com.darkwisp.app.ui.component.LiveNowRow(
-                                                streams = liveNowStreams,
-                                                eventRepo = viewModel.eventRepo,
-                                                onStreamClick = onLiveStreamClick
-                                            )
-                                        }
-                                    }
+                            }
+                            if (!liveStreamsHidden && liveNowStreams.isNotEmpty() && onLiveStreamClick != null) {
+                                item(key = "home-live-strip", contentType = "live-now") {
+                                    com.darkwisp.app.ui.component.LiveNowRow(
+                                        streams = liveNowStreams,
+                                        eventRepo = viewModel.eventRepo,
+                                        onStreamClick = onLiveStreamClick
+                                    )
                                 }
-                                InterfacePreferences.HomeMediaStripMode.NONE -> Unit
                             }
                             items(items = feed, key = { it.id }, contentType = {
                                 when (it.kind) {
