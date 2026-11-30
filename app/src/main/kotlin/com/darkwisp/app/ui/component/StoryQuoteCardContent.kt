@@ -2,7 +2,7 @@ package com.darkwisp.app.ui.component
 
 import com.darkwisp.app.nostr.NostrEvent
 
-private val storyQuoteUrlPattern = Regex("""https?://[^\\s<>"']+""")
+private val storyQuoteUrlPattern = Regex("""https?://[^\s<>"']+""")
 private val storyQuoteMediaExtensions = setOf(
     "jpg", "jpeg", "png", "gif", "webp", "avif", "heic", "bmp",
     "mp4", "m4v", "mov", "webm", "m3u8", "mkv", "avi",
@@ -38,16 +38,16 @@ internal fun stripStoryMediaLinksForQuoteCard(event: NostrEvent): String {
     }
 
     val withoutMedia = storyQuoteUrlPattern.replace(event.content) { match ->
-        val url = match.value.trimEnd('.', ',', ')', ']', '"', '\\'', ';', '!')
+        val url = match.value.trimEnd('.', ',', ')', ']', '"', ';', '!')
         val extension = url.substringBefore('?').substringBefore('#')
             .substringAfterLast('.', "").lowercase()
         if (url in taggedMediaUrls || extension in storyQuoteMediaExtensions) "" else match.value
     }
 
     return withoutMedia
-        .replace(Regex("""[ \\t]+([.,;:!?])"""), "$1")
-        .replace(Regex("""[ \\t]{2,}"""), " ")
-        .replace(Regex("""[ \\t]*\\n[ \\t]*"""), "\\n")
-        .replace(Regex("""\\n{3,}"""), "\\n\\n")
+        .replace(Regex("""[ \t]+([.,;:!?])"""), "$1")
+        .replace(Regex("""[ \t]{2,}"""), " ")
+        .replace(Regex("""[ \t]*\n[ \t]*"""), "\n")
+        .replace(Regex("""\n{3,}"""), "\n\n")
         .trim()
 }
