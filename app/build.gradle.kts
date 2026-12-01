@@ -1,4 +1,6 @@
 import java.util.Properties
+import java.net.URL
+import java.security.MessageDigest
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -117,6 +119,51 @@ android {
     }
 }
 
+private const val FOXLET_AAR_URL = "https://github.com/yinvoke/foxlet-translate/releases/download/v0.5.0/foxlet-v0.5.0.aar"
+private const val FOXLET_AAR_SHA256 = "5dbb384907d69c2aba129fd15dba30dda94ede0fa556dc6a167d041ee479ec0e"
+private val foxletAarFile = layout.projectDirectory.file("libs/foxlet-v0.5.0.aar")
+
+val downloadFoxletAar by tasks.registering {
+    outputs.file(foxletAarFile)
+    outputs.upToDateWhen { false }
+    doLast {
+        val file = foxletAarFile.asFile
+        file.parentFile.mkdirs()
+        fun sha256(): String = MessageDigest.getInstance("SHA-256")
+            .digest(file.readBytes())
+            .joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
+
+        if (file.exists() && sha256() != FOXLET_AAR_SHA256) file.delete()
+        if (!file.exists()) {
+            val connection = URL(FOXLET_AAR_URL).openConnection().apply {
+                useCaches = false
+                setRequestProperty("Cache-Control", "no-cache")
+                setRequestProperty("Pragma", "no-cache")
+                connectTimeout = 30_000
+                readTimeout = 180_000
+            }
+            try {
+                connection.getInputStream().use { input ->
+                    file.outputStream().use { output -> input.copyTo(output) }
+                }
+            } catch (error: Exception) {
+                file.delete()
+                throw error
+            }
+        }
+        val actual = sha256()
+        check(actual == FOXLET_AAR_SHA256) {
+            "Foxlet Translate 0.5.0 SHA-256 mismatch: expected $FOXLET_AAR_SHA256, got $actual"
+        }
+    }
+}
+
+tasks.matching {
+    it.name in setOf("preBuild", "dependencies", "testStagingUnitTest", "assembleStaging", "lintStaging")
+}.configureEach {
+    dependsOn(downloadFoxletAar)
+}
+
 dependencies {
 
     implementation("io.github.erweixin:ratex-android:0.1.16")
@@ -138,7 +185,7 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
-    implementation("io.github.yinvoke:foxlet-translate:0.5.0@aar")
+    implementation(files(foxletAarFile.asFile))
     implementation(libs.quartz) {
         exclude(group = "fr.acinq.secp256k1")
     }
