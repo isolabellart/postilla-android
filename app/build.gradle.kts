@@ -109,6 +109,8 @@ android {
         // Also load-bearing for kmp-tor: its exec loader needs libtor.so extracted to
         // nativeLibraryDir (W^X: app storage is non-executable on targetSdk 29+).
         jniLibs.useLegacyPackaging = true
+        // Foxlet/Bergamot and Breez bindings both ship libc++_shared.so; retain the first (Foxlet) ARM64 runtime.
+        jniLibs.pickFirsts += "lib/arm64-v8a/libc++_shared.so"
     }
 
     buildFeatures {
