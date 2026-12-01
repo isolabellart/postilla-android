@@ -62,7 +62,7 @@ import com.darkwisp.app.ui.component.PaymentTargetSheet
 import com.darkwisp.app.ui.component.RichContent
 import com.darkwisp.app.ui.component.parseImetaTags
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
+import com.darkwisp.app.ui.component.PostillaDropdownMenu as DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Surface
