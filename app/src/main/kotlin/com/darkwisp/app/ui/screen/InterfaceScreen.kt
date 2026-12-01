@@ -64,7 +64,6 @@ import com.darkwisp.app.repo.ExchangeRateRepository
 import com.darkwisp.app.repo.FiatPreferences
 import com.darkwisp.app.repo.InterfacePreferences
 import com.darkwisp.app.repo.PostillaUpdateManager
-import com.darkwisp.app.ui.component.TranslationSettingsSection
 import com.darkwisp.app.ui.component.PostillaBrandMark
 import com.darkwisp.app.repo.LocaleRepository
 import com.darkwisp.app.ui.theme.wispSwitchColors
@@ -258,12 +257,6 @@ fun InterfaceScreen(
                     }
                 }
             }
-
-            Spacer(Modifier.height(24.dp))
-
-            TranslationSettingsSection(interfacePrefs)
-
-            Spacer(Modifier.height(24.dp))
 
             // Drawer position
             Column(modifier = Modifier.fillMaxWidth()) {
