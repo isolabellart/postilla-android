@@ -24,7 +24,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.outlined.DataObject
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
+import com.darkwisp.app.ui.component.PostillaDropdownMenu as DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
