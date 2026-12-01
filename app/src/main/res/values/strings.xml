@@ -1709,7 +1709,7 @@
     <string name="notification_service_active">Postilla notifications active</string>
     <string name="notification_service_active_description">Listening for selected Nostr notifications.</string>
     <string name="notification_service_channel">Background service</string>
-    <string name="notification_service_channel_description">Status of Postilla's background notification service.</string>
+    <string name="notification_service_channel_description">Postilla background notification service status.</string>
     <string name="notification_messages_channel">Postilla notifications</string>
     <string name="notification_messages_channel_description">Mentions, replies, reactions, direct messages, NIP-29 group messages and zaps.</string>
 </resources>
