@@ -40,10 +40,7 @@ class TranslationRepository(context: Context) {
         DeepLKeyStore(appContext)
     }
     private val deepLClient = DeepLApiClient()
-    private val libreTranslateSettings by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        LibreTranslateSettingsStore(appContext)
-    }
-    private val libreTranslateClient = LibreTranslateApiClient()
+    private val mozillaProvider = MozillaTranslationProvider(appContext)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val states = ConcurrentHashMap<String, TranslationState>()
     private val observations = KeyedObservation<String, TranslationState>(this, ::getState)
@@ -59,15 +56,39 @@ class TranslationRepository(context: Context) {
         states[eventId] ?: TranslationState()
 
     /** Separates cached results by the active engine and resolved target language. */
-    fun getCacheNamespace(): String =
-        "${interfacePrefs.getTranslationEngine().key}:${interfacePrefs.getResolvedTranslationTargetLanguage()}"
+    fun getCacheNamespace(): String {
+        val engine = interfacePrefs.getTranslationEngine()
+        val source = if (engine == InterfacePreferences.TranslationEngine.MOZILLA) {
+            interfacePrefs.getTranslationSourceLanguage()
+        } else "auto"
+        return "${engine.key}:$source:${interfacePrefs.getResolvedTranslationTargetLanguage()}"
+    }
 
     fun currentEngine(): InterfacePreferences.TranslationEngine =
         interfacePrefs.getTranslationEngine()
 
     fun close() {
         scope.cancel()
+        kotlinx.coroutines.CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            runCatching { mozillaProvider.close() }
+        }
     }
+
+    suspend fun getMozillaModelInfo(): MozillaModelInfo = mozillaProvider.modelInfo(
+        interfacePrefs.getTranslationSourceLanguage(),
+        interfacePrefs.getResolvedTranslationTargetLanguage()
+    )
+
+    suspend fun prepareMozillaModels(onProgress: () -> Unit = {}) = mozillaProvider.prepareModels(
+        interfacePrefs.getTranslationSourceLanguage(),
+        interfacePrefs.getResolvedTranslationTargetLanguage(),
+        onProgress
+    )
+
+    suspend fun deleteMozillaModels(): Long = mozillaProvider.deleteModels(
+        interfacePrefs.getTranslationSourceLanguage(),
+        interfacePrefs.getResolvedTranslationTargetLanguage()
+    )
 
     fun translate(eventId: String, content: String) = translateInternal(eventId, content)
 
@@ -126,56 +147,39 @@ class TranslationRepository(context: Context) {
                         )
                     }
 
-                    InterfacePreferences.TranslationEngine.LIBRETRANSLATE -> {
-                        val document = TranslationTextProtector.protectDocument(
-                            content,
-                            preserveCustomEmojiShortcodes = true
-                        )
-                        if (document.texts.isEmpty() || document.languageIdentificationText.isBlank()) {
-                            publish(
-                                TranslationState(
-                                    status = TranslationStatus.ERROR,
-                                    errorMessage = "There is no text to translate."
-                                )
-                            )
-                            return@launch
-                        }
-
-                        publish(
-                            TranslationState(
-                                status = TranslationStatus.TRANSLATING,
-                                targetLanguage = targetDisplayName
-                            )
-                        )
-                        val translatedLines = ArrayList<String>(document.texts.size)
-                        var detectedLanguage: String? = null
-                        for (line in document.texts) {
-                            val result = libreTranslateClient.translate(
-                                serverUrl = libreTranslateSettings.getServerUrl(),
-                                apiKey = libreTranslateSettings.getApiKey(),
-                                sourceText = line,
-                                targetLanguage = targetLanguage
-                            )
-                            translatedLines += result.text
-                            if (detectedLanguage == null) detectedLanguage = result.detectedSourceLanguage
-                        }
-
-                        if (detectedLanguage != null && sameLanguage(detectedLanguage, targetLanguage)) {
+                    InterfacePreferences.TranslationEngine.MOZILLA -> {
+                        val sourceLanguage = interfacePrefs.getTranslationSourceLanguage()
+                        if (sameLanguage(sourceLanguage, targetLanguage)) {
                             publish(
                                 TranslationState(
                                     status = TranslationStatus.SAME_LANGUAGE,
-                                    sourceLanguage = displayName(detectedLanguage),
+                                    sourceLanguage = displayName(sourceLanguage),
                                     targetLanguage = targetDisplayName
                                 )
                             )
                             return@launch
                         }
-
+                        val document = TranslationTextProtector.protectDocument(
+                            content,
+                            preserveCustomEmojiShortcodes = true
+                        )
+                        if (document.texts.isEmpty()) {
+                            publish(TranslationState(status = TranslationStatus.ERROR, errorMessage = "There is no text to translate."))
+                            return@launch
+                        }
+                        publish(TranslationState(status = TranslationStatus.DOWNLOADING_MODEL, targetLanguage = targetDisplayName))
+                        val translatedLines = mozillaProvider.translate(
+                            document.texts,
+                            sourceLanguage,
+                            targetLanguage
+                        ) {
+                            publish(TranslationState(status = TranslationStatus.DOWNLOADING_MODEL, targetLanguage = targetDisplayName))
+                        }
                         publish(
                             TranslationState(
                                 status = TranslationStatus.DONE,
                                 translatedText = document.restore(translatedLines),
-                                sourceLanguage = detectedLanguage?.let(::displayName).orEmpty(),
+                                sourceLanguage = displayName(sourceLanguage),
                                 targetLanguage = targetDisplayName
                             )
                         )
