@@ -119,8 +119,8 @@ android {
     }
 }
 
-private const val FOXLET_AAR_URL = "https://github.com/yinvoke/foxlet-translate/releases/download/v0.5.0/foxlet-v0.5.0.aar"
-private const val FOXLET_AAR_SHA256 = "5dbb384907d69c2aba129fd15dba30dda94ede0fa556dc6a167d041ee479ec0e"
+val FOXLET_AAR_URL = "https://github.com/yinvoke/foxlet-translate/releases/download/v0.5.0/foxlet-v0.5.0.aar"
+val FOXLET_AAR_SHA256 = "5dbb384907d69c2aba129fd15dba30dda94ede0fa556dc6a167d041ee479ec0e"
 private val foxletAarFile = layout.projectDirectory.file("libs/foxlet-v0.5.0.aar")
 
 val downloadFoxletAar by tasks.registering {
