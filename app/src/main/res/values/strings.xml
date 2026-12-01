@@ -240,8 +240,12 @@
     <string name="feed_conversations_end">You have reached the end of conversations.</string>
     <string name="tab_more">More</string>
     <string name="tab_text">Text</string>
+    <string name="tab_articles">Articles</string>
     <string name="tab_gallery">Gallery</string>
     <string name="tab_polls">Polls</string>
+    <string name="tab_marketplace">Marketplace</string>
+    <string name="tab_stories">Stories</string>
+    <string name="tab_live">Live</string>
     <string name="tab_follows">Follows</string>
     <string name="tab_extended">Extended</string>
     <string name="tab_trending">Trending</string>
@@ -1426,6 +1430,10 @@
     <string name="postilla_feed_no_polls">No polls in your feed yet</string>
     <string name="postilla_feed_no_notes">No notes in your feed yet</string>
     <string name="postilla_feed_no_gallery">No gallery posts in your feed yet</string>
+    <string name="postilla_feed_no_articles">No articles in your feed yet</string>
+    <string name="postilla_feed_no_marketplace">No Marketplace listings in your feed yet</string>
+    <string name="postilla_feed_no_stories">No Stories available right now</string>
+    <string name="postilla_feed_no_live">No live streams available right now</string>
     <string name="postilla_select_list_title">Select List</string>
     <string name="postilla_exit">Exit</string>
     <string name="postilla_new_post">New post</string>

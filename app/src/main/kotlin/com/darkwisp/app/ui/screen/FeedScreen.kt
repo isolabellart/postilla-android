@@ -157,6 +157,9 @@ import androidx.compose.material.icons.outlined.CurrencyBitcoin
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.HowToVote
+import androidx.compose.material.icons.outlined.MenuBook
+import androidx.compose.material.icons.outlined.AutoStories
+import androidx.compose.material.icons.outlined.LiveTv
 import androidx.compose.material.icons.outlined.Photo
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Hub
@@ -255,6 +258,14 @@ fun FeedScreen(
     val feed by viewModel.feed.collectAsState()
     val feedType by viewModel.feedType.collectAsState()
     val contentFilter by viewModel.feedContentFilter.collectAsState()
+    // Apply the same category selection to relay/trending feeds too; the repository's
+    // kind filter directly rebuilds the standard feed, while these sources are separate.
+    val visibleFeed = remember(feed, feedType, contentFilter) {
+        if (feedType == FeedType.WITH_REPLIES) feed
+        else contentFilter.postKinds?.let { kinds -> feed.filter { it.kind in kinds } } ?: feed
+    }
+    val sectionOnlyFilter = feedType != FeedType.WITH_REPLIES &&
+        contentFilter in setOf(FeedContentFilter.STORIES_ONLY, FeedContentFilter.LIVE_STREAMS_ONLY)
 
     val drawerPrefsContext = LocalContext.current.applicationContext
     val interfacePrefs = remember(drawerPrefsContext) { InterfacePreferences(drawerPrefsContext) }
@@ -288,6 +299,10 @@ fun FeedScreen(
     val liveNowStreams by viewModel.liveNowStreams.collectAsState()
     val storyGroups by viewModel.storyGroups.collectAsState()
     val trackedOwnStories by viewModel.trackedOwnStories.collectAsState()
+    val showStoriesStrip = (feedType != FeedType.WITH_REPLIES && contentFilter == FeedContentFilter.STORIES_ONLY) ||
+        (contentFilter == FeedContentFilter.ALL && !storiesHidden && feedType != FeedType.TRENDING)
+    val showLiveStreamsStrip = (feedType != FeedType.WITH_REPLIES && contentFilter == FeedContentFilter.LIVE_STREAMS_ONLY) ||
+        (contentFilter == FeedContentFilter.ALL && !liveStreamsHidden)
     var viewingStoryAuthorPubkey by remember { mutableStateOf<String?>(null) }
     var viewingStoryId by remember { mutableStateOf<String?>(null) }
     var storyShareEvent by remember { mutableStateOf<NostrEvent?>(null) }
@@ -1219,6 +1234,17 @@ fun FeedScreen(
                                 )
                                 if (feedType != FeedType.WITH_REPLIES) {
                                     DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.tab_articles)) },
+                                        leadingIcon = { Icon(Icons.Outlined.MenuBook, contentDescription = null) },
+                                        onClick = {
+                                            viewModel.setFeedContentFilter(FeedContentFilter.ARTICLES_ONLY)
+                                            showContentFilterDropdown = false
+                                        },
+                                        trailingIcon = if (contentFilter == FeedContentFilter.ARTICLES_ONLY) {{
+                                            Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        }} else null
+                                    )
+                                    DropdownMenuItem(
                                         text = { Text(stringResource(R.string.tab_gallery)) },
                                         leadingIcon = { Icon(Icons.Outlined.Photo, contentDescription = null) },
                                         onClick = {
@@ -1237,6 +1263,39 @@ fun FeedScreen(
                                             showContentFilterDropdown = false
                                         },
                                         trailingIcon = if (contentFilter == FeedContentFilter.POLLS_ONLY) {{
+                                            Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        }} else null
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.tab_marketplace)) },
+                                        leadingIcon = { Icon(Icons.Outlined.Storefront, contentDescription = null) },
+                                        onClick = {
+                                            viewModel.setFeedContentFilter(FeedContentFilter.MARKETPLACE_ONLY)
+                                            showContentFilterDropdown = false
+                                        },
+                                        trailingIcon = if (contentFilter == FeedContentFilter.MARKETPLACE_ONLY) {{
+                                            Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        }} else null
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.tab_stories)) },
+                                        leadingIcon = { Icon(Icons.Outlined.AutoStories, contentDescription = null) },
+                                        onClick = {
+                                            viewModel.setFeedContentFilter(FeedContentFilter.STORIES_ONLY)
+                                            showContentFilterDropdown = false
+                                        },
+                                        trailingIcon = if (contentFilter == FeedContentFilter.STORIES_ONLY) {{
+                                            Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        }} else null
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.tab_live)) },
+                                        leadingIcon = { Icon(Icons.Outlined.LiveTv, contentDescription = null) },
+                                        onClick = {
+                                            viewModel.setFeedContentFilter(FeedContentFilter.LIVE_STREAMS_ONLY)
+                                            showContentFilterDropdown = false
+                                        },
+                                        trailingIcon = if (contentFilter == FeedContentFilter.LIVE_STREAMS_ONLY) {{
                                             Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                                         }} else null
                                     )
@@ -1444,7 +1503,7 @@ fun FeedScreen(
             Box(
                 modifier = Modifier.fillMaxSize()
             ) {
-                if (feedType == FeedType.TRENDING && trendingMode == TrendingMode.USERS) {
+                if (feedType == FeedType.TRENDING && trendingMode == TrendingMode.USERS && !sectionOnlyFilter) {
                     TrendingUsersContent(
                         users = trendingUsers,
                         isLoading = trendingUsersLoading,
@@ -1455,7 +1514,7 @@ fun FeedScreen(
                         onFollowAll = { viewModel.followAll(it) },
                         onRetry = { viewModel.setTrendingMode(TrendingMode.USERS) }
                     )
-                } else if (feed.isEmpty()) {
+                } else if (visibleFeed.isEmpty() && !sectionOnlyFilter) {
                     Box(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center
@@ -1511,14 +1570,18 @@ fun FeedScreen(
                             initLoadingState != InitLoadingState.Done -> {
                                 FeedSkeleton()
                             }
-                            contentFilter != FeedContentFilter.ALL -> {
+                            contentFilter != FeedContentFilter.ALL && feedType != FeedType.WITH_REPLIES -> {
                                 // Content filter active but no matching posts
                                 Text(
                                     when (contentFilter) {
                                         FeedContentFilter.GALLERY_ONLY -> stringResource(R.string.postilla_feed_no_gallery)
                                         FeedContentFilter.POLLS_ONLY -> stringResource(R.string.postilla_feed_no_polls)
                                         FeedContentFilter.TEXT_ONLY -> stringResource(R.string.postilla_feed_no_notes)
-                                        else -> stringResource(R.string.postilla_feed_no_posts)
+                                        FeedContentFilter.ARTICLES_ONLY -> stringResource(R.string.postilla_feed_no_articles)
+                                        FeedContentFilter.MARKETPLACE_ONLY -> stringResource(R.string.postilla_feed_no_marketplace)
+                                        FeedContentFilter.STORIES_ONLY -> stringResource(R.string.postilla_feed_no_stories)
+                                        FeedContentFilter.LIVE_STREAMS_ONLY -> stringResource(R.string.postilla_feed_no_live)
+                                        FeedContentFilter.ALL -> stringResource(R.string.postilla_feed_no_posts)
                                     },
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -1578,7 +1641,7 @@ fun FeedScreen(
                                     }
                                 }
                             }
-                            if (!storiesHidden && feedType != FeedType.TRENDING) {
+                            if (showStoriesStrip) {
                                 item(key = "home-stories-strip", contentType = "stories-strip") {
                                     com.darkwisp.app.ui.component.StoryRail(
                                         storyGroups = storyGroups,
@@ -1594,7 +1657,7 @@ fun FeedScreen(
                                     )
                                 }
                             }
-                            if (!liveStreamsHidden && liveNowStreams.isNotEmpty() && onLiveStreamClick != null) {
+                            if (showLiveStreamsStrip && liveNowStreams.isNotEmpty() && onLiveStreamClick != null) {
                                 item(key = "home-live-strip", contentType = "live-now") {
                                     com.darkwisp.app.ui.component.LiveNowRow(
                                         streams = liveNowStreams,
@@ -1603,7 +1666,25 @@ fun FeedScreen(
                                     )
                                 }
                             }
-                            items(items = feed, key = { it.id }, contentType = {
+                            if (contentFilter == FeedContentFilter.STORIES_ONLY && storyGroups.isEmpty() && userPubkey == null) {
+                                item(key = "stories-empty", contentType = "empty-state") {
+                                    Text(
+                                        stringResource(R.string.postilla_feed_no_stories),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 20.dp)
+                                    )
+                                }
+                            }
+                            if (contentFilter == FeedContentFilter.LIVE_STREAMS_ONLY && liveNowStreams.isEmpty()) {
+                                item(key = "live-empty", contentType = "empty-state") {
+                                    Text(
+                                        stringResource(R.string.postilla_feed_no_live),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 20.dp)
+                                    )
+                                }
+                            }
+                            items(items = visibleFeed, key = { it.id }, contentType = {
                                 when (it.kind) {
                                     30023 -> "article"
                                     Nip99.KIND_LISTING, Nip99.KIND_LEGACY_PRODUCT -> "marketplace-listing"
@@ -1684,7 +1765,7 @@ fun FeedScreen(
                                 )
                                 }
                             }
-                            if (initialLoadDone) {
+                            if (initialLoadDone && !sectionOnlyFilter) {
                                 item(key = "load-more", contentType = "loader") {
                                     Box(
                                         modifier = Modifier
@@ -1710,11 +1791,11 @@ fun FeedScreen(
 
                         // Keys exclude headers/loaders and stay correct when the displayed feed changes.
                         LaunchedEffect(
-                            listState, viewModel, feed, feedType, contentFilter,
+                            listState, viewModel, visibleFeed, feedType, contentFilter,
                             selectedList, selectedRelay, selectedRelaySet,
                             trendingMetric, trendingTimeframe, trendingMode
                         ) {
-                            val eventIds = feed.mapTo(HashSet()) { it.id }
+                            val eventIds = visibleFeed.mapTo(HashSet()) { it.id }
                             snapshotFlow {
                                 val layout = listState.layoutInfo
                                 layout.visibleItemsInfo.mapNotNull { item ->

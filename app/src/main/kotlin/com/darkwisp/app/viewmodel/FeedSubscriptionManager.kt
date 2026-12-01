@@ -28,6 +28,8 @@ import com.darkwisp.app.nostr.Nip57
 import com.darkwisp.app.nostr.Nip69
 import com.darkwisp.app.nostr.Nip88
 import com.darkwisp.app.nostr.Nip22
+import com.darkwisp.app.nostr.Nip23
+import com.darkwisp.app.nostr.Nip99
 import com.darkwisp.app.nostr.RelaySet
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -42,7 +44,16 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.CoroutineContext
 
-enum class FeedContentFilter { ALL, TEXT_ONLY, GALLERY_ONLY, POLLS_ONLY }
+enum class FeedContentFilter(val postKinds: List<Int>?) {
+    ALL(null),
+    TEXT_ONLY(listOf(1, 6)),
+    ARTICLES_ONLY(listOf(Nip23.KIND_LONG_FORM)),
+    GALLERY_ONLY(listOf(20, 21, 22, 34235, 34236)),
+    POLLS_ONLY(listOf(Nip88.KIND_POLL, Nip69.KIND_ZAP_POLL)),
+    MARKETPLACE_ONLY(listOf(Nip99.KIND_LISTING, Nip99.KIND_LEGACY_PRODUCT)),
+    STORIES_ONLY(emptyList()),
+    LIVE_STREAMS_ONLY(emptyList())
+  }
 
 /**
  * Manages feed subscription lifecycle, feed type switching, engagement subscriptions,
@@ -70,7 +81,7 @@ class FeedSubscriptionManager(
     private val prefs: SharedPreferences
 ) {
     companion object {
-        val FEED_KINDS = listOf(1, 6, 1068, 6969, 30023, 30402, 20, 21, 22, 34235, 34236)
+        val FEED_KINDS = listOf(1, 6, 1068, 6969, 30023, 30402, Nip99.KIND_LEGACY_PRODUCT, 20, 21, 22, 34235, 34236)
         // How many of a poll's advertised relays to reach past the persistent
         // pool. iOS uses 3 and gets complete tallies; the votes land on the
         // first few relays a poll lists, not the long tail.
@@ -130,13 +141,10 @@ class FeedSubscriptionManager(
     fun setFeedContentFilter(filter: FeedContentFilter) {
         invalidateDisplayedFeed()
         _feedContentFilter.value = filter
-        // Client-side filter: rebuild the filtered feed view
-        when (filter) {
-            FeedContentFilter.ALL -> eventRepo.setKindFilter(null)
-            FeedContentFilter.TEXT_ONLY -> eventRepo.setKindFilter(setOf(1, 6, 30023))
-            FeedContentFilter.GALLERY_ONLY -> eventRepo.setKindFilter(setOf(20, 21, 22, 34235, 34236))
-            FeedContentFilter.POLLS_ONLY -> eventRepo.setKindFilter(setOf(Nip88.KIND_POLL, Nip69.KIND_ZAP_POLL))
-        }
+        // Client-side filter: rebuild the filtered feed view. Section-only filters
+        // deliberately use an empty kind set because Stories and live streams are
+        // rendered from their dedicated repositories, not from the note feed.
+        eventRepo.setKindFilter(filter.postKinds?.toSet())
     }
 
     private val _relayFeedStatus = MutableStateFlow<RelayFeedStatus>(RelayFeedStatus.Idle)
@@ -524,6 +532,8 @@ class FeedSubscriptionManager(
     fun loadMore() {
         if (isLoadingMore) return
         if (_feedType.value == FeedType.TRENDING || _feedType.value == FeedType.WITH_REPLIES) return // reply feed is capped at 500 events per subscription
+        val loadMoreKinds = _feedContentFilter.value.postKinds ?: FEED_KINDS
+        if (loadMoreKinds.isEmpty()) return // Stories and live streams have their own subscriptions.
         isLoadingMore = true
 
         val indexerRelays = getIndexerRelays()
@@ -539,13 +549,7 @@ class FeedSubscriptionManager(
                     listOfNotNull(pubkeyHex) + firstDegree
                 }
                 if (allAuthors.isEmpty()) { isLoadingMore = false; return }
-                // Use content-specific kinds when a filter is active
-                val loadMoreKinds = when (_feedContentFilter.value) {
-                    FeedContentFilter.GALLERY_ONLY -> listOf(20, 21, 22, 34235, 34236)
-                    FeedContentFilter.TEXT_ONLY -> listOf(1, 6, 30023)
-                    FeedContentFilter.POLLS_ONLY -> listOf(Nip88.KIND_POLL, Nip69.KIND_ZAP_POLL)
-                    FeedContentFilter.ALL -> FEED_KINDS
-                }
+                // Keep pagination aligned with the selected content category.
                 val templateFilter = Filter(kinds = loadMoreKinds, until = oldest - 1, limit = 50)
                 outboxRouter.subscribeByAuthors(
                     "loadmore", allAuthors, templateFilter,
@@ -556,7 +560,7 @@ class FeedSubscriptionManager(
                 val oldest = eventRepo.getOldestRelayFeedTimestamp() ?: run { isLoadingMore = false; return }
                 val relaySet = _selectedRelaySet.value
                 if (relaySet != null) {
-                    val filter = Filter(kinds = FEED_KINDS, until = oldest - 1, limit = 50)
+                    val filter = Filter(kinds = loadMoreKinds, until = oldest - 1, limit = 50)
                     val msg = ClientMessage.req("relay-loadmore", filter)
                     for (setUrl in relaySet.relays) {
                         relayPool.sendToRelayOrEphemeral(setUrl, msg, skipBadCheck = true)
@@ -564,7 +568,7 @@ class FeedSubscriptionManager(
                 } else {
                     val url = _selectedRelay.value
                     if (url != null) {
-                        val filter = Filter(kinds = FEED_KINDS, until = oldest - 1, limit = 50)
+                        val filter = Filter(kinds = loadMoreKinds, until = oldest - 1, limit = 50)
                         relayPool.sendToRelayOrEphemeral(url, ClientMessage.req("relay-loadmore", filter), skipBadCheck = true)
                     } else { isLoadingMore = false; return }
                 }
@@ -583,7 +587,7 @@ class FeedSubscriptionManager(
                         val prefetchTarget = maxOf(2, (connected * 0.2).toInt())
                         subManager.awaitEoseCount(prefetchSubId, prefetchTarget, timeoutMs = 5000)
                         subManager.closeSubscription(prefetchSubId)
-                        val templateFilter = Filter(kinds = FEED_KINDS, until = oldest - 1)
+                        val templateFilter = Filter(kinds = loadMoreKinds, until = oldest - 1)
                         outboxRouter.subscribeByAuthors(
                             "loadmore", authors, templateFilter,
                             indexerRelays = indexerRelays, blockedUrls = excludedUrls
@@ -603,7 +607,7 @@ class FeedSubscriptionManager(
                     return
                 }
 
-                val templateFilter = Filter(kinds = FEED_KINDS, until = oldest - 1)
+                val templateFilter = Filter(kinds = loadMoreKinds, until = oldest - 1)
                 outboxRouter.subscribeByAuthors(
                     "loadmore", authors, templateFilter,
                     indexerRelays = indexerRelays, blockedUrls = excludedUrls

@@ -30,9 +30,9 @@ android {
         applicationId = baseApplicationId
         minSdk = 26
         targetSdk = 35
-        // Preview 1.0.87: profile Story actions on every note and cleaner, larger linked-post Story cards.
-        versionCode = 87
-        versionName = "1.0.87"
+        // Preview 1.0.88: dedicated feed filters for Articles, Marketplace, Stories and live streams.
+        versionCode = 88
+        versionName = "1.0.88"
         resValue("string", "app_name", "Postilla")
 
         ndk {

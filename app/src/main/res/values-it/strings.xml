@@ -229,8 +229,12 @@
     <string name="feed_conversations_end">Hai raggiunto la fine delle conversazioni.</string>
     <string name="tab_more">Altro</string>
     <string name="tab_text">Testo</string>
+    <string name="tab_articles">Articoli</string>
     <string name="tab_gallery">Galleria</string>
     <string name="tab_polls">Sondaggi</string>
+    <string name="tab_marketplace">Marketplace</string>
+    <string name="tab_stories">Storie</string>
+    <string name="tab_live">Dirette</string>
     <string name="tab_extended">Esteso</string>
     <string name="tab_trending">Tendenze</string>
     <string name="tab_relay">Relay</string>
@@ -1416,6 +1420,10 @@
     <string name="postilla_feed_no_polls">Nessun sondaggio nel feed</string>
     <string name="postilla_feed_no_notes">Nessuna nota nel feed</string>
     <string name="postilla_feed_no_gallery">Nessun post della galleria nel feed</string>
+    <string name="postilla_feed_no_articles">Nessun articolo nel feed</string>
+    <string name="postilla_feed_no_marketplace">Nessun annuncio Marketplace nel feed</string>
+    <string name="postilla_feed_no_stories">Nessuna Storia disponibile al momento</string>
+    <string name="postilla_feed_no_live">Nessuna diretta disponibile al momento</string>
     <string name="postilla_select_list_title">Seleziona lista</string>
     <string name="postilla_exit">Esci</string>
     <string name="postilla_new_post">Nuovo post</string>
