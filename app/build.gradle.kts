@@ -138,6 +138,7 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
+    implementation("io.github.yinvoke:foxlet-translate:0.5.0@aar")
     implementation(libs.quartz) {
         exclude(group = "fr.acinq.secp256k1")
     }
