@@ -33,7 +33,6 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -2759,7 +2758,7 @@ private fun ImageWithContextMenu(meta: MediaMeta, onFullScreen: () -> Unit) {
                     .padding(8.dp)
             )
         }
-        DropdownMenu(
+        PostillaDropdownMenu(
             expanded = showMenu,
             onDismissRequest = { showMenu = false }
         ) {
