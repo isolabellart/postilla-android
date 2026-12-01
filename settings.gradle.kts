@@ -34,6 +34,13 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        ivy {
+            name = "FoxletGitHubRelease"
+            url = uri("https://github.com/yinvoke/foxlet-translate/releases/download")
+            patternLayout { artifact("v[revision]/foxlet-v[revision].[ext]") }
+            metadataSources { artifact() }
+            content { includeModule("io.github.yinvoke", "foxlet-translate") }
+        }
         maven { url = uri("https://mvn.breez.technology/releases") }
     }
 }
