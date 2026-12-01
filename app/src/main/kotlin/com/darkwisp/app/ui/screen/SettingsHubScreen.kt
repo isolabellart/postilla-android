@@ -13,6 +13,7 @@ import androidx.compose.material.icons.outlined.EmojiEmotions
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.Router
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Shield
@@ -44,6 +45,7 @@ private const val POSTILLA_PRIVACY_URL =
 fun SettingsHubScreen(
     onBack: () -> Unit,
     onInterface: () -> Unit,
+    onTranslations: () -> Unit,
     onNotifications: () -> Unit,
     onRelays: () -> Unit,
     onMediaServers: () -> Unit,
@@ -75,6 +77,7 @@ fun SettingsHubScreen(
         Column(Modifier.fillMaxSize().padding(padding)) {
             val entries = listOf(
                 Triple(R.string.drawer_interface, Icons.Outlined.Tune, onInterface),
+                Triple(R.string.drawer_translations, Icons.Outlined.Translate, onTranslations),
                 Triple(R.string.nav_notifications, Icons.Outlined.Notifications, onNotifications),
                 Triple(R.string.drawer_relays, Icons.Outlined.WifiTethering, onRelays),
                 Triple(R.string.drawer_media_servers, Icons.Outlined.Cloud, onMediaServers),
