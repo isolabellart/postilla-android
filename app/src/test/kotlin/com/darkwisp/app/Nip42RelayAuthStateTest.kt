@@ -7,13 +7,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class Nip42RelayAuthStateTest {
+    private val allowedSubscriptionIds = setOf("postilla_background", "postilla_background_nip17")
+
     @Test
     fun authRequiredClosedWaitsForMatchingSuccessfulOkBeforeRetryingReq() {
         val state = Nip42RelayAuthState()
 
         assertEquals(
             Nip42RelayAuthState.SubscriptionAction.WAIT_FOR_AUTH,
-            state.onSubscriptionClosed("postilla_background", "postilla_background", "auth-required: login")
+            state.onSubscriptionClosed("postilla_background", allowedSubscriptionIds, "auth-required: login")
         )
         assertTrue(state.onChallengeReceived("relay-challenge"))
         assertTrue(state.onAuthEventSigned("relay-challenge", "auth-event-id"))
@@ -42,8 +44,8 @@ class Nip42RelayAuthStateTest {
     fun ignoresClosedFramesThatAreNotAuthRequiredForOurSubscription() {
         val state = Nip42RelayAuthState()
 
-        assertNull(state.onSubscriptionClosed("another-subscription", "postilla_background", "auth-required"))
-        assertNull(state.onSubscriptionClosed("postilla_background", "postilla_background", "restricted: policy"))
+        assertNull(state.onSubscriptionClosed("another-subscription", allowedSubscriptionIds, "auth-required"))
+        assertNull(state.onSubscriptionClosed("postilla_background", allowedSubscriptionIds, "restricted: policy"))
         assertTrue(state.onChallengeReceived("relay-challenge"))
         assertTrue(state.onAuthEventSigned("relay-challenge", "auth-event-id"))
 
@@ -69,7 +71,7 @@ class Nip42RelayAuthStateTest {
 
         assertEquals(
             Nip42RelayAuthState.SubscriptionAction.WAIT_FOR_AUTH,
-            state.onEoseAuthHint("postilla_background", "postilla_background")
+            state.onEoseAuthHint("postilla_background_nip17", allowedSubscriptionIds)
         )
         assertTrue(state.onChallengeReceived("relay-challenge"))
         assertTrue(state.onAuthEventSigned("relay-challenge", "auth-event-id"))
@@ -84,7 +86,7 @@ class Nip42RelayAuthStateTest {
     fun ignoresAuthEoseHintForOtherSubscriptions() {
         val state = Nip42RelayAuthState()
 
-        assertNull(state.onEoseAuthHint("other-subscription", "postilla_background"))
+        assertNull(state.onEoseAuthHint("other-subscription", allowedSubscriptionIds))
         assertTrue(state.onChallengeReceived("relay-challenge"))
         assertTrue(state.onAuthEventSigned("relay-challenge", "auth-event-id"))
 
@@ -107,7 +109,7 @@ class Nip42RelayAuthStateTest {
 
         assertEquals(
             Nip42RelayAuthState.SubscriptionAction.RESUBSCRIBE,
-            state.onSubscriptionClosed("postilla_background", "postilla_background", "auth-required")
+            state.onSubscriptionClosed("postilla_background", allowedSubscriptionIds, "auth-required")
         )
     }
 
@@ -124,7 +126,7 @@ class Nip42RelayAuthStateTest {
 
         assertEquals(
             Nip42RelayAuthState.SubscriptionAction.RESUBSCRIBE,
-            state.onEoseAuthHint("postilla_background", "postilla_background")
+            state.onEoseAuthHint("postilla_background_nip17", allowedSubscriptionIds)
         )
     }
 
@@ -161,7 +163,7 @@ class Nip42RelayAuthStateTest {
 
         assertEquals(
             Nip42RelayAuthState.SubscriptionAction.WAIT_FOR_AUTH,
-            state.onSubscriptionClosed("postilla_background", "postilla_background", "auth-required")
+            state.onSubscriptionClosed("postilla_background", allowedSubscriptionIds, "auth-required")
         )
         assertTrue(state.onChallengeReceived("relay-challenge"))
         assertTrue(state.onAuthEventSigned("relay-challenge", "auth-event-id"))
