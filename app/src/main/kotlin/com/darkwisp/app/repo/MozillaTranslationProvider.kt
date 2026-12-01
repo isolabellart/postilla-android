@@ -38,7 +38,7 @@ class MozillaTranslationProvider(context: Context) {
         }
         sharedClient?.let { return it }
         clientMutex.lock()
-        try {
+        return try {
             sharedClient ?: Foxlet.create(appContext).also { sharedClient = it }
         } finally {
             clientMutex.unlock()
