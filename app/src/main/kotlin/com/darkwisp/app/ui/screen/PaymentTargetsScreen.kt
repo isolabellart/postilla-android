@@ -1,5 +1,7 @@
 package com.darkwisp.app.ui.screen
 
+import com.darkwisp.app.ui.component.PostillaExposedDropdownMenu
+
 import com.darkwisp.app.ui.component.PostillaSettingsTitle
 import androidx.compose.material.icons.outlined.TrackChanges
 import android.widget.Toast
@@ -280,7 +282,7 @@ fun PaymentTargetsScreen(
                         .focusRequester(typeFocusRequester)
                         .fillMaxWidth()
                 )
-                ExposedDropdownMenu(
+                PostillaExposedDropdownMenu(
                     expanded = typeMenuExpanded,
                     onDismissRequest = { typeMenuExpanded = false }
                 ) {
