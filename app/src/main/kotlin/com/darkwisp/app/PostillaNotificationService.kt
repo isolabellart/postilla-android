@@ -115,9 +115,19 @@ class PostillaNotificationService : Service() {
         reconnectCallbacks.clear()
         sockets.values.forEach { runCatching { it.close(1000, "service stopped") } }
         sockets.clear()
-        client?.let { HttpClientFactory.safeShutdownClient(it) }
+        client?.let { shutdownClientInBackground(it, "service lifecycle") }
         client = null
         super.onDestroy()
+    }
+
+    /**
+     * Connection-pool eviction can perform TLS socket I/O; keep it off the main thread.
+     */
+    private fun shutdownClientInBackground(target: okhttp3.OkHttpClient, reason: String) {
+        kotlin.concurrent.thread(name = "postilla-notification-client-shutdown", isDaemon = true) {
+            runCatching { HttpClientFactory.safeShutdownClient(target) }
+                .onFailure { Log.w(TAG, "Unable to shut down notification client ($reason)", it) }
+        }
     }
 
     private fun reconnectAll() {
@@ -125,7 +135,7 @@ class PostillaNotificationService : Service() {
         connectionGeneration++
         val generation = connectionGeneration
         closeConnections()
-        client?.let { HttpClientFactory.safeShutdownClient(it) }
+        client?.let { shutdownClientInBackground(it, "service lifecycle") }
         client = null
         relayAuthStates.clear()
         if (!config.enabled || config.userPubkey.isBlank()) return
@@ -168,6 +178,10 @@ class PostillaNotificationService : Service() {
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
+                if (!RelayPayloadGuard.accepts(text.length)) {
+                    Log.w(TAG, "Dropping oversized notification relay message from $relayUrl: ${text.length} chars")
+                    return
+                }
                 if (generation == connectionGeneration) handleRelayMessage(relayUrl, text)
             }
 
