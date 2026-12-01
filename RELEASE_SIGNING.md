@@ -4,8 +4,8 @@
 
 | Setting | Value |
 |---|---|
-| Current verified source line | Postilla 1.0.42 |
-| Version code | 42 |
+| Current release candidate | Postilla 2.0.0 |
+| Version code | 200 |
 | Production application ID | `com.isolabellart.darkwispenhanced` |
 | Staging application ID | `com.isolabellart.darkwispenhanced.staging` |
 | Minimum Android | Android 8.0 (API 26) |

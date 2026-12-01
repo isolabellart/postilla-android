@@ -32,9 +32,9 @@ android {
         applicationId = baseApplicationId
         minSdk = 26
         targetSdk = 35
-        // Preview 1.0.92: complete NIP-42 relay authentication handshake for background DM notifications.
-        versionCode = 92
-        versionName = "1.0.92"
+        // Postilla 2.0.0: independent runtime, local translation and native background notifications.
+        versionCode = 200
+        versionName = "2.0.0"
         resValue("string", "app_name", "Postilla")
 
         ndk {

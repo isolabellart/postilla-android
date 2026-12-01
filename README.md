@@ -22,7 +22,7 @@ Postilla is a mobile home for your Nostr identity. From one Android app you can:
 
 - **Follow and discover:** read feeds and profiles, search for people and topics, follow hashtags and join conversations.
 - **Share:** publish text, photos, picture-focused posts, videos and polls; add descriptions to media and save drafts.
-- **Take part:** reply, repost, react, bookmark content and receive notifications about activity that matters to you.
+- **Take part:** reply, repost, react, bookmark content and receive Android background notifications for supported Nostr activity.
 - **Read articles:** open long-form Nostr articles and follow the discussions around them.
 - **Message privately:** exchange encrypted direct messages, share media and translate conversations when needed.
 - **Explore the Marketplace:** browse products and services, publish listings, save favourites, comment and contact sellers.
@@ -64,6 +64,12 @@ Postilla's visual language is editorial and understated: warm ivory, deep charco
 - Notifications, bookmarks, pinned notes, mute lists and custom lists/follow sets (NIP-51).
 - Draft creation and restoration using NIP-37.
 - Profile editing, NIP-05 verification, mentions, QR codes and NIP-19 identifiers.
+
+## Background notifications
+
+Postilla includes a native Android notification service for supported Nostr events while the main interface is not open. Delivery depends on relay availability, Android notification permission and the device's background-execution and battery settings.
+
+Background notification delivery for NIP-17 gift-wrapped direct messages remains a known limitation in 2.0.0 and will be improved in a later update. NIP-17 private messaging itself remains supported inside Postilla.
 
 ## Private messaging
 
@@ -146,7 +152,7 @@ Postilla includes implementations or integrations for the following protocols. T
 | NIP-78 | Application-specific data |
 | NIP-99 | Classified listings and Marketplace |
 
-Additional integrations include Blossom media servers, Lightning invoices (BOLT-11), Breez SDK Spark, DeepL and Android remote-signer applications.
+Additional integrations include Blossom media servers, Lightning invoices (BOLT-11), Breez SDK Spark, Firefox Translation technology through Bergamot, optional DeepL and Android remote-signer applications.
 
 ---
 
@@ -165,7 +171,7 @@ Postilla is a native Android application written in Kotlin. Its interface is bui
 | Local persistence | ObjectBox and encrypted preferences |
 | Media | Coil, AndroidX Media3 and CameraX |
 | Wallet | Breez SDK Spark and NWC |
-| Translation | ML Kit and DeepL |
+| Translation | Mozilla/Foxlet Bergamot on-device engine and optional DeepL |
 | Privacy routing | Embedded Tor runtime |
 
 ### Android compatibility
