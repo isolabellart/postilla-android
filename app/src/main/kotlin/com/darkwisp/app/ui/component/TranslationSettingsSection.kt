@@ -18,7 +18,6 @@ import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -128,7 +127,7 @@ fun TranslationSettingsSection(
                     )
                     Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
                 }
-                DropdownMenu(
+                PostillaDropdownMenu(
                     expanded = serviceMenuExpanded,
                     onDismissRequest = { serviceMenuExpanded = false }
                 ) {
@@ -156,7 +155,7 @@ fun TranslationSettingsSection(
                     Spacer(Modifier.width(6.dp))
                     Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
                 }
-                DropdownMenu(
+                PostillaDropdownMenu(
                     expanded = targetMenuExpanded,
                     onDismissRequest = { targetMenuExpanded = false }
                 ) {
@@ -183,7 +182,7 @@ fun TranslationSettingsSection(
                         Spacer(Modifier.width(6.dp))
                         Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
                     }
-                    DropdownMenu(
+                    PostillaDropdownMenu(
                         expanded = sourceMenuExpanded,
                         onDismissRequest = { sourceMenuExpanded = false }
                     ) {
