@@ -107,6 +107,7 @@ import com.darkwisp.app.ui.screen.LoadingScreen
 import com.darkwisp.app.ui.screen.ListsHubScreen
 import com.darkwisp.app.ui.screen.InterfaceScreen
 import com.darkwisp.app.ui.screen.SettingsHubScreen
+import com.darkwisp.app.ui.screen.TranslationSettingsScreen
 import com.darkwisp.app.ui.screen.NotificationSettingsScreen
 import com.darkwisp.app.repo.NotificationServiceController
 import com.darkwisp.app.ui.screen.PowSettingsScreen
@@ -206,6 +207,7 @@ object Routes {
     const val POW_SETTINGS = "pow_settings"
     const val SETTINGS = "settings"
     const val INTERFACE_SETTINGS = "interface_settings"
+    const val TRANSLATION_SETTINGS = "translation_settings"
     const val NOTIFICATION_SETTINGS = "notification_settings"
     const val RELAY_HEALTH = "relay_health"
     const val ARTICLE = "article/{kind}/{author}/{dTag}"
@@ -3996,6 +3998,7 @@ fun WispNavHost(
             SettingsHubScreen(
                 onBack = { navController.popBackStack() },
                 onInterface = { navController.navigate(Routes.INTERFACE_SETTINGS) },
+                onTranslations = { navController.navigate(Routes.TRANSLATION_SETTINGS) },
                 onNotifications = { navController.navigate(Routes.NOTIFICATION_SETTINGS) },
                 onRelays = { navController.navigate(Routes.RELAYS) },
                 onMediaServers = { navController.navigate(Routes.BLOSSOM_SERVERS) },
@@ -4026,6 +4029,14 @@ fun WispNavHost(
                 readRelays = readRelays,
                 dmRelays = dmRelays,
                 notifiedNip29Groups = notifiedGroups,
+                onBack = { navController.popBackStack() }
+            )
+        }
+
+        composable(Routes.TRANSLATION_SETTINGS) {
+            TranslationSettingsScreen(
+                interfacePrefs = feedViewModel.interfacePrefs,
+                translationRepository = feedViewModel.translationRepo,
                 onBack = { navController.popBackStack() }
             )
         }
