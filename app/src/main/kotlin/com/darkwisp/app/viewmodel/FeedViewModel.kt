@@ -412,7 +412,8 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         getIsTrendingFeed = { feedSub.feedType.value == FeedType.TRENDING },
         onRelayFeedEventReceived = { feedSub.onRelayFeedEventReceived() },
         isNip04Enabled = { interfacePrefs.isLegacyDmEnabled() },
-        storyRepo = storyRepo
+        storyRepo = storyRepo,
+        appContext = app
     )
 
     val socialActions: SocialActionManager = SocialActionManager(
