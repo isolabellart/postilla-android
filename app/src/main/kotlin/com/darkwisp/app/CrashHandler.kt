@@ -42,7 +42,7 @@ object CrashHandler {
             }
 
             val log = buildString {
-                appendLine("Wisp Crash Report")
+                appendLine("Postilla Crash Report")
                 appendLine("=================")
                 appendLine("Time: $timestamp")
                 appendLine("Version: $version")
