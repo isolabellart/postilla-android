@@ -23,6 +23,7 @@ import com.darkwisp.app.nostr.hexToByteArray
 import com.darkwisp.app.nostr.toHex
 import com.darkwisp.app.nostr.validateRemoteSignedEvent
 import com.darkwisp.app.relay.HttpClientFactory
+import com.darkwisp.app.relay.RelayPayloadGuard
 import android.net.Uri
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
