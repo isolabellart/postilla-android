@@ -27,6 +27,41 @@ class PostillaUpdateVersionTest {
 
     @Test fun canonicalVersionedReleaseAssetIsAccepted() {
         assertTrue(isPostillaReleaseApkAsset("Postilla-v1.0.63.apk", "", "1.0.63"))
+        assertTrue(isPostillaReleaseApkAsset("Postilla-v1.0.88.apk", "", "1.0.88"))
+    }
+
+    @Test fun foregroundCheckBypassesThePrevious24HourCheckWindow() {
+        val now = 2_000_000L
+        val checkedOneMinuteAgo = now - 60_000L
+        assertTrue(
+            shouldPerformReleaseCheck(
+                forceCheck = true,
+                lastCheck = checkedOneMinuteAgo,
+                now = now,
+                checkIntervalMs = 24L * 60L * 60L * 1000L,
+            )
+        )
+    }
+
+    @Test fun backgroundCheckStillRespectsTheConfiguredInterval() {
+        val now = 2_000_000L
+        val interval = 24L * 60L * 60L * 1000L
+        assertFalse(
+            shouldPerformReleaseCheck(
+                forceCheck = false,
+                lastCheck = now - 60_000L,
+                now = now,
+                checkIntervalMs = interval,
+            )
+        )
+        assertTrue(
+            shouldPerformReleaseCheck(
+                forceCheck = false,
+                lastCheck = now - interval - 1L,
+                now = now,
+                checkIntervalMs = interval,
+            )
+        )
     }
 
     @Test fun legacyReleaseAssetIsAccepted() {

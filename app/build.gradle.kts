@@ -30,9 +30,9 @@ android {
         applicationId = baseApplicationId
         minSdk = 26
         targetSdk = 35
-        // Preview 1.0.88: dedicated feed filters for Articles, Marketplace, Stories and live streams.
-        versionCode = 88
-        versionName = "1.0.88"
+        // Preview 1.0.89: force a fresh GitHub release check whenever the app returns to foreground.
+        versionCode = 89
+        versionName = "1.0.89"
         resValue("string", "app_name", "Postilla")
 
         ndk {

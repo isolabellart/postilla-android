@@ -15,6 +15,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
@@ -45,6 +47,7 @@ object PostillaUpdateManager {
     private const val RELEASES_API = "https://api.github.com/repos/isolabellart/postilla-android/releases/latest"
     private const val RELEASE_APK_PREFIX = "https://github.com/isolabellart/postilla-android/releases/download/"
 
+    private val checkMutex = Mutex()
     private val _availableUpdate = MutableStateFlow<PostillaUpdateOffer?>(null)
     val availableUpdate: StateFlow<PostillaUpdateOffer?> = _availableUpdate
 
@@ -63,7 +66,8 @@ object PostillaUpdateManager {
         _availableUpdate.value = null
     }
 
-    suspend fun checkIfDue(context: Context, forceCheck: Boolean = false): Boolean = withContext(Dispatchers.IO) {
+    suspend fun checkIfDue(context: Context, forceCheck: Boolean = false): Boolean = checkMutex.withLock {
+        withContext(Dispatchers.IO) {
         val appContext = context.applicationContext
         val prefs = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val now = System.currentTimeMillis()
@@ -83,7 +87,7 @@ object PostillaUpdateManager {
         }
 
         val lastCheck = prefs.getLong(KEY_LAST_CHECK, 0L)
-        if (!forceCheck && now - lastCheck < CHECK_INTERVAL_MS) {
+        if (!shouldPerformReleaseCheck(forceCheck, lastCheck, now, CHECK_INTERVAL_MS)) {
             publishVisibleOffer(appContext)
             return@withContext true
         }
@@ -95,6 +99,10 @@ object PostillaUpdateManager {
                 .header("Accept", "application/vnd.github+json")
                 .header("X-GitHub-Api-Version", "2022-11-28")
                 .header("User-Agent", "Postilla-Android-InAppUpdater")
+                // A foreground check must revalidate current release metadata rather
+                // than rely on a stale intermediary response.
+                .header("Cache-Control", "no-cache")
+                .header("Pragma", "no-cache")
                 .build()
 
             HttpClientFactory.getGeneralClient().newCall(request).execute().use { response ->
@@ -172,6 +180,7 @@ object PostillaUpdateManager {
 
         publishVisibleOffer(appContext)
         checkSucceeded
+        }
     }
 
     suspend fun downloadAndLaunchInstaller(activity: Activity, offer: PostillaUpdateOffer) {
@@ -376,6 +385,13 @@ object PostillaUpdateManager {
 }
 
 internal fun normalizePostillaReleaseNotes(value: String): String = value.trim().take(12_000)
+
+internal fun shouldPerformReleaseCheck(
+    forceCheck: Boolean,
+    lastCheck: Long,
+    now: Long,
+    checkIntervalMs: Long,
+): Boolean = forceCheck || now - lastCheck >= checkIntervalMs
 
 internal fun isNewerVersion(candidate: String, installed: String): Boolean {
     fun parts(value: String): List<Int>? {

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.Modifier
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -30,11 +31,13 @@ import com.darkwisp.app.ui.component.MediaSettings
 import com.darkwisp.app.ui.component.PipController
 import com.darkwisp.app.ui.component.PostillaUpdateBanner
 import com.darkwisp.app.ui.theme.PostillaTheme
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import android.os.Build
 import android.provider.Settings
 import android.net.Uri
 import android.widget.Toast
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class MainActivity : FragmentActivity() {
@@ -57,13 +60,26 @@ class MainActivity : FragmentActivity() {
             val updateOffer by PostillaUpdateManager.availableUpdate.collectAsState()
             var updateDownloading by remember { mutableStateOf(false) }
             val updateScope = rememberCoroutineScope()
+            val lifecycleOwner = LocalLifecycleOwner.current
 
+            // Restore a previously verified offer immediately, then query GitHub
+            // every time the app moves into the foreground. The manager serializes
+            // overlapping checks and forceCheck bypasses the 24-hour background interval.
             LaunchedEffect(Unit) {
                 PostillaUpdateManager.refreshVisibleUpdate(this@MainActivity)
-                PostillaUpdateManager.checkIfDue(this@MainActivity, forceCheck = false)
-                while (true) {
-                    delay(60L * 60L * 1000L)
-                    PostillaUpdateManager.checkIfDue(this@MainActivity)
+            }
+
+            DisposableEffect(lifecycleOwner) {
+                val updateCheckObserver = LifecycleEventObserver { _, event ->
+                    if (event == Lifecycle.Event.ON_START) {
+                        updateScope.launch {
+                            PostillaUpdateManager.checkIfDue(this@MainActivity, forceCheck = true)
+                        }
+                    }
+                }
+                lifecycleOwner.lifecycle.addObserver(updateCheckObserver)
+                onDispose {
+                    lifecycleOwner.lifecycle.removeObserver(updateCheckObserver)
                 }
             }
 
