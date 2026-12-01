@@ -15,6 +15,7 @@ data class PostillaNotificationConfig(
     val mentions: Boolean = true,
     val replies: Boolean = true,
     val reactions: Boolean = true,
+    val reposts: Boolean = true,
     val directMessages: Boolean = true,
     val zaps: Boolean = true
 )
@@ -38,6 +39,7 @@ object NotificationServiceController {
                 mentions = root.optBoolean("mentions", true),
                 replies = root.optBoolean("replies", true),
                 reactions = root.optBoolean("reactions", true),
+                reposts = root.optBoolean("reposts", true),
                 directMessages = root.optBoolean("directMessages", true),
                 zaps = root.optBoolean("zaps", true)
             )
@@ -59,6 +61,7 @@ object NotificationServiceController {
             .put("mentions", config.mentions)
             .put("replies", config.replies)
             .put("reactions", config.reactions)
+            .put("reposts", config.reposts)
             .put("directMessages", config.directMessages)
             .put("zaps", config.zaps)
 
@@ -97,6 +100,12 @@ object NotificationServiceController {
                 notifiedNip29Groups = notifiedNip29Groups
             )
         )
+    }
+
+    fun updateDmRelays(context: Context, userPubkey: String, dmRelays: List<String>) {
+        val current = load(context)
+        if (!current.enabled || current.userPubkey != userPubkey) return
+        apply(context, current.copy(dmRelays = dmRelays.distinct()))
     }
 
     fun startIfConfigured(context: Context) {
