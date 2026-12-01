@@ -135,6 +135,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -166,11 +167,13 @@ import com.darkwisp.app.ui.theme.WispThemeColors
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
-import com.google.mlkit.vision.barcode.BarcodeScannerOptions
-import com.google.mlkit.vision.barcode.BarcodeScanning
-import com.google.mlkit.vision.barcode.common.Barcode
-import com.google.mlkit.vision.common.InputImage
 import com.google.zxing.BarcodeFormat
+import com.google.zxing.BinaryBitmap
+import com.google.zxing.DecodeHintType
+import com.google.zxing.MultiFormatReader
+import com.google.zxing.NotFoundException
+import com.google.zxing.RGBLuminanceSource
+import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.qrcode.QRCodeWriter
 import com.darkwisp.app.BuildConfig
 import com.darkwisp.app.R
@@ -195,6 +198,9 @@ import com.darkwisp.app.viewmodel.WalletPage
 import com.darkwisp.app.viewmodel.WalletState
 import com.darkwisp.app.viewmodel.WalletViewModel
 import com.darkwisp.app.repo.TransactionStatus
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 // Full-screen wallet bottom sheets (Transactions, Send, Receive) expand all
 // the way to the top of the window — push the grab handle below the status
@@ -1833,39 +1839,65 @@ private fun SendInputContent(
     val clipboardManager = LocalClipboardManager.current
     val context = LocalContext.current
 
-    // Gallery image picker → decode QR from image
+    val decodeScope = rememberCoroutineScope()
+
+    // Gallery image picker → decode QR locally with ZXing.
     val galleryLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
         uri ?: return@rememberLauncherForActivityResult
-        try {
-            val bitmap = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri))
-            } else {
-                @Suppress("DEPRECATION")
-                MediaStore.Images.Media.getBitmap(context.contentResolver, uri)
-            }
-            val image = InputImage.fromBitmap(bitmap, 0)
-            val options = BarcodeScannerOptions.Builder()
-                .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
-                .build()
-            val scanner = BarcodeScanning.getClient(options)
-            scanner.process(image)
-                .addOnSuccessListener { barcodes ->
-                    val value = barcodes.firstOrNull()?.rawValue
-                    if (value != null) {
-                        // Strip common URI prefixes
-                        val cleaned = value
-                            .removePrefix("lightning:")
-                            .removePrefix("LIGHTNING:")
-                            .removePrefix("bitcoin:")
-                            .removePrefix("BITCOIN:")
-                        onInputChange(cleaned)
+        decodeScope.launch {
+            val value = withContext(Dispatchers.IO) {
+                try {
+                    val bitmap = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri))
+                    } else {
+                        @Suppress("DEPRECATION")
+                        MediaStore.Images.Media.getBitmap(context.contentResolver, uri)
                     }
+                    try {
+                        val width = bitmap.width
+                        val height = bitmap.height
+                        val pixels = IntArray(width * height)
+                        bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+                        val luminance = RGBLuminanceSource(width, height, pixels)
+                        val hints = mapOf(
+                            DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE),
+                            DecodeHintType.TRY_HARDER to true
+                        )
+                        val reader = MultiFormatReader()
+                        try {
+                            try {
+                                reader.decode(BinaryBitmap(HybridBinarizer(luminance)), hints).text
+                            } catch (_: NotFoundException) {
+                                reader.reset()
+                                reader.decode(
+                                    BinaryBitmap(HybridBinarizer(luminance.rotateCounterClockwise())),
+                                    hints
+                                ).text
+                            }
+                        } finally {
+                            reader.reset()
+                        }
+                    } finally {
+                        bitmap.recycle()
+                    }
+                } catch (e: Exception) {
+                    Log.e("WalletScreen", "Failed to decode QR from image with ZXing", e)
+                    null
                 }
-                .addOnCompleteListener { scanner.close() }
-        } catch (e: Exception) {
-            Log.e("WalletScreen", "Failed to decode QR from image", e)
+            }
+            if (!value.isNullOrBlank()) {
+                // Strip common URI prefixes.
+                val cleaned = value
+                    .removePrefix("lightning:")
+                    .removePrefix("LIGHTNING:")
+                    .removePrefix("bitcoin:")
+                    .removePrefix("BITCOIN:")
+                onInputChange(cleaned)
+            } else {
+                Toast.makeText(context, R.string.wallet_qr_not_found, Toast.LENGTH_SHORT).show()
+            }
         }
     }
 

@@ -1712,4 +1712,5 @@
     <string name="notification_service_channel_description">Postilla background notification service status.</string>
     <string name="notification_messages_channel">Postilla notifications</string>
     <string name="notification_messages_channel_description">Mentions, replies, reactions, direct messages, NIP-29 group messages and zaps.</string>
+    <string name="wallet_qr_not_found">No QR code found in the selected image.</string>
 </resources>

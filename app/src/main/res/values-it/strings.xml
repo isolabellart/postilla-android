@@ -1702,4 +1702,5 @@
     <string name="notification_service_channel_description">Stato del servizio notifiche in background di Postilla.</string>
     <string name="notification_messages_channel">Notifiche Postilla</string>
     <string name="notification_messages_channel_description">Menzioni, risposte, reazioni, messaggi diretti, messaggi dei gruppi NIP-29 e zap.</string>
+    <string name="wallet_qr_not_found">Nessun codice QR trovato nell’immagine selezionata.</string>
 </resources>
