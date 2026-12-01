@@ -44,6 +44,7 @@ import com.darkwisp.app.repo.DeletedEventsRepository
 import com.darkwisp.app.repo.LiveStreamRepository
 import com.darkwisp.app.repo.MuteRepository
 import com.darkwisp.app.repo.NotificationRepository
+import com.darkwisp.app.repo.NotificationServiceController
 import com.darkwisp.app.repo.PinRepository
 import com.darkwisp.app.repo.ProfileRepository
 import com.darkwisp.app.repo.NwcRepository
@@ -442,7 +443,8 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         registerAuthSigner = { registerAuthSigner() },
         fetchEmojiSets = { listCrud.fetchEmojiSets() },
         getSigner = { signer },
-        isNip04Enabled = { interfacePrefs.isLegacyDmEnabled() }
+        isNip04Enabled = { interfacePrefs.isLegacyDmEnabled() },
+        onDmRelaysChanged = { userPubkey, urls -> NotificationServiceController.updateDmRelays(app, userPubkey, urls) }
     )
 
     // The global Nostr online counter has no verified free replacement; Postilla retains the user's own network count.
