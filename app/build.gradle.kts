@@ -31,8 +31,8 @@ android {
         minSdk = 26
         targetSdk = 35
         // Preview 1.0.90: first stage of the Postilla 2.0.0 foundation.
-        versionCode = 89
-        versionName = "1.0.89"
+        versionCode = 90
+        versionName = "1.0.90"
         resValue("string", "app_name", "Postilla")
 
         ndk {
@@ -157,9 +157,6 @@ dependencies {
     implementation(libs.splashscreen)
     implementation(libs.profileinstaller)
     implementation(libs.zxing.core)
-    implementation(libs.mlkit.translate)
-    implementation(libs.mlkit.language.id)
-    implementation(libs.kotlinx.coroutines.play.services)
     implementation(libs.objectbox.android)
     implementation(libs.objectbox.kotlin)
     // Spark uses the mnemonic flow; Postilla does not use Breez passkey authentication.
@@ -173,10 +170,8 @@ dependencies {
     implementation(libs.kmp.tor.runtime)
     implementation(libs.kmp.tor.runtime.service.ui)
     implementation(libs.kmp.tor.resource.exec)
-    implementation(libs.mlkit.barcode)
     implementation(libs.camerax.core)
     implementation(libs.camerax.camera2)
     implementation(libs.camerax.lifecycle)
     implementation(libs.camerax.view)
-    implementation(libs.camerax.mlkit)
 }
