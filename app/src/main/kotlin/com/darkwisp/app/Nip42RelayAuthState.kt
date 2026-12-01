@@ -13,10 +13,16 @@ internal class Nip42RelayAuthState {
         REJECTED
     }
 
+    enum class SubscriptionAction {
+        WAIT_FOR_AUTH,
+        RESUBSCRIBE
+    }
+
     private var pendingChallenge: String? = null
     private var pendingEventId: String? = null
     private var signingInProgress = false
     private var acceptedChallenge: String? = null
+    private var authenticatedOnConnection = false
     private var subscriptionRetryRequired = false
 
     fun onChallengeReceived(challenge: String): Boolean {
@@ -34,20 +40,31 @@ internal class Nip42RelayAuthState {
         subscriptionId: String,
         expectedSubscriptionId: String,
         reason: String
-    ): Boolean {
+    ): SubscriptionAction? {
         if (subscriptionId != expectedSubscriptionId ||
             !reason.contains("auth-required", ignoreCase = true)
         ) {
-            return false
+            return null
         }
-        subscriptionRetryRequired = true
-        return true
+        return if (authenticatedOnConnection) {
+            SubscriptionAction.RESUBSCRIBE
+        } else {
+            subscriptionRetryRequired = true
+            SubscriptionAction.WAIT_FOR_AUTH
+        }
     }
 
-    fun onEoseAuthHint(subscriptionId: String, expectedSubscriptionId: String): Boolean {
-        if (subscriptionId != expectedSubscriptionId) return false
-        subscriptionRetryRequired = true
-        return true
+    fun onEoseAuthHint(
+        subscriptionId: String,
+        expectedSubscriptionId: String
+    ): SubscriptionAction? {
+        if (subscriptionId != expectedSubscriptionId) return null
+        return if (authenticatedOnConnection) {
+            SubscriptionAction.RESUBSCRIBE
+        } else {
+            subscriptionRetryRequired = true
+            SubscriptionAction.WAIT_FOR_AUTH
+        }
     }
 
     fun onAuthEventSigned(challenge: String, eventId: String): Boolean {
@@ -77,7 +94,10 @@ internal class Nip42RelayAuthState {
     fun onAuthOk(eventId: String, accepted: Boolean): AuthResult? {
         if (eventId.isBlank() || eventId != pendingEventId) return null
 
-        if (accepted) acceptedChallenge = pendingChallenge
+        if (accepted) {
+            acceptedChallenge = pendingChallenge
+            authenticatedOnConnection = true
+        }
         pendingChallenge = null
         pendingEventId = null
         signingInProgress = false

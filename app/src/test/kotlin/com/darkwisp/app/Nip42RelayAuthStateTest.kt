@@ -11,7 +11,10 @@ class Nip42RelayAuthStateTest {
     fun authRequiredClosedWaitsForMatchingSuccessfulOkBeforeRetryingReq() {
         val state = Nip42RelayAuthState()
 
-        assertTrue(state.onSubscriptionClosed("postilla_background", "postilla_background", "auth-required: login"))
+        assertEquals(
+            Nip42RelayAuthState.SubscriptionAction.WAIT_FOR_AUTH,
+            state.onSubscriptionClosed("postilla_background", "postilla_background", "auth-required: login")
+        )
         assertTrue(state.onChallengeReceived("relay-challenge"))
         assertTrue(state.onAuthEventSigned("relay-challenge", "auth-event-id"))
 
@@ -39,8 +42,8 @@ class Nip42RelayAuthStateTest {
     fun ignoresClosedFramesThatAreNotAuthRequiredForOurSubscription() {
         val state = Nip42RelayAuthState()
 
-        assertFalse(state.onSubscriptionClosed("another-subscription", "postilla_background", "auth-required"))
-        assertFalse(state.onSubscriptionClosed("postilla_background", "postilla_background", "restricted: policy"))
+        assertNull(state.onSubscriptionClosed("another-subscription", "postilla_background", "auth-required"))
+        assertNull(state.onSubscriptionClosed("postilla_background", "postilla_background", "restricted: policy"))
         assertTrue(state.onChallengeReceived("relay-challenge"))
         assertTrue(state.onAuthEventSigned("relay-challenge", "auth-event-id"))
 
@@ -64,7 +67,10 @@ class Nip42RelayAuthStateTest {
     fun authEoseHintRetriesSubscriptionOnlyAfterSuccessfulAuthentication() {
         val state = Nip42RelayAuthState()
 
-        assertTrue(state.onEoseAuthHint("postilla_background", "postilla_background"))
+        assertEquals(
+            Nip42RelayAuthState.SubscriptionAction.WAIT_FOR_AUTH,
+            state.onEoseAuthHint("postilla_background", "postilla_background")
+        )
         assertTrue(state.onChallengeReceived("relay-challenge"))
         assertTrue(state.onAuthEventSigned("relay-challenge", "auth-event-id"))
 
@@ -78,7 +84,7 @@ class Nip42RelayAuthStateTest {
     fun ignoresAuthEoseHintForOtherSubscriptions() {
         val state = Nip42RelayAuthState()
 
-        assertFalse(state.onEoseAuthHint("other-subscription", "postilla_background"))
+        assertNull(state.onEoseAuthHint("other-subscription", "postilla_background"))
         assertTrue(state.onChallengeReceived("relay-challenge"))
         assertTrue(state.onAuthEventSigned("relay-challenge", "auth-event-id"))
 
@@ -89,10 +95,47 @@ class Nip42RelayAuthStateTest {
     }
 
     @Test
+    fun authOkBeforeClosedFrameImmediatelyRetriesSubscription() {
+        val state = Nip42RelayAuthState()
+
+        assertTrue(state.onChallengeReceived("relay-challenge"))
+        assertTrue(state.onAuthEventSigned("relay-challenge", "auth-event-id"))
+        assertEquals(
+            Nip42RelayAuthState.AuthResult.ACCEPTED,
+            state.onAuthOk("auth-event-id", true)
+        )
+
+        assertEquals(
+            Nip42RelayAuthState.SubscriptionAction.RESUBSCRIBE,
+            state.onSubscriptionClosed("postilla_background", "postilla_background", "auth-required")
+        )
+    }
+
+    @Test
+    fun authOkBeforeEoseHintImmediatelyRetriesSubscription() {
+        val state = Nip42RelayAuthState()
+
+        assertTrue(state.onChallengeReceived("relay-challenge"))
+        assertTrue(state.onAuthEventSigned("relay-challenge", "auth-event-id"))
+        assertEquals(
+            Nip42RelayAuthState.AuthResult.ACCEPTED,
+            state.onAuthOk("auth-event-id", true)
+        )
+
+        assertEquals(
+            Nip42RelayAuthState.SubscriptionAction.RESUBSCRIBE,
+            state.onEoseAuthHint("postilla_background", "postilla_background")
+        )
+    }
+
+    @Test
     fun rejectedAuthenticationNeverReopensSubscription() {
         val state = Nip42RelayAuthState()
 
-        assertTrue(state.onSubscriptionClosed("postilla_background", "postilla_background", "auth-required"))
+        assertEquals(
+            Nip42RelayAuthState.SubscriptionAction.WAIT_FOR_AUTH,
+            state.onSubscriptionClosed("postilla_background", "postilla_background", "auth-required")
+        )
         assertTrue(state.onChallengeReceived("relay-challenge"))
         assertTrue(state.onAuthEventSigned("relay-challenge", "auth-event-id"))
 

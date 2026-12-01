@@ -264,8 +264,15 @@ class PostillaNotificationService : Service() {
                         val reason = frame.optString(2)
                         handler.post {
                             val authState = relayAuthStates[relayUrl] ?: return@post
-                            if (authState.onSubscriptionClosed(subscriptionId, SUBSCRIPTION_ID, reason)) {
-                                Log.i(TAG, "Relay requires NIP-42 authentication before reopening notification subscription")
+                            when (authState.onSubscriptionClosed(subscriptionId, SUBSCRIPTION_ID, reason)) {
+                                Nip42RelayAuthState.SubscriptionAction.WAIT_FOR_AUTH -> {
+                                    Log.i(TAG, "Relay requires NIP-42 authentication before reopening notification subscription")
+                                }
+                                Nip42RelayAuthState.SubscriptionAction.RESUBSCRIBE -> {
+                                    Log.i(TAG, "Relay rejected REQ after authentication OK; reopening notification subscription")
+                                    retryNotificationSubscription(relayUrl)
+                                }
+                                null -> Unit
                             }
                         }
                     }
@@ -280,8 +287,15 @@ class PostillaNotificationService : Service() {
                         if (authHint) {
                             handler.post {
                                 val authState = relayAuthStates[relayUrl] ?: return@post
-                                if (authState.onEoseAuthHint(subscriptionId, SUBSCRIPTION_ID)) {
-                                    Log.i(TAG, "Relay indicates additional stored results are available after NIP-42 authentication")
+                                when (authState.onEoseAuthHint(subscriptionId, SUBSCRIPTION_ID)) {
+                                    Nip42RelayAuthState.SubscriptionAction.WAIT_FOR_AUTH -> {
+                                        Log.i(TAG, "Relay indicates additional stored results are available after NIP-42 authentication")
+                                    }
+                                    Nip42RelayAuthState.SubscriptionAction.RESUBSCRIBE -> {
+                                        Log.i(TAG, "Authenticated relay reports more results; reopening notification subscription")
+                                        retryNotificationSubscription(relayUrl)
+                                    }
+                                    null -> Unit
                                 }
                             }
                         }
@@ -297,12 +311,7 @@ class PostillaNotificationService : Service() {
                             when (authState.onAuthOk(eventId, accepted)) {
                                 Nip42RelayAuthState.AuthResult.ACCEPTED_AND_RETRY_SUBSCRIPTION -> {
                                     Log.i(TAG, "NIP-42 authentication accepted; reopening notification subscription")
-                                    val socket = sockets[relayUrl] ?: return@post
-                                    val groupIds = config.notifiedNip29Groups
-                                        .filter { it.first == relayUrl }
-                                        .map { it.second }
-                                        .distinct()
-                                    sendSubscriptions(socket, relayUrl, groupIds)
+                                    retryNotificationSubscription(relayUrl)
                                 }
                                 Nip42RelayAuthState.AuthResult.ACCEPTED -> {
                                     Log.i(TAG, "NIP-42 authentication accepted by relay")
@@ -411,6 +420,15 @@ class PostillaNotificationService : Service() {
                 }
             }
         }
+    }
+
+    private fun retryNotificationSubscription(relayUrl: String) {
+        val socket = sockets[relayUrl] ?: return
+        val groupIds = config.notifiedNip29Groups
+            .filter { it.first == relayUrl }
+            .map { it.second }
+            .distinct()
+        sendSubscriptions(socket, relayUrl, groupIds)
     }
 
     private suspend fun createBackgroundAuthEvent(
