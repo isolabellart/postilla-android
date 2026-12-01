@@ -726,7 +726,6 @@
     <string name="translation_settings_subtitle">Kies hoe berichten worden vertaald en naar welke taal.</string>
     <string name="translation_target_language">Doeltaal</string>
     <string name="translation_engine">Vertaalengine</string>
-    <string name="translation_engine_mlkit">Op apparaat (ML Kit)</string>
     <string name="translation_engine_deepl">DeepL API</string>
     <string name="translation_deepl_api_key">DeepL API-sleutel</string>
     <string name="translation_deepl_privacy">De tekst van het geselecteerde bericht wordt naar DeepL verzonden. Links, Nostr-verwijzingen, Lightning-facturen en hashtags worden beschermd.</string>

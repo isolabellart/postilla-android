@@ -727,7 +727,6 @@
     <string name="translation_settings_subtitle">选择帖子翻译方式和目标语言。</string>
     <string name="translation_target_language">目标语言</string>
     <string name="translation_engine">翻译引擎</string>
-    <string name="translation_engine_mlkit">设备端（ML Kit）</string>
     <string name="translation_engine_deepl">DeepL API</string>
     <string name="translation_deepl_api_key">DeepL API 密钥</string>
     <string name="translation_deepl_privacy">所选帖子的文本会发送到 DeepL。链接、Nostr 引用、Lightning 账单和话题标签会受到保护。</string>

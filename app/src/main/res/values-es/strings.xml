@@ -726,7 +726,6 @@
     <string name="translation_settings_subtitle">Elige cómo traducir las publicaciones y a qué idioma.</string>
     <string name="translation_target_language">Idioma de destino</string>
     <string name="translation_engine">Motor de traducción</string>
-    <string name="translation_engine_mlkit">En el dispositivo (ML Kit)</string>
     <string name="translation_engine_deepl">DeepL API</string>
     <string name="translation_deepl_api_key">Clave de API de DeepL</string>
     <string name="translation_deepl_privacy">El texto de la publicación seleccionada se envía a DeepL. Los enlaces, las referencias de Nostr, las facturas Lightning y las etiquetas se protegen.</string>

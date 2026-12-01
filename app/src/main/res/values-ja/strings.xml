@@ -726,7 +726,6 @@
     <string name="translation_settings_subtitle">投稿の翻訳方法と翻訳先の言語を選択します。</string>
     <string name="translation_target_language">翻訳先の言語</string>
     <string name="translation_engine">翻訳エンジン</string>
-    <string name="translation_engine_mlkit">端末上 (ML Kit)</string>
     <string name="translation_engine_deepl">DeepL API</string>
     <string name="translation_deepl_api_key">DeepL APIキー</string>
     <string name="translation_deepl_privacy">選択した投稿のテキストはDeepLに送信されます。リンク、Nostr参照、Lightning請求書、ハッシュタグは保護されます。</string>

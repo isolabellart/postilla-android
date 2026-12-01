@@ -727,7 +727,6 @@
     <string name="translation_settings_subtitle">Lege fest, wie Beiträge übersetzt werden und in welche Sprache.</string>
     <string name="translation_target_language">Zielsprache</string>
     <string name="translation_engine">Übersetzungsdienst</string>
-    <string name="translation_engine_mlkit">Auf dem Gerät (ML Kit)</string>
     <string name="translation_engine_deepl">DeepL API</string>
     <string name="translation_deepl_api_key">DeepL-API-Schlüssel</string>
     <string name="translation_deepl_privacy">Der Text des ausgewählten Beitrags wird an DeepL gesendet. Links, Nostr-Verweise, Lightning-Rechnungen und Hashtags bleiben geschützt.</string>

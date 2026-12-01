@@ -727,7 +727,6 @@
     <string name="translation_settings_subtitle">게시물을 번역하는 방식과 대상 언어를 선택하세요.</string>
     <string name="translation_target_language">대상 언어</string>
     <string name="translation_engine">번역 엔진</string>
-    <string name="translation_engine_mlkit">기기 내 (ML Kit)</string>
     <string name="translation_engine_deepl">DeepL API</string>
     <string name="translation_deepl_api_key">DeepL API 키</string>
     <string name="translation_deepl_privacy">선택한 게시물의 텍스트가 DeepL로 전송됩니다. 링크, Nostr 참조, Lightning 인보이스 및 해시태그는 보호됩니다.</string>

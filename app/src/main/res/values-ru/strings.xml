@@ -687,7 +687,6 @@
     <string name="translation_settings_subtitle">Выберите способ перевода публикаций и целевой язык.</string>
     <string name="translation_target_language">Целевой язык</string>
     <string name="translation_engine">Служба перевода</string>
-    <string name="translation_engine_mlkit">На устройстве (ML Kit)</string>
     <string name="translation_engine_deepl">DeepL API</string>
     <string name="translation_deepl_api_key">Ключ API DeepL</string>
     <string name="translation_deepl_privacy">Текст выбранной публикации отправляется в DeepL. Ссылки, ссылки Nostr, счета Lightning и хэштеги защищены.</string>
