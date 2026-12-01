@@ -77,7 +77,9 @@ internal class Nip42RelayAuthState {
         signingInProgress = false
 
         val shouldRetry = accepted && subscriptionRetryRequired
-        subscriptionRetryRequired = false
+        // Keep the retry requirement after a rejected AUTH: a later valid
+        // challenge on this still-open socket may authenticate successfully.
+        if (accepted) subscriptionRetryRequired = false
         return when {
             !accepted -> AuthResult.REJECTED
             shouldRetry -> AuthResult.ACCEPTED_AND_RETRY_SUBSCRIPTION
