@@ -258,10 +258,15 @@ class PostillaNotificationService : Service() {
             }
             if (frame.length() < 3) return
             val event = frame.optJSONObject(2) ?: return
-            val eventId = event.optString("id")
-            val author = event.optString("pubkey")
-            val kind = event.optInt("kind", -1)
-            val timestamp = event.optLong("created_at", 0L)
+            // Direct relay sockets bypass RelayPool, so verify the event ID and
+            // Schnorr signature here before trusting any tag or notifying.
+            val verifiedEvent = runCatching { NostrEvent.fromJson(event.toString()) }.getOrNull()
+                ?: return
+            if (!verifiedEvent.verifySignature()) return
+            val eventId = verifiedEvent.id
+            val author = verifiedEvent.pubkey
+            val kind = verifiedEvent.kind
+            val timestamp = verifiedEvent.created_at
             if (eventId.isBlank() || author == config.userPubkey || !rememberEventId(eventId)) return
             val tags = event.optJSONArray("tags") ?: JSONArray()
             val pTagged = tags.anyTag("p", config.userPubkey)
