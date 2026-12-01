@@ -1014,6 +1014,21 @@
     <!-- Post translation -->
     <string name="translation_settings_title">Post translation</string>
     <string name="translation_settings_subtitle">Choose how posts and private messages are translated and into which language.</string>
+    <string name="drawer_translations">Translations</string>
+    <string name="translation_engine_mozilla">Mozilla (offline)</string>
+    <string name="translation_source_language">Source language</string>
+    <string name="translation_mozilla_privacy">Powered by Firefox Translations (Bergamot). Text stays on your device; models download from Mozilla and then work offline.</string>
+    <string name="translation_mozilla_source_hint">Choose the source language manually. DeepL detects it automatically.</string>
+    <string name="translation_mozilla_model_installed">Models ready · %1$s stored</string>
+    <string name="translation_mozilla_model_missing">Models to download · about %1$s</string>
+    <string name="translation_mozilla_model_error">Mozilla models could not be loaded.</string>
+    <string name="translation_mozilla_android_requirement">Mozilla offline translation requires Android 9 or later.</string>
+    <string name="translation_mozilla_pair_unsupported">Mozilla does not currently provide models for this language pair.</string>
+    <string name="translation_mozilla_model_downloading">Downloading and verifying Mozilla models…</string>
+    <string name="translation_mozilla_model_ready">Mozilla translation models are ready.</string>
+    <string name="translation_mozilla_model_download">Download models</string>
+    <string name="translation_mozilla_model_delete">Delete models</string>
+    <string name="translation_mozilla_model_deleted">Models removed · %1$s freed</string>
     <string name="translation_target_language">Translation language</string>
     <string name="translation_engine">Translation engine</string>
     <string name="translation_engine_deepl">DeepL API</string>
