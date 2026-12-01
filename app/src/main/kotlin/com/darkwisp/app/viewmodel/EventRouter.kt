@@ -1,5 +1,6 @@
 package com.darkwisp.app.viewmodel
 
+import android.content.Context
 import android.util.Log
 import com.darkwisp.app.nostr.Blossom
 import com.darkwisp.app.nostr.DmMessage
@@ -42,6 +43,7 @@ import com.darkwisp.app.repo.ListRepository
 import com.darkwisp.app.repo.MetadataFetcher
 import com.darkwisp.app.repo.MuteRepository
 import com.darkwisp.app.repo.NotificationRepository
+import com.darkwisp.app.repo.NotificationServiceController
 import com.darkwisp.app.repo.PaymentTargetRepository
 import com.darkwisp.app.repo.PinRepository
 import com.darkwisp.app.repo.DiagnosticLogger
@@ -88,7 +90,8 @@ class EventRouter(
     private val getIsTrendingFeed: () -> Boolean,
     private val onRelayFeedEventReceived: () -> Unit,
     private val isNip04Enabled: () -> Boolean = { true },
-    private val storyRepo: com.darkwisp.app.repo.StoryRepository? = null
+    private val storyRepo: com.darkwisp.app.repo.StoryRepository? = null,
+    private val appContext: Context? = null
 ) {
     /**
      * IDs of the user's own recent events used to build the notif-replies-etag subscription.
@@ -403,6 +406,7 @@ class EventRouter(
                     val urls = Nip51.parseRelaySet(event)
                     keyRepo.saveDmRelays(urls)
                     relayPool.updateDmRelays(urls)
+                    appContext?.let { NotificationServiceController.updateDmRelays(it, myPubkey, urls) }
                 }
             }
             if (event.kind == NipA3.KIND) {
