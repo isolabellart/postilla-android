@@ -204,9 +204,13 @@ class PostillaNotificationService : Service() {
         handler.postDelayed(retry, delayMs)
     }
 
-    private fun sendSubscriptions(webSocket: WebSocket, relayUrl: String, groupIds: List<String>) {
+    private fun sendSubscriptions(
+        webSocket: WebSocket,
+        relayUrl: String,
+        groupIds: List<String>,
+        includeNip17: Boolean = true
+    ) {
         val sinceSocial = (System.currentTimeMillis() / 1000L - 90L).coerceAtLeast(0L)
-        val sinceDm = (System.currentTimeMillis() / 1000L - 2L * 24L * 60L * 60L).coerceAtLeast(0L)
         val filters = JSONArray()
         if (config.mentions || config.replies) {
             filters.put(JSONObject().put("kinds", JSONArray().put(1).put(1111))
@@ -225,15 +229,9 @@ class PostillaNotificationService : Service() {
                 .put("#p", JSONArray().put(config.userPubkey)).put("since", sinceSocial))
         }
         if (config.directMessages && config.readRelays.contains(relayUrl)) {
-            // NIP-04 is read from the user's ordinary read relays.
+            // NIP-04 stays on the ordinary read-relay subscription, separate from NIP-17.
             filters.put(JSONObject().put("kinds", JSONArray().put(4))
                 .put("#p", JSONArray().put(config.userPubkey)).put("since", sinceSocial))
-        }
-        if (config.directMessages && config.dmRelays.contains(relayUrl)) {
-            // NIP-17 Gift Wraps are read only from the recipient's published kind-10050 relays.
-            // NIP-59 outer timestamps may be backdated by up to two days.
-            filters.put(JSONObject().put("kinds", JSONArray().put(1059))
-                .put("#p", JSONArray().put(config.userPubkey)).put("since", sinceDm))
         }
         if (groupIds.isNotEmpty()) {
             filters.put(JSONObject().put("kinds", JSONArray().put(9))
@@ -243,9 +241,26 @@ class PostillaNotificationService : Service() {
                     .put("#h", JSONArray(groupIds)).put("since", sinceSocial))
             }
         }
-        if (filters.length() == 0) return
-        val request = JSONArray().put("REQ").put(SUBSCRIPTION_ID)
-        for (index in 0 until filters.length()) request.put(filters.get(index))
+        if (filters.length() > 0) {
+            val request = JSONArray().put("REQ").put(SUBSCRIPTION_ID)
+            for (index in 0 until filters.length()) request.put(filters.get(index))
+            webSocket.send(request.toString())
+        }
+
+        // Kind-1059 Gift Wraps use their own subscription ID so an auth-required
+        // response cannot close the ordinary read subscription (including NIP-04).
+        if (includeNip17) sendNip17Subscription(webSocket, relayUrl)
+    }
+
+    private fun sendNip17Subscription(webSocket: WebSocket, relayUrl: String) {
+        if (!config.directMessages || !config.dmRelays.contains(relayUrl)) return
+        val sinceDm = (System.currentTimeMillis() / 1000L - 2L * 24L * 60L * 60L).coerceAtLeast(0L)
+        val request = JSONArray()
+            .put("REQ")
+            .put(SUBSCRIPTION_ID_NIP17)
+            .put(JSONObject().put("kinds", JSONArray().put(1059))
+                .put("#p", JSONArray().put(config.userPubkey))
+                .put("since", sinceDm))
         webSocket.send(request.toString())
     }
 
@@ -264,13 +279,17 @@ class PostillaNotificationService : Service() {
                         val reason = frame.optString(2)
                         handler.post {
                             val authState = relayAuthStates[relayUrl] ?: return@post
-                            when (authState.onSubscriptionClosed(subscriptionId, SUBSCRIPTION_ID, reason)) {
+                            when (authState.onSubscriptionClosed(
+                                subscriptionId,
+                                setOf(SUBSCRIPTION_ID, SUBSCRIPTION_ID_NIP17),
+                                reason
+                            )) {
                                 Nip42RelayAuthState.SubscriptionAction.WAIT_FOR_AUTH -> {
                                     Log.i(TAG, "Relay requires NIP-42 authentication before reopening notification subscription")
                                 }
                                 Nip42RelayAuthState.SubscriptionAction.RESUBSCRIBE -> {
-                                    Log.i(TAG, "Relay rejected REQ after authentication OK; reopening notification subscription")
-                                    retryNotificationSubscription(relayUrl)
+                                    Log.i(TAG, "Relay rejected REQ after authentication OK; reopening subscription $subscriptionId")
+                                    retryNotificationSubscriptions(relayUrl, listOf(subscriptionId))
                                 }
                                 null -> Unit
                             }
@@ -287,13 +306,16 @@ class PostillaNotificationService : Service() {
                         if (authHint) {
                             handler.post {
                                 val authState = relayAuthStates[relayUrl] ?: return@post
-                                when (authState.onEoseAuthHint(subscriptionId, SUBSCRIPTION_ID)) {
+                                when (authState.onEoseAuthHint(
+                                    subscriptionId,
+                                    setOf(SUBSCRIPTION_ID, SUBSCRIPTION_ID_NIP17)
+                                )) {
                                     Nip42RelayAuthState.SubscriptionAction.WAIT_FOR_AUTH -> {
                                         Log.i(TAG, "Relay indicates additional stored results are available after NIP-42 authentication")
                                     }
                                     Nip42RelayAuthState.SubscriptionAction.RESUBSCRIBE -> {
-                                        Log.i(TAG, "Authenticated relay reports more results; reopening notification subscription")
-                                        retryNotificationSubscription(relayUrl)
+                                        Log.i(TAG, "Authenticated relay reports more results; reopening subscription $subscriptionId")
+                                        retryNotificationSubscriptions(relayUrl, listOf(subscriptionId))
                                     }
                                     null -> Unit
                                 }
@@ -311,7 +333,7 @@ class PostillaNotificationService : Service() {
                             when (authState.onAuthOk(eventId, accepted)) {
                                 Nip42RelayAuthState.AuthResult.ACCEPTED_AND_RETRY_SUBSCRIPTION -> {
                                     Log.i(TAG, "NIP-42 authentication accepted; reopening notification subscription")
-                                    retryNotificationSubscription(relayUrl)
+                                    retryNotificationSubscriptions(relayUrl, authState.takePendingSubscriptionRetries())
                                 }
                                 Nip42RelayAuthState.AuthResult.ACCEPTED -> {
                                     Log.i(TAG, "NIP-42 authentication accepted by relay")
@@ -422,13 +444,19 @@ class PostillaNotificationService : Service() {
         }
     }
 
-    private fun retryNotificationSubscription(relayUrl: String) {
+    private fun retryNotificationSubscriptions(relayUrl: String, subscriptionIds: List<String>) {
+        if (subscriptionIds.isEmpty()) return
         val socket = sockets[relayUrl] ?: return
         val groupIds = config.notifiedNip29Groups
             .filter { it.first == relayUrl }
             .map { it.second }
             .distinct()
-        sendSubscriptions(socket, relayUrl, groupIds)
+        if (SUBSCRIPTION_ID in subscriptionIds) {
+            sendSubscriptions(socket, relayUrl, groupIds, includeNip17 = false)
+        }
+        if (SUBSCRIPTION_ID_NIP17 in subscriptionIds) {
+            sendNip17Subscription(socket, relayUrl)
+        }
     }
 
     private suspend fun createBackgroundAuthEvent(
@@ -620,6 +648,7 @@ class PostillaNotificationService : Service() {
         private const val SERVICE_CHANNEL_ID = "postilla_background_service"
         private const val MESSAGE_CHANNEL_ID = "postilla_background_messages"
         private const val SUBSCRIPTION_ID = "postilla_background"
+        private const val SUBSCRIPTION_ID_NIP17 = "postilla_background_nip17"
         private const val DEDUP_PREFS = "postilla_notification_dedup"
         private const val DEDUP_IDS = "seen_event_ids"
         private const val MAX_DEDUP_IDS = 1200

@@ -23,7 +23,7 @@ internal class Nip42RelayAuthState {
     private var signingInProgress = false
     private var acceptedChallenge: String? = null
     private var authenticatedOnConnection = false
-    private var subscriptionRetryRequired = false
+    private val pendingSubscriptionRetries = linkedSetOf<String>()
 
     fun onChallengeReceived(challenge: String): Boolean {
         if (challenge.isBlank() || challenge == acceptedChallenge) return false
@@ -38,33 +38,35 @@ internal class Nip42RelayAuthState {
 
     fun onSubscriptionClosed(
         subscriptionId: String,
-        expectedSubscriptionId: String,
+        expectedSubscriptionIds: Set<String>,
         reason: String
     ): SubscriptionAction? {
-        if (subscriptionId != expectedSubscriptionId ||
+        if (subscriptionId !in expectedSubscriptionIds ||
             !reason.contains("auth-required", ignoreCase = true)
         ) {
             return null
         }
-        return if (authenticatedOnConnection) {
-            SubscriptionAction.RESUBSCRIBE
-        } else {
-            subscriptionRetryRequired = true
-            SubscriptionAction.WAIT_FOR_AUTH
-        }
+        return onSubscriptionAwaitingAuthentication(subscriptionId)
     }
 
     fun onEoseAuthHint(
         subscriptionId: String,
-        expectedSubscriptionId: String
+        expectedSubscriptionIds: Set<String>
     ): SubscriptionAction? {
-        if (subscriptionId != expectedSubscriptionId) return null
-        return if (authenticatedOnConnection) {
-            SubscriptionAction.RESUBSCRIBE
-        } else {
-            subscriptionRetryRequired = true
-            SubscriptionAction.WAIT_FOR_AUTH
-        }
+        if (subscriptionId !in expectedSubscriptionIds) return null
+        return onSubscriptionAwaitingAuthentication(subscriptionId)
+    }
+
+    private fun onSubscriptionAwaitingAuthentication(subscriptionId: String): SubscriptionAction {
+        if (authenticatedOnConnection) return SubscriptionAction.RESUBSCRIBE
+        pendingSubscriptionRetries += subscriptionId
+        return SubscriptionAction.WAIT_FOR_AUTH
+    }
+
+    fun takePendingSubscriptionRetries(): List<String> {
+        val pending = pendingSubscriptionRetries.toList()
+        pendingSubscriptionRetries.clear()
+        return pending
     }
 
     fun onAuthEventSigned(challenge: String, eventId: String): Boolean {
@@ -102,10 +104,9 @@ internal class Nip42RelayAuthState {
         pendingEventId = null
         signingInProgress = false
 
-        val shouldRetry = accepted && subscriptionRetryRequired
-        // Keep the retry requirement after a rejected AUTH: a later valid
-        // challenge on this still-open socket may authenticate successfully.
-        if (accepted) subscriptionRetryRequired = false
+        val shouldRetry = accepted && pendingSubscriptionRetries.isNotEmpty()
+        // Pending subscription IDs survive a rejected AUTH and are drained only
+        // after a later challenge is accepted on this still-open socket.
         return when {
             !accepted -> AuthResult.REJECTED
             shouldRetry -> AuthResult.ACCEPTED_AND_RETRY_SUBSCRIPTION
