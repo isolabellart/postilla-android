@@ -43,6 +43,7 @@ import org.json.JSONObject
 import java.util.LinkedHashSet
 import java.util.concurrent.TimeUnit
 import kotlin.math.min
+import kotlin.concurrent.thread
 
 /**
  * Native Postilla notification relay. No FCM, server gateway, external push app,
@@ -115,9 +116,23 @@ class PostillaNotificationService : Service() {
         reconnectCallbacks.clear()
         sockets.values.forEach { runCatching { it.close(1000, "service stopped") } }
         sockets.clear()
-        client?.let { HttpClientFactory.safeShutdownClient(it) }
+        client?.let { shutdownClientInBackground(it, "service lifecycle") }
         client = null
         super.onDestroy()
+    }
+
+    /**
+     * OkHttp connection-pool eviction may send a TLS close_notify over the socket.
+     * It must run off Android's main thread, including during service restarts and teardown.
+     */
+    private fun shutdownClientInBackground(target: OkHttpClient, reason: String) {
+        thread(
+            name = "postilla-notification-client-shutdown",
+            isDaemon = true
+        ) {
+            runCatching { HttpClientFactory.safeShutdownClient(target) }
+                .onFailure { Log.w(TAG, "Unable to shut down notification client ($reason)", it) }
+        }
     }
 
     private fun reconnectAll() {
@@ -125,7 +140,7 @@ class PostillaNotificationService : Service() {
         connectionGeneration++
         val generation = connectionGeneration
         closeConnections()
-        client?.let { HttpClientFactory.safeShutdownClient(it) }
+        client?.let { shutdownClientInBackground(it, "service lifecycle") }
         client = null
         relayAuthStates.clear()
         if (!config.enabled || config.userPubkey.isBlank()) return
