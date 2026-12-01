@@ -25,16 +25,21 @@ data class MozillaModelInfo(
  */
 class MozillaTranslationProvider(context: Context) {
     private val appContext = context.applicationContext
-    private val clientMutex = Mutex()
-    @Volatile private var client: Foxlet? = null
+
+    companion object {
+        // Foxlet enforces one native engine per process. Share it across the feed
+        // repository and the standalone text-translation activity.
+        private val clientMutex = Mutex()
+        @Volatile private var sharedClient: Foxlet? = null
+    }
 
     private suspend fun getClient(): Foxlet {
         check(Build.VERSION.SDK_INT >= 28) {
             appContext.getString(R.string.translation_mozilla_android_requirement)
         }
-        client?.let { return it }
+        sharedClient?.let { return it }
         return clientMutex.withLock {
-            client ?: Foxlet.create(appContext).also { client = it }
+            sharedClient ?: Foxlet.create(appContext).also { sharedClient = it }
         }
     }
 
@@ -124,10 +129,6 @@ class MozillaTranslationProvider(context: Context) {
         return pairs.sumOf { engine.models.deleteAll(it).freedBytes }
     }
 
-    suspend fun close() {
-        clientMutex.withLock {
-            client?.shutdown()
-            client = null
-        }
-    }
+    /** The process-wide native client is intentionally retained until process death. */
+    suspend fun close() = Unit
 }
