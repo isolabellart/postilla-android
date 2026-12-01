@@ -1692,10 +1692,10 @@
     <string name="notifications_zaps">Zap</string>
     <string name="notifications_zaps_description">Quando ricevi uno zap.</string>
     <string name="notifications_battery_title">Batteria e attività in background</string>
-    <string name="notifications_battery_exempt">Postilla è escluso dall'ottimizzazione della batteria.</string>
-    <string name="notifications_battery_restricted">Android potrebbe limitare l'attività in background per risparmiare batteria.</string>
+    <string name="notifications_battery_exempt">Postilla non è soggetta alle ottimizzazioni della batteria.</string>
+    <string name="notifications_battery_restricted">Android potrebbe limitare le attività in background per risparmiare batteria.</string>
     <string name="notifications_battery_button">Apri impostazioni batteria</string>
-    <string name="notifications_background_limitations">Un servizio Android permanente mantiene aperte le connessioni ai relay. Le restrizioni della batteria, l'assenza di rete o un Force stop esplicito possono interrompere la ricezione.</string>
+    <string name="notifications_background_limitations">Un servizio Android permanente mantiene aperte le connessioni ai relay. Le restrizioni della batteria, la mancanza di rete o un Force stop esplicito possono interrompere la ricezione.</string>
     <string name="notification_service_active">Notifiche Postilla attive</string>
     <string name="notification_service_active_description">In ascolto delle notifiche Nostr selezionate.</string>
     <string name="notification_service_channel">Servizio in background</string>
