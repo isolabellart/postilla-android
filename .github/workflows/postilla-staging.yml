@@ -118,6 +118,9 @@ jobs:
           } >> "$GITHUB_ENV"
           unset KEYSTORE_B64 STORE_PASSWORD KEY_PASSWORD
 
+      - name: Download and verify Mozilla translation engine
+        run: ./gradlew --no-daemon --no-build-cache --max-workers=2 app:downloadFoxletAar
+
       - name: Audit runtime dependency graph for Google SDKs
         shell: bash
         run: |
