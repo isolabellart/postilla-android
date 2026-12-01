@@ -30,7 +30,7 @@ android {
         applicationId = baseApplicationId
         minSdk = 26
         targetSdk = 35
-        // Preview 1.0.89: force a fresh GitHub release check whenever the app returns to foreground.
+        // Preview 1.0.90: first stage of the Postilla 2.0.0 foundation.
         versionCode = 89
         versionName = "1.0.89"
         resValue("string", "app_name", "Postilla")

@@ -1,0 +1,521 @@
+package com.darkwisp.app
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.util.Log
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import com.darkwisp.app.repo.NotificationServiceController
+import com.darkwisp.app.repo.KeyRepository
+import com.darkwisp.app.repo.SigningMode
+import com.darkwisp.app.nostr.NostrEvent
+import com.darkwisp.app.nostr.Nip19
+import com.darkwisp.app.nostr.hexToByteArray
+import com.darkwisp.app.nostr.toHex
+import com.darkwisp.app.nostr.validateRemoteSignedEvent
+import com.darkwisp.app.relay.HttpClientFactory
+import android.net.Uri
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import com.darkwisp.app.repo.PostillaNotificationConfig
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.LinkedHashSet
+import java.util.concurrent.TimeUnit
+import kotlin.math.min
+
+/**
+ * Native Postilla notification relay. No FCM, server gateway, external push app,
+ * or private-message decryption. Group subscriptions are exclusively NIP-29.
+ */
+class PostillaNotificationService : Service() {
+    private val handler = Handler(Looper.getMainLooper())
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var client: OkHttpClient? = null
+    private val sockets = linkedMapOf<String, WebSocket>()
+    private val reconnectAttempts = mutableMapOf<String, Int>()
+    private val reconnectCallbacks = mutableMapOf<String, Runnable>()
+    private var config = PostillaNotificationConfig()
+    private var stopped = false
+    private var foregroundReady = false
+    @Volatile private var connectionGeneration = 0L
+    private val authChallenges = mutableMapOf<String, String>()
+
+    override fun onCreate() {
+        super.onCreate()
+        createNotificationChannels()
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                ServiceCompat.startForeground(
+                    this, SERVICE_NOTIFICATION_ID, buildServiceNotification(),
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                )
+            } else {
+                startForeground(SERVICE_NOTIFICATION_ID, buildServiceNotification())
+            }
+            foregroundReady = true
+            serviceScope.launch {
+                HttpClientFactory.torSocksFlow.drop(1).collect {
+                    handler.post {
+                        if (config.enabled && foregroundReady) {
+                            Log.i(TAG, "Tor proxy mode changed; rebuilding notification relay sockets")
+                            reconnectAll()
+                        }
+                    }
+                }
+            }
+        } catch (error: Exception) {
+            Log.e(TAG, "Unable to enter foreground state", error)
+            stopSelf()
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (!foregroundReady) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        stopped = false
+        config = NotificationServiceController.load(this)
+        if (!config.enabled || config.userPubkey.isBlank()) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        reconnectAll()
+        return START_STICKY
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onDestroy() {
+        stopped = true
+        connectionGeneration++
+        serviceScope.cancel()
+        reconnectCallbacks.values.forEach(handler::removeCallbacks)
+        reconnectCallbacks.clear()
+        sockets.values.forEach { runCatching { it.close(1000, "service stopped") } }
+        sockets.clear()
+        client?.let { HttpClientFactory.safeShutdownClient(it) }
+        client = null
+        super.onDestroy()
+    }
+
+    private fun reconnectAll() {
+        stopped = true
+        connectionGeneration++
+        val generation = connectionGeneration
+        closeConnections()
+        client?.let { HttpClientFactory.safeShutdownClient(it) }
+        client = null
+        authChallenges.clear()
+        if (!config.enabled || config.userPubkey.isBlank()) return
+        client = HttpClientFactory.createRelayClient()
+        val groupsByRelay = config.notifiedNip29Groups.groupBy({ it.first }, { it.second })
+        val relayUrls = buildSet {
+            if (config.mentions || config.replies || config.reactions || config.zaps || config.directMessages) addAll(config.readRelays)
+            if (config.directMessages) addAll(config.dmRelays)
+            addAll(groupsByRelay.keys)
+        }.filter { it.startsWith("wss://") || it.startsWith("ws://") }.distinct()
+        stopped = false
+        relayUrls.forEach { connectRelay(it, groupsByRelay[it].orEmpty().distinct(), generation) }
+        Log.i(TAG, "Background notifications connected to \${relayUrls.size} relay(s)")
+    }
+
+    private fun closeConnections() {
+        reconnectCallbacks.values.forEach(handler::removeCallbacks)
+        reconnectCallbacks.clear()
+        sockets.values.forEach { runCatching { it.close(1000, "configuration changed") } }
+        sockets.clear()
+    }
+
+    private fun connectRelay(relayUrl: String, groupIds: List<String>, generation: Long) {
+        if (stopped || generation != connectionGeneration || sockets.containsKey(relayUrl)) return
+        val request = runCatching { Request.Builder().url(relayUrl).build() }.getOrNull() ?: return
+        val relayClient = client ?: HttpClientFactory.createRelayClient().also { client = it }
+        val socket = relayClient.newWebSocket(request, object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                handler.post {
+                    if (stopped || generation != connectionGeneration) {
+                        webSocket.close(1000, "service reconfigured")
+                        return@post
+                    }
+                    reconnectAttempts[relayUrl] = 0
+                    sockets[relayUrl] = webSocket
+                    sendSubscriptions(webSocket, relayUrl, groupIds)
+                    Log.d(TAG, "Notification relay connected: $relayUrl")
+                }
+            }
+
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                if (generation == connectionGeneration) handleRelayMessage(relayUrl, text)
+            }
+
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                handler.post {
+                    if (generation != connectionGeneration) return@post
+                    if (sockets[relayUrl] === webSocket) sockets.remove(relayUrl)
+                    scheduleReconnect(relayUrl, groupIds, generation)
+                }
+            }
+
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                handler.post {
+                    if (generation != connectionGeneration) return@post
+                    if (sockets[relayUrl] === webSocket) sockets.remove(relayUrl)
+                    Log.w(TAG, "Notification relay failed: $relayUrl", t)
+                    scheduleReconnect(relayUrl, groupIds, generation)
+                }
+            }
+        })
+        sockets[relayUrl] = socket
+    }
+
+    private fun scheduleReconnect(relayUrl: String, groupIds: List<String>, generation: Long) {
+        if (stopped || generation != connectionGeneration || !config.enabled || reconnectCallbacks.containsKey(relayUrl)) return
+        val attempt = (reconnectAttempts[relayUrl] ?: 0) + 1
+        reconnectAttempts[relayUrl] = attempt
+        val delayMs = min(300_000L, 1_000L * (1 shl min(attempt, 8)).toLong())
+        val retry = Runnable {
+            reconnectCallbacks.remove(relayUrl)
+            connectRelay(relayUrl, groupIds, generation)
+        }
+        reconnectCallbacks[relayUrl] = retry
+        handler.postDelayed(retry, delayMs)
+    }
+
+    private fun sendSubscriptions(webSocket: WebSocket, relayUrl: String, groupIds: List<String>) {
+        val sinceSocial = (System.currentTimeMillis() / 1000L - 90L).coerceAtLeast(0L)
+        val sinceDm = (System.currentTimeMillis() / 1000L - 2L * 24L * 60L * 60L).coerceAtLeast(0L)
+        val filters = JSONArray()
+        if (config.mentions || config.replies) {
+            filters.put(JSONObject().put("kinds", JSONArray().put(1).put(1111))
+                .put("#p", JSONArray().put(config.userPubkey)).put("since", sinceSocial))
+        }
+        if (config.reactions) {
+            filters.put(JSONObject().put("kinds", JSONArray().put(7))
+                .put("#p", JSONArray().put(config.userPubkey)).put("since", sinceSocial))
+        }
+        if (config.zaps) {
+            filters.put(JSONObject().put("kinds", JSONArray().put(9735))
+                .put("#p", JSONArray().put(config.userPubkey)).put("since", sinceSocial))
+        }
+        if (config.directMessages && config.readRelays.contains(relayUrl)) {
+            // NIP-04 is read from the user's ordinary read relays.
+            filters.put(JSONObject().put("kinds", JSONArray().put(4))
+                .put("#p", JSONArray().put(config.userPubkey)).put("since", sinceSocial))
+        }
+        if (config.directMessages && config.dmRelays.contains(relayUrl)) {
+            // NIP-17 Gift Wraps are read only from the recipient's published kind-10050 relays.
+            // NIP-59 outer timestamps may be backdated by up to two days.
+            filters.put(JSONObject().put("kinds", JSONArray().put(1059))
+                .put("#p", JSONArray().put(config.userPubkey)).put("since", sinceDm))
+        }
+        if (groupIds.isNotEmpty()) {
+            filters.put(JSONObject().put("kinds", JSONArray().put(9))
+                .put("#h", JSONArray(groupIds)).put("since", sinceSocial))
+            if (config.reactions) {
+                filters.put(JSONObject().put("kinds", JSONArray().put(7))
+                    .put("#h", JSONArray(groupIds)).put("since", sinceSocial))
+            }
+        }
+        if (filters.length() == 0) return
+        val request = JSONArray().put("REQ").put(SUBSCRIPTION_ID)
+        for (index in 0 until filters.length()) request.put(filters.get(index))
+        webSocket.send(request.toString())
+    }
+
+    private fun handleRelayMessage(relayUrl: String, raw: String) {
+        try {
+            val frame = JSONArray(raw)
+            when (frame.optString(0)) {
+                "AUTH" -> {
+                    val challenge = frame.optString(1)
+                    if (challenge.isNotBlank()) requestRelayAuthentication(relayUrl, challenge)
+                    return
+                }
+                "EVENT" -> Unit
+                else -> return
+            }
+            if (frame.length() < 3) return
+            val event = frame.optJSONObject(2) ?: return
+            val eventId = event.optString("id")
+            val author = event.optString("pubkey")
+            val kind = event.optInt("kind", -1)
+            val timestamp = event.optLong("created_at", 0L)
+            if (eventId.isBlank() || author == config.userPubkey || !rememberEventId(eventId)) return
+            val tags = event.optJSONArray("tags") ?: JSONArray()
+            val pTagged = tags.anyTag("p", config.userPubkey)
+            val groupId = tags.firstTagValue("h")
+
+            val message = when (kind) {
+                1, 1111 -> when {
+                    !pTagged -> null
+                    tags.hasReplyReference() && config.replies -> "Qualcuno ha risposto a un tuo messaggio."
+                    tags.hasReplyReference() -> null
+                    config.mentions -> "Qualcuno ti ha menzionato."
+                    else -> null
+                }
+                7 -> {
+                    val configuredGroupReaction = config.notifiedNip29Groups.any {
+                        it.first == relayUrl && it.second == groupId
+                    }
+                    if (config.reactions && (pTagged || configuredGroupReaction)) {
+                        "Qualcuno ha reagito a un tuo contenuto."
+                    } else null
+                }
+                9735 -> if (config.zaps && pTagged) "Hai ricevuto uno zap." else null
+                4, 1059 -> if (config.directMessages && pTagged) "Hai ricevuto un messaggio diretto." else null
+                9 -> {
+                    val configuredGroup = config.notifiedNip29Groups.any {
+                        it.first == relayUrl && it.second == groupId
+                    }
+                    if (configuredGroup && groupId.isNotBlank()) "Nuovo messaggio in un gruppo NIP-29." else null
+                }
+                else -> null
+            }
+            if (message != null) postNotification(eventId, kind, message, timestamp)
+        } catch (error: Exception) {
+            Log.d(TAG, "Ignoring malformed notification relay frame", error)
+        }
+    }
+
+    private fun requestRelayAuthentication(relayUrl: String, challenge: String) {
+        handler.post {
+            if (stopped || authChallenges[relayUrl] == challenge) return@post
+            authChallenges[relayUrl] = challenge
+            serviceScope.launch(Dispatchers.IO) {
+                val signedEvent = runCatching { createBackgroundAuthEvent(relayUrl, challenge) }
+                    .onFailure {
+                        Log.w(TAG, "NIP-42 authentication could not be signed for $relayUrl", it)
+                    }
+                    .getOrNull()
+                if (signedEvent == null) {
+                    Log.w(TAG, "NIP-42 authentication unavailable for $relayUrl; no signer prompt will be opened")
+                    return@launch
+                }
+                handler.post {
+                    val socket = sockets[relayUrl] ?: return@post
+                    socket.send(JSONArray().put("AUTH").put(signedEvent.toJson()).toString())
+                    val groupIds = config.notifiedNip29Groups
+                        .filter { it.first == relayUrl }
+                        .map { it.second }
+                        .distinct()
+                    sendSubscriptions(socket, relayUrl, groupIds)
+                }
+            }
+        }
+    }
+
+    private suspend fun createBackgroundAuthEvent(
+        relayUrl: String,
+        challenge: String
+    ): NostrEvent? {
+        val keyRepository = KeyRepository(applicationContext)
+        if (keyRepository.getPubkeyHex() != config.userPubkey) return null
+        val tags = listOf(
+            listOf("relay", relayUrl),
+            listOf("challenge", challenge)
+        )
+        val now = System.currentTimeMillis() / 1000L
+        return when (keyRepository.getSigningMode()) {
+            SigningMode.LOCAL -> {
+                val keypair = keyRepository.getKeypair() ?: return null
+                try {
+                    if (keypair.pubkey.toHex() != config.userPubkey) return null
+                    NostrEvent.create(
+                        privkey = keypair.privkey,
+                        pubkey = keypair.pubkey,
+                        kind = 22242,
+                        content = "",
+                        tags = tags,
+                        createdAt = now
+                    )
+                } finally {
+                    keypair.wipe()
+                }
+            }
+            SigningMode.REMOTE -> {
+                val signerPackage = keyRepository.getSignerPackage() ?: return null
+                val unsigned = NostrEvent.createUnsigned(
+                    pubkeyHex = config.userPubkey,
+                    kind = 22242,
+                    content = "",
+                    tags = tags,
+                    createdAt = now
+                )
+                signWithRemoteContentResolver(signerPackage, unsigned)
+            }
+            SigningMode.READ_ONLY -> null
+        }
+    }
+
+    /**
+     * NIP-55 silent signing only. The intent fallback is intentionally excluded:
+     * background notification delivery must never open a signer UI unexpectedly.
+     */
+    private suspend fun signWithRemoteContentResolver(
+        signerPackage: String,
+        unsigned: NostrEvent
+    ): NostrEvent? = withContext(Dispatchers.IO) {
+        val uri = Uri.parse("content://$signerPackage.SIGN_EVENT")
+        val npub = Nip19.npubEncode(unsigned.pubkey.hexToByteArray())
+        val cursor = contentResolver.query(
+            uri,
+            arrayOf(unsigned.toJson(), "", npub),
+            null,
+            null,
+            null
+        ) ?: return@withContext null
+
+        cursor.use {
+            if (!it.moveToFirst()) return@withContext null
+            if (it.getColumnIndex("rejected") >= 0) return@withContext null
+            val eventColumn = it.getColumnIndex("event")
+            if (eventColumn >= 0) {
+                val signedJson = it.getString(eventColumn)
+                if (!signedJson.isNullOrBlank()) {
+                    return@withContext validateRemoteSignedEvent(
+                        unsigned,
+                        NostrEvent.fromJson(signedJson)
+                    )
+                }
+            }
+            val signatureColumn = it.getColumnIndex("signature")
+                .takeIf { index -> index >= 0 }
+                ?: it.getColumnIndex("result").takeIf { index -> index >= 0 }
+                ?: return@withContext null
+            val signature = it.getString(signatureColumn)
+                ?.takeIf { value -> value.isNotBlank() }
+                ?: return@withContext null
+            validateRemoteSignedEvent(unsigned, unsigned.withSignature(signature))
+        }
+    }
+
+    @Synchronized
+    private fun rememberEventId(eventId: String): Boolean {
+        val prefs = getSharedPreferences(DEDUP_PREFS + "_" + config.userPubkey, MODE_PRIVATE)
+        val saved = prefs.getStringSet(DEDUP_IDS, emptySet()).orEmpty()
+        if (eventId in saved) return false
+        val next = LinkedHashSet(saved)
+        next.add(eventId)
+        while (next.size > MAX_DEDUP_IDS) next.remove(next.first())
+        prefs.edit().putStringSet(DEDUP_IDS, next).apply()
+        return true
+    }
+
+    private fun postNotification(eventId: String, kind: Int, message: String, timestamp: Long) {
+        val manager = getSystemService(NotificationManager::class.java) ?: return
+        val pendingIntent = PendingIntent.getActivity(
+            this, eventId.hashCode(),
+            Intent(this, MainActivity::class.java).addFlags(
+                Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            ),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val title = when (kind) {
+            7 -> "Postilla · Reazione"
+            9735 -> "Postilla · Zap"
+            4, 1059 -> "Postilla · Messaggio diretto"
+            9 -> "Postilla · Gruppo NIP-29"
+            else -> "Postilla · Attività"
+        }
+        val notification = NotificationCompat.Builder(this, MESSAGE_CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle(title)
+            .setContentText(message)
+            .setContentIntent(pendingIntent)
+            .setAutoCancel(true)
+            .setShowWhen(timestamp > 0L)
+            .setWhen(timestamp * 1000L)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .build()
+        manager.notify(eventId.hashCode(), notification)
+    }
+
+    private fun buildServiceNotification(): Notification {
+        val openApp = PendingIntent.getActivity(
+            this, 1,
+            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        return NotificationCompat.Builder(this, SERVICE_CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle(getString(R.string.notification_service_active))
+            .setContentText(getString(R.string.notification_service_active_description))
+            .setContentIntent(openApp)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .build()
+    }
+
+    private fun createNotificationChannels() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val manager = getSystemService(NotificationManager::class.java) ?: return
+        manager.createNotificationChannel(NotificationChannel(
+            SERVICE_CHANNEL_ID, getString(R.string.notification_service_channel),
+            NotificationManager.IMPORTANCE_LOW
+        ).apply { description = getString(R.string.notification_service_channel_description) })
+        manager.createNotificationChannel(NotificationChannel(
+            MESSAGE_CHANNEL_ID, getString(R.string.notification_messages_channel),
+            NotificationManager.IMPORTANCE_DEFAULT
+        ).apply { description = getString(R.string.notification_messages_channel_description) })
+    }
+
+    private fun JSONArray.anyTag(name: String, value: String): Boolean {
+        for (index in 0 until length()) {
+            val tag = optJSONArray(index) ?: continue
+            if (tag.optString(0) == name && tag.optString(1) == value) return true
+        }
+        return false
+    }
+
+    private fun JSONArray.firstTagValue(name: String): String {
+        for (index in 0 until length()) {
+            val tag = optJSONArray(index) ?: continue
+            if (tag.optString(0) == name) return tag.optString(1)
+        }
+        return ""
+    }
+
+    private fun JSONArray.hasReplyReference(): Boolean {
+        for (index in 0 until length()) {
+            val tag = optJSONArray(index) ?: continue
+            if (tag.optString(0) == "e" || tag.optString(0) == "q") return true
+        }
+        return false
+    }
+
+    companion object {
+        private const val TAG = "PostillaNotifService"
+        private const val SERVICE_NOTIFICATION_ID = 7001
+        private const val SERVICE_CHANNEL_ID = "postilla_background_service"
+        private const val MESSAGE_CHANNEL_ID = "postilla_background_messages"
+        private const val SUBSCRIPTION_ID = "postilla_background"
+        private const val DEDUP_PREFS = "postilla_notification_dedup"
+        private const val DEDUP_IDS = "seen_event_ids"
+        private const val MAX_DEDUP_IDS = 1200
+    }
+}

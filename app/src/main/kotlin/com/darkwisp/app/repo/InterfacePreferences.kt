@@ -7,12 +7,12 @@ import kotlinx.coroutines.flow.StateFlow
 
 class InterfacePreferences(context: Context) {
     enum class TranslationEngine(val key: String) {
-        ON_DEVICE("on_device"),
+        LIBRETRANSLATE("libretranslate"),
         DEEPL("deepl");
 
         companion object {
             fun fromKey(key: String?): TranslationEngine =
-                values().firstOrNull { it.key == key } ?: ON_DEVICE
+                if (key == DEEPL.key) DEEPL else LIBRETRANSLATE
         }
     }
     enum class HomeMediaStripMode(val key: String) {

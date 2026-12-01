@@ -118,6 +118,20 @@ jobs:
           } >> "$GITHUB_ENV"
           unset KEYSTORE_B64 STORE_PASSWORD KEY_PASSWORD
 
+      - name: Audit runtime dependency graph for Google SDKs
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon --no-build-cache --max-workers=2 \
+            app:dependencies --configuration stagingRuntimeClasspath \
+            > "$RUNNER_TEMP/postilla-runtime-dependencies.txt"
+          if grep -E 'com\.google\.android\.gms:|com\.google\.firebase:|com\.google\.mlkit:' \
+              "$RUNNER_TEMP/postilla-runtime-dependencies.txt"; then
+            echo "::error::Google runtime SDK dependency detected in stagingRuntimeClasspath."
+            exit 1
+          fi
+          echo "No Firebase, Google Play Services or ML Kit coordinates found in staging runtime dependencies."
+
       - name: Read expected version from Gradle
         id: version
         shell: bash
@@ -176,6 +190,35 @@ jobs:
 
           cp "$APK" "Postilla-Preview-v$EXPECTED_VERSION_NAME.apk"
           sha256sum "Postilla-Preview-v$EXPECTED_VERSION_NAME.apk" | tee "$RUNNER_TEMP/postilla-staging-sha256.txt"
+
+      - name: Audit final APK for Google runtime classes
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/staging/app-staging.apk"
+          test -s "$APK"
+          mkdir -p "$RUNNER_TEMP/postilla-dex"
+          while IFS= read -r dex; do
+            unzip -p "$APK" "$dex" | strings
+          done < <(unzip -Z1 "$APK" | grep -E '^classes([0-9]+)?\.dex        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: Postilla-Preview-v${{ steps.version.outputs.name }}.apk
+
+      - name: Upload signed staging APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: postilla-staging-${{ steps.version.outputs.name }}
+          path: Postilla-Preview-v${{ steps.version.outputs.name }}.apk
+          if-no-files-found: error
+          retention-days: 90
+) \
+            > "$RUNNER_TEMP/postilla-dex-strings.txt"
+          if grep -E 'com/google/android/gms|com/google/firebase|com/google/mlkit' \
+              "$RUNNER_TEMP/postilla-dex-strings.txt"; then
+            echo "::error::Google runtime class reference detected in the final staging APK."
+            exit 1
+          fi
+          echo "No Firebase, Google Play Services or ML Kit class references found in APK dex files."
 
       - name: Attest staging APK build provenance
         uses: actions/attest-build-provenance@v2

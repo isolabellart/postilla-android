@@ -2,10 +2,6 @@ package com.darkwisp.app.repo
 
 import android.content.Context
 import com.darkwisp.app.R
-import com.google.mlkit.nl.languageid.LanguageIdentification
-import com.google.mlkit.nl.translate.TranslateLanguage
-import com.google.mlkit.nl.translate.Translation
-import com.google.mlkit.nl.translate.TranslatorOptions
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -16,7 +12,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.tasks.await
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
@@ -45,6 +40,10 @@ class TranslationRepository(context: Context) {
         DeepLKeyStore(appContext)
     }
     private val deepLClient = DeepLApiClient()
+    private val libreTranslateSettings by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        LibreTranslateSettingsStore(appContext)
+    }
+    private val libreTranslateClient = LibreTranslateApiClient()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val states = ConcurrentHashMap<String, TranslationState>()
     private val observations = KeyedObservation<String, TranslationState>(this, ::getState)
@@ -70,14 +69,12 @@ class TranslationRepository(context: Context) {
         scope.cancel()
     }
 
-    fun translate(eventId: String, content: String) =
-        translateInternal(eventId, content, forceDeepL = false)
+    fun translate(eventId: String, content: String) = translateInternal(eventId, content)
 
-    /** Always use the configured DeepL account for private-message translation. */
-    fun translateWithDeepL(messageId: String, content: String) =
-        translateInternal(messageId, content, forceDeepL = true)
+    /** Private-message translation follows the engine selected in settings. */
+    fun translateWithDeepL(messageId: String, content: String) = translateInternal(messageId, content)
 
-    private fun translateInternal(eventId: String, content: String, forceDeepL: Boolean) {
+    private fun translateInternal(eventId: String, content: String) {
         fun publish(state: TranslationState) = synchronized(this) {
             states[eventId] = state
             observations.publish(eventId)
@@ -92,8 +89,7 @@ class TranslationRepository(context: Context) {
 
         val targetLanguage = interfacePrefs.getResolvedTranslationTargetLanguage()
         val targetDisplayName = displayName(targetLanguage)
-        val engine = if (forceDeepL) InterfacePreferences.TranslationEngine.DEEPL
-            else interfacePrefs.getTranslationEngine()
+        val engine = interfacePrefs.getTranslationEngine()
 
         scope.launch {
             try {
@@ -130,10 +126,7 @@ class TranslationRepository(context: Context) {
                         )
                     }
 
-                    InterfacePreferences.TranslationEngine.ON_DEVICE -> {
-                        // ML Kit can rewrite line breaks and media URLs when given a
-                        // whole Nostr note. Translate only prose segments, then restore
-                        // the exact original layout before rendering the inline result.
+                    InterfacePreferences.TranslationEngine.LIBRETRANSLATE -> {
                         val document = TranslationTextProtector.protectDocument(
                             content,
                             preserveCustomEmojiShortcodes = true
@@ -148,93 +141,41 @@ class TranslationRepository(context: Context) {
                             return@launch
                         }
 
-                        val identifier = LanguageIdentification.getClient()
-                        val detectedTag = try {
-                            identifier.identifyLanguage(document.languageIdentificationText).await()
-                        } finally {
-                            identifier.close()
-                        }
-
-                        if (detectedTag == "und") {
-                            publish(
-                                TranslationState(
-                                    status = TranslationStatus.ERROR,
-                                    errorMessage = "Could not detect language"
-                                )
-                            )
-                            return@launch
-                        }
-
-                        if (sameLanguage(detectedTag, targetLanguage)) {
-                            publish(
-                                TranslationState(
-                                    status = TranslationStatus.SAME_LANGUAGE,
-                                    sourceLanguage = displayName(detectedTag),
-                                    targetLanguage = targetDisplayName
-                                )
-                            )
-                            return@launch
-                        }
-
-                        val sourceTag = TranslateLanguage.fromLanguageTag(detectedTag)
-                        val targetTag = TranslateLanguage.fromLanguageTag(targetLanguage)
-                            ?: TranslateLanguage.fromLanguageTag(targetLanguage.substringBefore('-'))
-
-                        if (sourceTag == null) {
-                            publish(
-                                TranslationState(
-                                    status = TranslationStatus.ERROR,
-                                    errorMessage = "Unsupported source language: " + detectedTag
-                                )
-                            )
-                            return@launch
-                        }
-                        if (targetTag == null) {
-                            publish(
-                                TranslationState(
-                                    status = TranslationStatus.ERROR,
-                                    errorMessage = "Unsupported target language: " + targetLanguage
-                                )
-                            )
-                            return@launch
-                        }
-
                         publish(
                             TranslationState(
-                                status = TranslationStatus.DOWNLOADING_MODEL,
-                                sourceLanguage = displayName(detectedTag),
+                                status = TranslationStatus.TRANSLATING,
                                 targetLanguage = targetDisplayName
                             )
                         )
+                        val translatedLines = ArrayList<String>(document.texts.size)
+                        var detectedLanguage: String? = null
+                        for (line in document.texts) {
+                            val result = libreTranslateClient.translate(
+                                serverUrl = libreTranslateSettings.getServerUrl(),
+                                apiKey = libreTranslateSettings.getApiKey(),
+                                sourceText = line,
+                                targetLanguage = targetLanguage
+                            )
+                            translatedLines += result.text
+                            if (detectedLanguage == null) detectedLanguage = result.detectedSourceLanguage
+                        }
 
-                        val options = TranslatorOptions.Builder()
-                            .setSourceLanguage(sourceTag)
-                            .setTargetLanguage(targetTag)
-                            .build()
-                        val translator = Translation.getClient(options)
-
-                        val translatedText = try {
-                            translator.downloadModelIfNeeded().await()
+                        if (detectedLanguage != null && sameLanguage(detectedLanguage, targetLanguage)) {
                             publish(
                                 TranslationState(
-                                    status = TranslationStatus.TRANSLATING,
-                                    sourceLanguage = displayName(detectedTag),
+                                    status = TranslationStatus.SAME_LANGUAGE,
+                                    sourceLanguage = displayName(detectedLanguage),
                                     targetLanguage = targetDisplayName
                                 )
                             )
-                            val translatedLines = document.texts.map { line ->
-                                translator.translate(line).await()
-                            }
-                            document.restore(translatedLines)
-                        } finally {
-                            translator.close()
+                            return@launch
                         }
 
                         publish(
                             TranslationState(
                                 status = TranslationStatus.DONE,
-                                translatedText = translatedText,
-                                sourceLanguage = displayName(detectedTag),
+                                translatedText = document.restore(translatedLines),
+                                sourceLanguage = detectedLanguage?.let(::displayName).orEmpty(),
                                 targetLanguage = targetDisplayName
                             )
                         )

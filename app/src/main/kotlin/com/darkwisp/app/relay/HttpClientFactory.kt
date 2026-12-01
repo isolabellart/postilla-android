@@ -12,6 +12,9 @@ import java.util.Collections
 import java.util.WeakHashMap
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 object HttpClientFactory {
 
@@ -28,6 +31,8 @@ object HttpClientFactory {
     }
 
     @Volatile private var torSocks: TorSocks = TorSocks.Off
+    private val _torSocksFlow = MutableStateFlow<TorSocks>(TorSocks.Off)
+    val torSocksFlow: StateFlow<TorSocks> = _torSocksFlow.asStateFlow()
 
     @Volatile private var imageClient: OkHttpClient? = null
     @Volatile private var generalClient: OkHttpClient? = null
@@ -71,6 +76,7 @@ object HttpClientFactory {
         synchronized(this) {
             if (torSocks == mode) return
             torSocks = mode
+            _torSocksFlow.value = mode
             old = synchronized(liveClients) {
                 val snapshot = liveClients.toList()
                 liveClients.clear()

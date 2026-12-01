@@ -4,9 +4,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -32,8 +36,10 @@ fun PostillaUpdateBanner(
     onUpdateNow: () -> Unit,
     onLater: () -> Unit
 ) {
-    var notesExpanded by remember(versionName) { mutableStateOf(false) }
+    var showNotesDialog by remember(versionName) { mutableStateOf(false) }
     val visibleNotes = remember(releaseNotes) { formatPostillaReleaseNotesForDisplay(releaseNotes) }
+    val lineCount = remember(visibleNotes) { visibleNotes.lineSequence().count() }
+
     Card(
         modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 6.dp),
         shape = RoundedCornerShape(16.dp),
@@ -63,18 +69,12 @@ fun PostillaUpdateBanner(
                     text = visibleNotes,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = if (notesExpanded) Int.MAX_VALUE else 5,
+                    maxLines = 4,
                     overflow = TextOverflow.Ellipsis,
                 )
-                val lineCount = visibleNotes.lineSequence().count()
-                if (lineCount > 5) {
-                    TextButton(onClick = { notesExpanded = !notesExpanded }) {
-                        Text(
-                            stringResource(
-                                if (notesExpanded) R.string.postilla_update_show_less
-                                else R.string.postilla_update_show_more,
-                            ),
-                        )
+                if (lineCount > 4) {
+                    TextButton(onClick = { showNotesDialog = true }) {
+                        Text(stringResource(R.string.postilla_update_show_more))
                     }
                 }
             }
@@ -91,8 +91,29 @@ fun PostillaUpdateBanner(
             }
         }
     }
-}
 
+    if (showNotesDialog) {
+        AlertDialog(
+            onDismissRequest = { showNotesDialog = false },
+            title = { Text(stringResource(R.string.postilla_update_whats_new)) },
+            text = {
+                Text(
+                    text = visibleNotes,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 440.dp)
+                        .verticalScroll(rememberScrollState()),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { showNotesDialog = false }) {
+                    Text(stringResource(R.string.postilla_update_show_less))
+                }
+            }
+        )
+    }
+}
 
 /** Render release Markdown as compact readable text without treating it as executable markup. */
 internal fun formatPostillaReleaseNotesForDisplay(value: String): String =

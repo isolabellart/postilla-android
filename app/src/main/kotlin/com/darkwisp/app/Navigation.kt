@@ -107,6 +107,8 @@ import com.darkwisp.app.ui.screen.LoadingScreen
 import com.darkwisp.app.ui.screen.ListsHubScreen
 import com.darkwisp.app.ui.screen.InterfaceScreen
 import com.darkwisp.app.ui.screen.SettingsHubScreen
+import com.darkwisp.app.ui.screen.NotificationSettingsScreen
+import com.darkwisp.app.repo.NotificationServiceController
 import com.darkwisp.app.ui.screen.PowSettingsScreen
 import com.darkwisp.app.ui.screen.OnboardingScreen
 import com.darkwisp.app.ui.component.AddNoteToListDialog
@@ -204,6 +206,7 @@ object Routes {
     const val POW_SETTINGS = "pow_settings"
     const val SETTINGS = "settings"
     const val INTERFACE_SETTINGS = "interface_settings"
+    const val NOTIFICATION_SETTINGS = "notification_settings"
     const val RELAY_HEALTH = "relay_health"
     const val ARTICLE = "article/{kind}/{author}/{dTag}"
     const val CURATION_SET = "curation/{author}/{dTag}?relayHints={relayHints}"
@@ -525,6 +528,29 @@ fun WispNavHost(
         feedViewModel.onGroupReconnect = { groupListViewModel.resubscribeNotifiedGroups() }
         groupListViewModel.init(feedViewModel.groupRepo, feedViewModel.relayPool, feedViewModel.eventRepo,
             feedViewModel.notifRepo, feedViewModel.getUserPubkey())
+    }
+
+
+    // Keep the native background notification service aligned with the active
+    // account and its NIP-29 group notification subscriptions.
+    val notifiedNip29GroupState by feedViewModel.groupRepo.notifiedGroups.collectAsState()
+    LaunchedEffect(npub, groupListInitKey, notifiedNip29GroupState) {
+        feedViewModel.awaitAccountSwitch()
+        if (!authViewModel.isLoggedIn) {
+            NotificationServiceController.stop(context)
+            return@LaunchedEffect
+        }
+        val activePubkey = feedViewModel.getUserPubkey() ?: return@LaunchedEffect
+        val readRelays = feedViewModel.relayListRepo.getReadRelays(activePubkey)
+            ?: feedViewModel.getRelayUrls()
+        val dmRelays = feedViewModel.relayListRepo.getDmRelays(activePubkey).orEmpty()
+        NotificationServiceController.updateAccountSources(
+            context,
+            activePubkey,
+            readRelays,
+            dmRelays,
+            feedViewModel.groupRepo.getNotifiedGroupKeys()
+        )
     }
 
     // Initialize notifications viewmodel with shared repos
@@ -3970,6 +3996,7 @@ fun WispNavHost(
             SettingsHubScreen(
                 onBack = { navController.popBackStack() },
                 onInterface = { navController.navigate(Routes.INTERFACE_SETTINGS) },
+                onNotifications = { navController.navigate(Routes.NOTIFICATION_SETTINGS) },
                 onRelays = { navController.navigate(Routes.RELAYS) },
                 onMediaServers = { navController.navigate(Routes.BLOSSOM_SERVERS) },
                 onKeys = { navController.navigate(Routes.KEYS) },
@@ -3980,6 +4007,26 @@ fun WispNavHost(
                 onPaymentTargets = { navController.navigate(Routes.PAYMENT_TARGETS) },
                 onRelayHealth = { navController.navigate(Routes.RELAY_HEALTH) },
                 onConsole = { navController.navigate(Routes.CONSOLE) }
+            )
+        }
+
+
+        composable(Routes.NOTIFICATION_SETTINGS) {
+            val currentPubkey = feedViewModel.getUserPubkey().orEmpty()
+            val readRelays = if (currentPubkey.isNotBlank()) {
+                feedViewModel.relayListRepo.getReadRelays(currentPubkey)
+                    ?: feedViewModel.getRelayUrls()
+            } else emptyList()
+            val dmRelays = if (currentPubkey.isNotBlank()) {
+                feedViewModel.relayListRepo.getDmRelays(currentPubkey).orEmpty()
+            } else emptyList()
+            val notifiedGroups = feedViewModel.groupRepo.getNotifiedGroupKeys()
+            NotificationSettingsScreen(
+                userPubkey = currentPubkey,
+                readRelays = readRelays,
+                dmRelays = dmRelays,
+                notifiedNip29Groups = notifiedGroups,
+                onBack = { navController.popBackStack() }
             )
         }
 
