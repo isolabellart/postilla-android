@@ -4021,7 +4021,8 @@ fun WispNavHost(
                     ?: feedViewModel.getRelayUrls()
             } else emptyList()
             val dmRelays = if (currentPubkey.isNotBlank()) {
-                feedViewModel.relayListRepo.getDmRelays(currentPubkey).orEmpty()
+                feedViewModel.relayListRepo.getDmRelays(currentPubkey)
+                    ?: feedViewModel.keyRepo.getDmRelays()
             } else emptyList()
             val notifiedGroups = feedViewModel.groupRepo.getNotifiedGroupKeys()
             NotificationSettingsScreen(
