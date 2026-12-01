@@ -1,0 +1,82 @@
+package com.darkwisp.app
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class Nip42RelayAuthStateTest {
+    @Test
+    fun authRequiredClosedWaitsForMatchingSuccessfulOkBeforeRetryingReq() {
+        val state = Nip42RelayAuthState()
+
+        assertTrue(state.onSubscriptionClosed("postilla_background", "postilla_background", "auth-required: login"))
+        assertTrue(state.onChallengeReceived("relay-challenge"))
+        assertTrue(state.onAuthEventSigned("relay-challenge", "auth-event-id"))
+
+        assertNull(state.onAuthOk("some-other-event", true))
+        assertEquals(
+            Nip42RelayAuthState.AuthResult.ACCEPTED_AND_RETRY_SUBSCRIPTION,
+            state.onAuthOk("auth-event-id", true)
+        )
+    }
+
+    @Test
+    fun unsolicitedChallengeDoesNotCauseUnnecessarySubscriptionRestart() {
+        val state = Nip42RelayAuthState()
+
+        assertTrue(state.onChallengeReceived("relay-challenge"))
+        assertTrue(state.onAuthEventSigned("relay-challenge", "auth-event-id"))
+
+        assertEquals(
+            Nip42RelayAuthState.AuthResult.ACCEPTED,
+            state.onAuthOk("auth-event-id", true)
+        )
+    }
+
+    @Test
+    fun ignoresClosedFramesThatAreNotAuthRequiredForOurSubscription() {
+        val state = Nip42RelayAuthState()
+
+        assertFalse(state.onSubscriptionClosed("another-subscription", "postilla_background", "auth-required"))
+        assertFalse(state.onSubscriptionClosed("postilla_background", "postilla_background", "restricted: policy"))
+        assertTrue(state.onChallengeReceived("relay-challenge"))
+        assertTrue(state.onAuthEventSigned("relay-challenge", "auth-event-id"))
+
+        assertEquals(
+            Nip42RelayAuthState.AuthResult.ACCEPTED,
+            state.onAuthOk("auth-event-id", true)
+        )
+    }
+
+    @Test
+    fun duplicateChallengeIsIgnoredWhileSigningOrWaitingForOk() {
+        val state = Nip42RelayAuthState()
+
+        assertTrue(state.onChallengeReceived("relay-challenge"))
+        assertFalse(state.onChallengeReceived("relay-challenge"))
+        assertTrue(state.onAuthEventSigned("relay-challenge", "auth-event-id"))
+        assertFalse(state.onChallengeReceived("relay-challenge"))
+    }
+
+    @Test
+    fun rejectedAuthenticationNeverReopensSubscription() {
+        val state = Nip42RelayAuthState()
+
+        assertTrue(state.onSubscriptionClosed("postilla_background", "postilla_background", "auth-required"))
+        assertTrue(state.onChallengeReceived("relay-challenge"))
+        assertTrue(state.onAuthEventSigned("relay-challenge", "auth-event-id"))
+
+        assertEquals(
+            Nip42RelayAuthState.AuthResult.REJECTED,
+            state.onAuthOk("auth-event-id", false)
+        )
+        assertTrue(state.onChallengeReceived("relay-challenge"))
+        assertTrue(state.onAuthEventSigned("relay-challenge", "second-auth-event-id"))
+        assertEquals(
+            Nip42RelayAuthState.AuthResult.ACCEPTED_AND_RETRY_SUBSCRIPTION,
+            state.onAuthOk("second-auth-event-id", true)
+        )
+    }
+}

@@ -32,9 +32,9 @@ android {
         applicationId = baseApplicationId
         minSdk = 26
         targetSdk = 35
-        // Preview 1.0.91: notification reliability and translation-provider migration.
-        versionCode = 91
-        versionName = "1.0.91"
+        // Preview 1.0.92: complete NIP-42 relay authentication handshake for background DM notifications.
+        versionCode = 92
+        versionName = "1.0.92"
         resValue("string", "app_name", "Postilla")
 
         ndk {

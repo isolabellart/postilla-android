@@ -59,7 +59,7 @@ class PostillaNotificationService : Service() {
     private var stopped = false
     private var foregroundReady = false
     @Volatile private var connectionGeneration = 0L
-    private val authChallenges = mutableMapOf<String, String>()
+    private val relayAuthStates = mutableMapOf<String, Nip42RelayAuthState>()
 
     override fun onCreate() {
         super.onCreate()
@@ -127,7 +127,7 @@ class PostillaNotificationService : Service() {
         closeConnections()
         client?.let { HttpClientFactory.safeShutdownClient(it) }
         client = null
-        authChallenges.clear()
+        relayAuthStates.clear()
         if (!config.enabled || config.userPubkey.isBlank()) return
         client = HttpClientFactory.createRelayClient()
         val groupsByRelay = config.notifiedNip29Groups.groupBy({ it.first }, { it.second })
@@ -150,6 +150,7 @@ class PostillaNotificationService : Service() {
 
     private fun connectRelay(relayUrl: String, groupIds: List<String>, generation: Long) {
         if (stopped || generation != connectionGeneration || sockets.containsKey(relayUrl)) return
+        relayAuthStates[relayUrl] = Nip42RelayAuthState()
         val request = runCatching { Request.Builder().url(relayUrl).build() }.getOrNull() ?: return
         val relayClient = client ?: HttpClientFactory.createRelayClient().also { client = it }
         val socket = relayClient.newWebSocket(request, object : WebSocketListener() {
@@ -257,6 +258,47 @@ class PostillaNotificationService : Service() {
                     if (challenge.isNotBlank()) requestRelayAuthentication(relayUrl, challenge)
                     return
                 }
+                "CLOSED" -> {
+                    if (frame.length() >= 3) {
+                        val subscriptionId = frame.optString(1)
+                        val reason = frame.optString(2)
+                        handler.post {
+                            val authState = relayAuthStates[relayUrl] ?: return@post
+                            if (authState.onSubscriptionClosed(subscriptionId, SUBSCRIPTION_ID, reason)) {
+                                Log.i(TAG, "Relay requires NIP-42 authentication before reopening notification subscription")
+                            }
+                        }
+                    }
+                    return
+                }
+                "OK" -> {
+                    if (frame.length() >= 4) {
+                        val eventId = frame.optString(1)
+                        val accepted = frame.optBoolean(2, false)
+                        handler.post {
+                            val authState = relayAuthStates[relayUrl] ?: return@post
+                            when (authState.onAuthOk(eventId, accepted)) {
+                                Nip42RelayAuthState.AuthResult.ACCEPTED_AND_RETRY_SUBSCRIPTION -> {
+                                    Log.i(TAG, "NIP-42 authentication accepted; reopening notification subscription")
+                                    val socket = sockets[relayUrl] ?: return@post
+                                    val groupIds = config.notifiedNip29Groups
+                                        .filter { it.first == relayUrl }
+                                        .map { it.second }
+                                        .distinct()
+                                    sendSubscriptions(socket, relayUrl, groupIds)
+                                }
+                                Nip42RelayAuthState.AuthResult.ACCEPTED -> {
+                                    Log.i(TAG, "NIP-42 authentication accepted by relay")
+                                }
+                                Nip42RelayAuthState.AuthResult.REJECTED -> {
+                                    Log.w(TAG, "NIP-42 authentication rejected by relay")
+                                }
+                                null -> Unit
+                            }
+                        }
+                    }
+                    return
+                }
                 "EVENT" -> Unit
                 else -> return
             }
@@ -311,26 +353,44 @@ class PostillaNotificationService : Service() {
 
     private fun requestRelayAuthentication(relayUrl: String, challenge: String) {
         handler.post {
-            if (stopped || authChallenges[relayUrl] == challenge) return@post
-            authChallenges[relayUrl] = challenge
+            if (stopped) return@post
+            val authState = relayAuthStates.getOrPut(relayUrl) { Nip42RelayAuthState() }
+            if (!authState.onChallengeReceived(challenge)) return@post
+
             serviceScope.launch(Dispatchers.IO) {
                 val signedEvent = runCatching { createBackgroundAuthEvent(relayUrl, challenge) }
                     .onFailure {
-                        Log.w(TAG, "NIP-42 authentication could not be signed for $relayUrl", it)
+                        Log.w(TAG, "NIP-42 authentication could not be signed for relay", it)
                     }
                     .getOrNull()
+
                 if (signedEvent == null) {
-                    Log.w(TAG, "NIP-42 authentication unavailable for $relayUrl; no signer prompt will be opened")
+                    handler.post {
+                        if (relayAuthStates[relayUrl] === authState) {
+                            authState.onAuthSigningFailed(challenge)
+                            Log.w(TAG, "NIP-42 authentication unavailable; background subscription remains closed")
+                        }
+                    }
                     return@launch
                 }
+
                 handler.post {
-                    val socket = sockets[relayUrl] ?: return@post
-                    socket.send(JSONArray().put("AUTH").put(signedEvent.toJson()).toString())
-                    val groupIds = config.notifiedNip29Groups
-                        .filter { it.first == relayUrl }
-                        .map { it.second }
-                        .distinct()
-                    sendSubscriptions(socket, relayUrl, groupIds)
+                    if (relayAuthStates[relayUrl] !== authState) return@post
+                    val socket = sockets[relayUrl]
+                    if (socket == null || !authState.onAuthEventSigned(challenge, signedEvent.id)) {
+                        authState.onAuthSigningFailed(challenge)
+                        return@post
+                    }
+
+                    // A subscription closed with auth-required is reopened only after
+                    // the relay confirms this exact kind-22242 event through an OK frame.
+                    val sent = socket.send(JSONArray().put("AUTH").put(signedEvent.toJson()).toString())
+                    if (!sent) {
+                        authState.onAuthEventSendFailed(challenge, signedEvent.id)
+                        Log.w(TAG, "NIP-42 authentication event could not be sent to relay")
+                    } else {
+                        Log.d(TAG, "NIP-42 authentication event sent; waiting for relay OK")
+                    }
                 }
             }
         }
