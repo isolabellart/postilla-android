@@ -146,6 +146,10 @@ class Relay(
                 }
 
                 override fun onMessage(webSocket: WebSocket, text: String) {
+                    if (!RelayPayloadGuard.accepts(text.length)) {
+                        Log.w("RLC", "[Relay] Dropping oversized message from ${config.url}: ${text.length} chars")
+                        return
+                    }
                     onBytesReceived?.invoke(config.url, text.length)
                     val msg = RelayMessage.parse(text) ?: return
                     if (msg is RelayMessage.Auth) {
