@@ -28,7 +28,6 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -77,7 +76,6 @@ fun WispBottomBar(
             .windowInsetsPadding(NavigationBarDefaults.windowInsets)
             .padding(horizontal = 12.dp, vertical = 6.dp)
             .shadow(elevation = 10.dp, shape = capsuleShape)
-            .clip(capsuleShape)
             .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.94f))
             .border(
                 BorderStroke(
