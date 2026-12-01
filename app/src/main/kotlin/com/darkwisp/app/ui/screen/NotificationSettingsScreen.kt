@@ -202,12 +202,27 @@ fun NotificationSettingsScreen(
             )
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             PreferenceSwitch(
+                title = stringResource(R.string.notifications_reposts),
+                description = stringResource(R.string.notifications_reposts_description),
+                checked = config.reposts,
+                enabled = config.enabled,
+                onCheckedChange = { save(config.copy(reposts = it)) }
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            PreferenceSwitch(
                 title = stringResource(R.string.notifications_direct_messages),
                 description = stringResource(R.string.notifications_direct_messages_description),
                 checked = config.directMessages,
                 enabled = config.enabled,
                 onCheckedChange = { save(config.copy(directMessages = it)) }
             )
+            if (config.directMessages && dmRelays.isEmpty()) {
+                Text(
+                    stringResource(R.string.notifications_nip17_relays_missing),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             PreferenceSwitch(
                 title = stringResource(R.string.notifications_zaps),
