@@ -30,9 +30,9 @@ android {
         applicationId = baseApplicationId
         minSdk = 26
         targetSdk = 35
-        // Preview 1.0.90: first stage of the Postilla 2.0.0 foundation.
-        versionCode = 90
-        versionName = "1.0.90"
+        // Preview 1.0.91: notification reliability and translation-provider migration.
+        versionCode = 91
+        versionName = "1.0.91"
         resValue("string", "app_name", "Postilla")
 
         ndk {
