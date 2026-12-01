@@ -44,6 +44,12 @@ internal class Nip42RelayAuthState {
         return true
     }
 
+    fun onEoseAuthHint(subscriptionId: String, expectedSubscriptionId: String): Boolean {
+        if (subscriptionId != expectedSubscriptionId) return false
+        subscriptionRetryRequired = true
+        return true
+    }
+
     fun onAuthEventSigned(challenge: String, eventId: String): Boolean {
         if (!signingInProgress || pendingChallenge != challenge || eventId.isBlank()) {
             return false

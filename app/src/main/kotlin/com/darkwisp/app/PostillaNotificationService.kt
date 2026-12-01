@@ -271,6 +271,23 @@ class PostillaNotificationService : Service() {
                     }
                     return
                 }
+                "EOSE" -> {
+                    if (frame.length() >= 3) {
+                        val subscriptionId = frame.optString(1)
+                        val hints = frame.optJSONArray(2)
+                        val authHint = hints != null && (0 until hints.length())
+                            .any { index -> hints.optString(index) == "auth" }
+                        if (authHint) {
+                            handler.post {
+                                val authState = relayAuthStates[relayUrl] ?: return@post
+                                if (authState.onEoseAuthHint(subscriptionId, SUBSCRIPTION_ID)) {
+                                    Log.i(TAG, "Relay indicates additional stored results are available after NIP-42 authentication")
+                                }
+                            }
+                        }
+                    }
+                    return
+                }
                 "OK" -> {
                     if (frame.length() >= 4) {
                         val eventId = frame.optString(1)

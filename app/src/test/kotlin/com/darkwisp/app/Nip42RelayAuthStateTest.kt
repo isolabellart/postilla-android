@@ -61,6 +61,34 @@ class Nip42RelayAuthStateTest {
     }
 
     @Test
+    fun authEoseHintRetriesSubscriptionOnlyAfterSuccessfulAuthentication() {
+        val state = Nip42RelayAuthState()
+
+        assertTrue(state.onEoseAuthHint("postilla_background", "postilla_background"))
+        assertTrue(state.onChallengeReceived("relay-challenge"))
+        assertTrue(state.onAuthEventSigned("relay-challenge", "auth-event-id"))
+
+        assertEquals(
+            Nip42RelayAuthState.AuthResult.ACCEPTED_AND_RETRY_SUBSCRIPTION,
+            state.onAuthOk("auth-event-id", true)
+        )
+    }
+
+    @Test
+    fun ignoresAuthEoseHintForOtherSubscriptions() {
+        val state = Nip42RelayAuthState()
+
+        assertFalse(state.onEoseAuthHint("other-subscription", "postilla_background"))
+        assertTrue(state.onChallengeReceived("relay-challenge"))
+        assertTrue(state.onAuthEventSigned("relay-challenge", "auth-event-id"))
+
+        assertEquals(
+            Nip42RelayAuthState.AuthResult.ACCEPTED,
+            state.onAuthOk("auth-event-id", true)
+        )
+    }
+
+    @Test
     fun rejectedAuthenticationNeverReopensSubscription() {
         val state = Nip42RelayAuthState()
 
