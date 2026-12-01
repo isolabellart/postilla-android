@@ -132,7 +132,7 @@ class PostillaNotificationService : Service() {
         client = HttpClientFactory.createRelayClient()
         val groupsByRelay = config.notifiedNip29Groups.groupBy({ it.first }, { it.second })
         val relayUrls = buildSet {
-            if (config.mentions || config.replies || config.reactions || config.zaps || config.directMessages) addAll(config.readRelays)
+            if (config.mentions || config.replies || config.reactions || config.reposts || config.zaps || config.directMessages) addAll(config.readRelays)
             if (config.directMessages) addAll(config.dmRelays)
             addAll(groupsByRelay.keys)
         }.filter { it.startsWith("wss://") || it.startsWith("ws://") }.distinct()
@@ -215,6 +215,10 @@ class PostillaNotificationService : Service() {
             filters.put(JSONObject().put("kinds", JSONArray().put(7))
                 .put("#p", JSONArray().put(config.userPubkey)).put("since", sinceSocial))
         }
+        if (config.reposts) {
+            filters.put(JSONObject().put("kinds", JSONArray().put(6))
+                .put("#p", JSONArray().put(config.userPubkey)).put("since", sinceSocial))
+        }
         if (config.zaps) {
             filters.put(JSONObject().put("kinds", JSONArray().put(9735))
                 .put("#p", JSONArray().put(config.userPubkey)).put("since", sinceSocial))
@@ -280,6 +284,7 @@ class PostillaNotificationService : Service() {
                     config.mentions -> "Qualcuno ti ha menzionato."
                     else -> null
                 }
+                6 -> if (config.reposts && pTagged) "Qualcuno ha ripubblicato un tuo contenuto." else null
                 7 -> {
                     val configuredGroupReaction = config.notifiedNip29Groups.any {
                         it.first == relayUrl && it.second == groupId
@@ -438,6 +443,7 @@ class PostillaNotificationService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val title = when (kind) {
+            6 -> "Postilla · Repost"
             7 -> "Postilla · Reazione"
             9735 -> "Postilla · Zap"
             4, 1059 -> "Postilla · Messaggio diretto"
