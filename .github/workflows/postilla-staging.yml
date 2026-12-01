@@ -198,23 +198,13 @@ jobs:
           APK="app/build/outputs/apk/staging/app-staging.apk"
           test -s "$APK"
           mkdir -p "$RUNNER_TEMP/postilla-dex"
+          DEX_LIST="$(unzip -Z1 "$APK" | grep -E '^classes([0-9]+)?\.dex$')"
+          test -n "$DEX_LIST"
+          : > "$RUNNER_TEMP/postilla-dex-strings.txt"
           while IFS= read -r dex; do
-            unzip -p "$APK" "$dex" | strings
-          done < <(unzip -Z1 "$APK" | grep -E '^classes([0-9]+)?\.dex        uses: actions/attest-build-provenance@v2
-        with:
-          subject-path: Postilla-Preview-v${{ steps.version.outputs.name }}.apk
-
-      - name: Upload signed staging APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: postilla-staging-${{ steps.version.outputs.name }}
-          path: Postilla-Preview-v${{ steps.version.outputs.name }}.apk
-          if-no-files-found: error
-          retention-days: 90
-) \
-            > "$RUNNER_TEMP/postilla-dex-strings.txt"
-          if grep -E 'com/google/android/gms|com/google/firebase|com/google/mlkit' \
-              "$RUNNER_TEMP/postilla-dex-strings.txt"; then
+            unzip -p "$APK" "$dex" | strings >> "$RUNNER_TEMP/postilla-dex-strings.txt"
+          done <<< "$DEX_LIST"
+          if grep -E 'com/google/android/gms|com/google/firebase|com/google/mlkit' "$RUNNER_TEMP/postilla-dex-strings.txt"; then
             echo "::error::Google runtime class reference detected in the final staging APK."
             exit 1
           fi
