@@ -1686,15 +1686,10 @@
     <!-- Postilla 2.0.0: translation and background notification settings -->
     <string name="drawer_notifications">Notifications</string>
     <string name="translation_service">Service</string>
-    <string name="translation_server_address">Server address</string>
-    <string name="translation_libre_api_key_optional">API key (optional)</string>
-    <string name="translation_libre_privacy">The default public mirror may work without a key, but it can be limited or unavailable. Translation text is sent to the selected server.</string>
-    <string name="translation_where_get_libre_key">API key information (for servers that require one)</string>
     <string name="translation_where_get_deepl_key">Get a DeepL API key</string>
     <string name="translation_save_settings">Save</string>
     <string name="translation_test_server">Test server</string>
     <string name="translation_testing">Testing…</string>
-    <string name="translation_libre_available_languages">Server reached · %1$d languages available</string>
     <string name="translation_test_error">The service could not be reached.</string>
     <string name="translation_storage_error">Secure key storage is unavailable.</string>
     <string name="translation_settings_saved">Settings saved.</string>
