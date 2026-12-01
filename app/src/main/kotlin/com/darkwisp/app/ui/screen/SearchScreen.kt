@@ -1,5 +1,7 @@
 package com.darkwisp.app.ui.screen
 
+import com.darkwisp.app.ui.component.PostillaExposedDropdownMenu
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -593,7 +595,7 @@ private fun RelaySelector(
                 .fillMaxWidth()
         )
 
-        ExposedDropdownMenu(
+        PostillaExposedDropdownMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false }
         ) {
