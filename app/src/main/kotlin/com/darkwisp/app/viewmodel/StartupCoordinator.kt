@@ -37,6 +37,7 @@ import com.darkwisp.app.repo.MetadataFetcher
 import com.darkwisp.app.repo.MuteRepository
 import com.darkwisp.app.repo.Nip05Repository
 import com.darkwisp.app.repo.NotificationRepository
+import com.darkwisp.app.repo.NotificationServiceController
 import com.darkwisp.app.repo.NwcRepository
 import com.darkwisp.app.repo.SparkRepository
 import com.darkwisp.app.repo.WalletModeRepository
@@ -121,7 +122,8 @@ class StartupCoordinator(
     private val registerAuthSigner: () -> Unit,
     private val fetchEmojiSets: () -> Unit,
     private val getSigner: () -> NostrSigner?,
-    private val isNip04Enabled: () -> Boolean = { true }
+    private val isNip04Enabled: () -> Boolean = { true },
+    private val onDmRelaysChanged: (String, List<String>) -> Unit = { _, _ -> }
 ) {
     private var eventProcessingJob: Job? = null
     private var metadataSweepJob: Job? = null
@@ -916,8 +918,10 @@ class StartupCoordinator(
     private suspend fun applyDefaultDmRelaysIfEmpty(myPubkey: String) {
         // Fast path: already have DM relays from local storage (previous session) or
         // from EventRouter processing the self-data response.
-        if (keyRepo.getDmRelays().isNotEmpty()) {
-            Log.d("StartupCoord", "DM relays already set: ${keyRepo.getDmRelays()}")
+        val cachedDmRelays = keyRepo.getDmRelays()
+        if (cachedDmRelays.isNotEmpty()) {
+            Log.d("StartupCoord", "DM relays already set: $cachedDmRelays")
+            onDmRelaysChanged(myPubkey, cachedDmRelays)
             return
         }
 
@@ -956,6 +960,7 @@ class StartupCoordinator(
         val defaults = RelayConfig.DEFAULT_DM_RELAYS
         keyRepo.saveDmRelays(defaults)
         relayPool.updateDmRelays(defaults)
+        onDmRelaysChanged(myPubkey, defaults)
         Log.d("StartupCoord", "Applied default DM relays: $defaults")
 
         // Publish kind 10050 so other clients and relays know our DM relays
