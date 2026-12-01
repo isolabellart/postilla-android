@@ -43,6 +43,17 @@ class PostillaUpdateVersionTest {
         )
     }
 
+    @Test fun overlappingForegroundChecksReuseTheCompletedResult() {
+        assertTrue(shouldReuseCompletedForegroundCheck(
+            lastCompletedAtElapsed = 2_500L,
+            requestStartedAtElapsed = 2_000L,
+        ))
+        assertFalse(shouldReuseCompletedForegroundCheck(
+            lastCompletedAtElapsed = 2_500L,
+            requestStartedAtElapsed = 2_501L,
+        ))
+    }
+
     @Test fun backgroundCheckStillRespectsTheConfiguredInterval() {
         val now = 2_000_000L
         val interval = 24L * 60L * 60L * 1000L

@@ -7,6 +7,7 @@ import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.FileProvider
 import com.darkwisp.app.BuildConfig
@@ -48,6 +49,10 @@ object PostillaUpdateManager {
     private const val RELEASE_APK_PREFIX = "https://github.com/isolabellart/postilla-android/releases/download/"
 
     private val checkMutex = Mutex()
+    // Used only under checkMutex. Concurrent foreground/worker triggers share the
+    // result of the check already in progress instead of making a second API call.
+    private var lastForcedCheckCompletedAt = Long.MIN_VALUE
+    private var lastForcedCheckResult = false
     private val _availableUpdate = MutableStateFlow<PostillaUpdateOffer?>(null)
     val availableUpdate: StateFlow<PostillaUpdateOffer?> = _availableUpdate
 
@@ -66,8 +71,18 @@ object PostillaUpdateManager {
         _availableUpdate.value = null
     }
 
-    suspend fun checkIfDue(context: Context, forceCheck: Boolean = false): Boolean = checkMutex.withLock {
-        withContext(Dispatchers.IO) {
+    suspend fun checkIfDue(context: Context, forceCheck: Boolean = false): Boolean {
+        val requestStartedAt = SystemClock.elapsedRealtime()
+        return checkMutex.withLock {
+            if (forceCheck && shouldReuseCompletedForegroundCheck(
+                    lastForcedCheckCompletedAt,
+                    requestStartedAt,
+                )
+            ) {
+                return@withLock lastForcedCheckResult
+            }
+
+            val result = withContext(Dispatchers.IO) {
         val appContext = context.applicationContext
         val prefs = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val now = System.currentTimeMillis()
@@ -180,6 +195,12 @@ object PostillaUpdateManager {
 
         publishVisibleOffer(appContext)
         checkSucceeded
+            }
+            if (forceCheck) {
+                lastForcedCheckCompletedAt = SystemClock.elapsedRealtime()
+                lastForcedCheckResult = result
+            }
+            result
         }
     }
 
@@ -392,6 +413,11 @@ internal fun shouldPerformReleaseCheck(
     now: Long,
     checkIntervalMs: Long,
 ): Boolean = forceCheck || now - lastCheck >= checkIntervalMs
+
+internal fun shouldReuseCompletedForegroundCheck(
+    lastCompletedAtElapsed: Long,
+    requestStartedAtElapsed: Long,
+): Boolean = lastCompletedAtElapsed >= requestStartedAtElapsed
 
 internal fun isNewerVersion(candidate: String, installed: String): Boolean {
     fun parts(value: String): List<Int>? {
