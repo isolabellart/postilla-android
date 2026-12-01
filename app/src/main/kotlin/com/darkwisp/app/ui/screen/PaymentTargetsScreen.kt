@@ -1,5 +1,7 @@
 package com.darkwisp.app.ui.screen
 
+import com.darkwisp.app.ui.component.PostillaExposedDropdownMenu
+
 import android.widget.Toast
 import kotlinx.coroutines.launch
 
@@ -278,7 +280,7 @@ fun PaymentTargetsScreen(
                         .focusRequester(typeFocusRequester)
                         .fillMaxWidth()
                 )
-                ExposedDropdownMenu(
+                PostillaExposedDropdownMenu(
                     expanded = typeMenuExpanded,
                     onDismissRequest = { typeMenuExpanded = false }
                 ) {

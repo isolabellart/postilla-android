@@ -65,7 +65,7 @@ import com.darkwisp.app.ui.component.PostillaBrandMark
 import com.darkwisp.app.repo.LocaleRepository
 import com.darkwisp.app.ui.theme.wispSwitchColors
 import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material3.DropdownMenu
+import com.darkwisp.app.ui.component.PostillaDropdownMenu as DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SegmentedButton

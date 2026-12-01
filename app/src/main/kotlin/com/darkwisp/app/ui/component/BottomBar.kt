@@ -1,11 +1,14 @@
 package com.darkwisp.app.ui.component
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Home
@@ -14,11 +17,10 @@ import androidx.compose.material.icons.outlined.CurrencyBitcoin
 import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material3.Icon
 import androidx.compose.ui.res.painterResource
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarDefaults
@@ -26,6 +28,8 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -62,28 +66,29 @@ fun WispBottomBar(
     hiddenTabs: Set<BottomTab> = emptySet(),
     onTabSelected: (BottomTab) -> Unit
 ) {
-    Column {
-        HorizontalDivider(
-            thickness = 0.5.dp,
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-        )
-        NavigationBar(
-            // Match the body color (background) instead of Material's
-            // default surface tone — iOS uses one near-black across body
-            // + chrome and reserves the lighter "surface" for elevated
-            // controls (pills, cards).
-            containerColor = MaterialTheme.colorScheme.background,
-            // Compact the chrome: reserve the gesture inset via
-            // `windowInsetsPadding` (resolved at layout time, so no
-            // first-frame snap) and clamp the content area to 56dp
-            // (was Material's default 80dp). Pass `WindowInsets(0)` to
-            // disable NavigationBar's internal inset handling so we
-            // don't double-pad.
-            modifier = Modifier
-                .windowInsetsPadding(NavigationBarDefaults.windowInsets)
-                .height(64.dp),
-            windowInsets = WindowInsets(0)
-        ) {
+    val capsuleShape = RoundedCornerShape(50)
+    NavigationBar(
+        // A quiet floating capsule: the existing tab items and their
+        // navigation logic stay untouched; only the surrounding surface
+        // gains a restrained translucent treatment.
+        containerColor = Color.Transparent,
+        modifier = Modifier
+            // Keep gesture/system insets outside the floating surface.
+            .windowInsetsPadding(NavigationBarDefaults.windowInsets)
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .shadow(elevation = 10.dp, shape = capsuleShape)
+            .clip(capsuleShape)
+            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.94f))
+            .border(
+                BorderStroke(
+                    width = 1.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.56f)
+                ),
+                shape = capsuleShape
+            )
+            .height(64.dp),
+        windowInsets = WindowInsets(0)
+    ) {
         BottomTab.entries.forEach { tab ->
             if (tab in hiddenTabs) return@forEach
             val selected = currentRoute == tab.route
@@ -101,9 +106,9 @@ fun WispBottomBar(
                 colors = NavigationBarItemDefaults.colors(
                     selectedIconColor = MaterialTheme.colorScheme.primary,
                     unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    // Drop the active-pill indicator — the orange tint on
-                    // the selected icon is enough signal (matches iOS).
-                    indicatorColor = Color.Transparent
+                    // A soft inner capsule marks the current destination,
+                    // while the icon retains Postilla's orange accent.
+                    indicatorColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
                 ),
                 icon = {
                     val useBolt = com.darkwisp.app.ui.util.useBoltIcon()
@@ -192,6 +197,5 @@ fun WispBottomBar(
                 alwaysShowLabel = false
             )
         }
-    }
     }
 }
