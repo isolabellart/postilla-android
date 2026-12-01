@@ -1696,6 +1696,9 @@
     <string name="notifications_replies">Replies</string>
     <string name="notifications_replies_description">When someone replies to your posts or comments.</string>
     <string name="notifications_reactions">Reactions</string>
+    <string name="notifications_reposts">Reposts</string>
+    <string name="notifications_reposts_description">When someone reposts one of your notes.</string>
+    <string name="notifications_nip17_relays_missing">NIP-17 notifications require your published DM inbox relay list (kind 10050). Add and publish your DM relays in Settings → Relays.</string>
     <string name="notifications_reactions_description">When someone reacts to your content.</string>
     <string name="notifications_direct_messages">Direct messages</string>
     <string name="notifications_direct_messages_description">Incoming NIP-17 and NIP-04 messages.</string>
