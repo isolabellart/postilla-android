@@ -1,5 +1,5 @@
 import java.util.Properties
-import java.net.URL
+import java.net.URI
 import java.security.MessageDigest
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
@@ -135,7 +135,7 @@ val downloadFoxletAar by tasks.registering {
 
         if (file.exists() && sha256() != FOXLET_AAR_SHA256) file.delete()
         if (!file.exists()) {
-            val connection = URL(FOXLET_AAR_URL).openConnection().apply {
+            val connection = URI(FOXLET_AAR_URL).toURL().openConnection().apply {
                 useCaches = false
                 setRequestProperty("Cache-Control", "no-cache")
                 setRequestProperty("Pragma", "no-cache")
