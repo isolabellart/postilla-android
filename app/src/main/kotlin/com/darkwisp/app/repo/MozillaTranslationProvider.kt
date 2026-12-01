@@ -4,7 +4,6 @@ import android.content.Context
 import android.os.Build
 import com.darkwisp.app.R
 import io.github.yinvoker.foxlet.Foxlet
-import io.github.yinvoker.foxlet.InstalledModel
 import io.github.yinvoker.foxlet.LanguagePair
 import io.github.yinvoker.foxlet.PreparePolicy
 import kotlinx.coroutines.sync.Mutex
@@ -38,8 +37,11 @@ class MozillaTranslationProvider(context: Context) {
             appContext.getString(R.string.translation_mozilla_android_requirement)
         }
         sharedClient?.let { return it }
-        return clientMutex.withLock {
+        clientMutex.lock()
+        try {
             sharedClient ?: Foxlet.create(appContext).also { sharedClient = it }
+        } finally {
+            clientMutex.unlock()
         }
     }
 
