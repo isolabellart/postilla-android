@@ -1503,7 +1503,7 @@ fun FeedScreen(
             Box(
                 modifier = Modifier.fillMaxSize()
             ) {
-                if (feedType == FeedType.TRENDING && trendingMode == TrendingMode.USERS && !sectionOnlyFilter) {
+                if (feedType == FeedType.TRENDING && trendingMode == TrendingMode.USERS && contentFilter == FeedContentFilter.ALL) {
                     TrendingUsersContent(
                         users = trendingUsers,
                         isLoading = trendingUsersLoading,
@@ -1675,7 +1675,7 @@ fun FeedScreen(
                                     )
                                 }
                             }
-                            if (contentFilter == FeedContentFilter.LIVE_STREAMS_ONLY && liveNowStreams.isEmpty()) {
+                            if (contentFilter == FeedContentFilter.LIVE_STREAMS_ONLY && (liveNowStreams.isEmpty() || onLiveStreamClick == null)) {
                                 item(key = "live-empty", contentType = "empty-state") {
                                     Text(
                                         stringResource(R.string.postilla_feed_no_live),
@@ -4267,8 +4267,12 @@ private fun FeedContentFilterIconTab(
     val (icon, description) = when (filter) {
         FeedContentFilter.ALL -> Icons.Outlined.GridView to stringResource(R.string.tab_all)
         FeedContentFilter.TEXT_ONLY -> Icons.AutoMirrored.Outlined.Article to stringResource(R.string.tab_text)
+        FeedContentFilter.ARTICLES_ONLY -> Icons.Outlined.MenuBook to stringResource(R.string.tab_articles)
         FeedContentFilter.GALLERY_ONLY -> Icons.Outlined.Photo to stringResource(R.string.tab_gallery)
         FeedContentFilter.POLLS_ONLY -> Icons.Outlined.HowToVote to stringResource(R.string.tab_polls)
+        FeedContentFilter.MARKETPLACE_ONLY -> Icons.Outlined.Storefront to stringResource(R.string.tab_marketplace)
+        FeedContentFilter.STORIES_ONLY -> Icons.Outlined.AutoStories to stringResource(R.string.tab_stories)
+        FeedContentFilter.LIVE_STREAMS_ONLY -> Icons.Outlined.LiveTv to stringResource(R.string.tab_live)
     }
     Column(
         modifier = modifier
