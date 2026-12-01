@@ -184,7 +184,7 @@ class RelayPool(private var prefs: SharedPreferences? = null) {
     companion object {
         const val MAX_PERSISTENT = 30
         const val MAX_DM_RELAYS = 10
-        const val MAX_EPHEMERAL = 50
+        const val MAX_EPHEMERAL = 20
         /** How long publishWithConfirmation waits for the first accepted OK. */
         const val PUBLISH_OK_TIMEOUT_MS = 8000L
         const val COOLDOWN_DOWN_MS = 10 * 60 * 1000L    // 10 min — 5xx, connection failures (ephemeral only)
