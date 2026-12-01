@@ -43,7 +43,6 @@ import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DataObject
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -482,7 +481,7 @@ fun PostCard(
                         modifier = Modifier.size(18.dp)
                     )
                 }
-                DropdownMenu(
+                PostillaDropdownMenu(
                     expanded = menuExpanded,
                     onDismissRequest = { menuExpanded = false }
                 ) {
