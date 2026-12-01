@@ -2,6 +2,7 @@ package com.darkwisp.app.repo
 
 import android.content.Context
 import android.os.Build
+import com.darkwisp.app.R
 import io.github.yinvoker.foxlet.Foxlet
 import io.github.yinvoker.foxlet.InstalledModel
 import io.github.yinvoker.foxlet.LanguagePair
@@ -29,7 +30,7 @@ class MozillaTranslationProvider(context: Context) {
 
     private suspend fun getClient(): Foxlet {
         check(Build.VERSION.SDK_INT >= 28) {
-            "Mozilla offline translation requires Android 9 or later."
+            appContext.getString(R.string.translation_mozilla_android_requirement)
         }
         client?.let { return it }
         return clientMutex.withLock {
@@ -63,7 +64,7 @@ class MozillaTranslationProvider(context: Context) {
         if (engine.models.findBundled(first) != null && engine.models.findBundled(second) != null) {
             return listOf(first, second)
         }
-        throw IllegalArgumentException("Mozilla does not currently provide models for $from → $to.")
+        throw IllegalArgumentException(appContext.getString(R.string.translation_mozilla_pair_unsupported))
     }
 
     suspend fun modelInfo(source: String, target: String): MozillaModelInfo {
