@@ -7,12 +7,12 @@ import kotlinx.coroutines.flow.StateFlow
 
 class InterfacePreferences(context: Context) {
     enum class TranslationEngine(val key: String) {
-        LIBRETRANSLATE("libretranslate"),
+        MOZILLA("mozilla"),
         DEEPL("deepl");
 
         companion object {
             fun fromKey(key: String?): TranslationEngine =
-                if (key == DEEPL.key) DEEPL else LIBRETRANSLATE
+                if (key == DEEPL.key) DEEPL else MOZILLA
         }
     }
     enum class HomeMediaStripMode(val key: String) {
@@ -112,6 +112,13 @@ class InterfacePreferences(context: Context) {
 
     fun setTranslationTargetLanguage(language: String) =
         prefs.edit().putString("translation_target_language", language).apply()
+
+    /** Mozilla/Bergamot needs an explicit source language; DeepL detects it automatically. */
+    fun getTranslationSourceLanguage(): String =
+        prefs.getString("translation_source_language", "en")?.takeIf { it.isNotBlank() && it != "system" } ?: "en"
+
+    fun setTranslationSourceLanguage(language: String) =
+        prefs.edit().putString("translation_source_language", language).apply()
 
     fun getResolvedTranslationTargetLanguage(): String {
         val selected = getTranslationTargetLanguage()
