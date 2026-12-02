@@ -105,12 +105,13 @@ class Relay(
                 try {
                     connectBlocking(generation)
                 } catch (e: Exception) {
+                    val stillCurrent = synchronized(connectLock) { generation == connectGeneration }
                     val detail = "${e.javaClass.simpleName}: ${e.message ?: "connection setup failed"}"
-                    Log.e("RLC", "[Relay] connect setup failed for ${config.url}: $detail", e)
+                    Log.e("RLC", "[Relay] connect setup failed for ${config.url}: $detail current=$stillCurrent", e)
                     if (DiagnosticLogger.isEnabled) {
-                        DiagnosticLogger.log("CONNECT_EXCEPTION", "relay=${config.url} error=$detail")
+                        DiagnosticLogger.log("CONNECT_EXCEPTION", "relay=${config.url} error=$detail current=$stillCurrent")
                     }
-                    reconnect()
+                    if (stillCurrent) reconnect()
                 } finally {
                     synchronized(connectLock) {
                         if (generation == connectGeneration) connectTaskPending = false
@@ -118,14 +119,15 @@ class Relay(
                 }
             }
         } catch (e: Exception) {
-            synchronized(connectLock) {
+            val stillCurrent = synchronized(connectLock) {
                 if (generation == connectGeneration) connectTaskPending = false
+                generation == connectGeneration
             }
-            Log.e("RLC", "[Relay] could not queue connection for ${config.url}: ${e.message}", e)
+            Log.e("RLC", "[Relay] could not queue connection for ${config.url}: ${e.message} current=$stillCurrent", e)
             if (DiagnosticLogger.isEnabled) {
-                DiagnosticLogger.log("CONNECT_QUEUE_FAILURE", "relay=${config.url} error=${e.javaClass.simpleName}: ${e.message}")
+                DiagnosticLogger.log("CONNECT_QUEUE_FAILURE", "relay=${config.url} error=${e.javaClass.simpleName}: ${e.message} current=$stillCurrent")
             }
-            reconnect()
+            if (stillCurrent) reconnect()
         }
     }
 
