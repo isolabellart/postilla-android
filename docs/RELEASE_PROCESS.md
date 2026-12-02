@@ -25,11 +25,13 @@
 4. Confirm the release tag `vX.Y.Z` does not already exist.
 5. Dispatch `.github/workflows/postilla-release.yml` manually from the versioned release branch, with the exact new tag.
 
-The workflow builds the signed production APK, verifies its package ID, version, version code and permanent signing fingerprint, then creates the stable GitHub Release with the asset named `Postilla-vX.Y.Z.apk`.
+The workflow builds the signed production APK, verifies its package ID, version, version code and permanent signing fingerprint, then creates the stable GitHub Release with the asset named `Postilla-vX.Y.Z.apk`. GitHub Release creation uses the job-scoped `GITHUB_TOKEN` (`contents: write`); no long-lived release PAT is required.
+
+After that job succeeds, the same Actions run invokes `zapstore-publish.yml` as a reusable workflow. This direct job dependency is the normal publication path; it does not depend on GitHub emitting a second `release` event. Stable releases continue to Zapstore automatically. Pre-releases do not.
 
 ## 4. Zapstore
 
-The dedicated `zapstore-publish.yml` workflow is separate from the Android release build. It is triggered by a published stable GitHub Release and also supports a manual dispatch with the exact tag.
+The dedicated `zapstore-publish.yml` workflow is reusable by the release pipeline and also supports a manual dispatch with the exact tag for recovery.
 
 Before publishing, it checks:
 - the GitHub Release is stable, not draft and not a pre-release;
@@ -43,7 +45,7 @@ Never run this workflow during reorganization, routine CI or staging validation.
 
 ## 5. Recovery
 
-If GitHub Release succeeds but Zapstore fails, do not rebuild the APK, move the tag or recreate the release. Inspect the diagnostics and, after confirming the exact release remains correct, rerun only the Zapstore workflow with that already-published tag. Its preflight is designed to avoid duplicate publication and downgrades.
+If GitHub Release succeeds but Zapstore fails, do not rebuild the APK, move the tag or recreate the release. Inspect the diagnostics and rerun only the Zapstore workflow manually with that already-published tag. Its preflight is designed to avoid duplicate publication and downgrades. The release and APK remain intact while Zapstore is repaired.
 
 ## 6. Recordkeeping
 
