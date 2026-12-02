@@ -35,10 +35,9 @@ Android release secrets retain their legacy names for compatibility:
 - `DARK_WISP_ENHANCED_STORE_PASSWORD`
 - `DARK_WISP_ENHANCED_KEY_ALIAS`
 - `DARK_WISP_ENHANCED_KEY_PASSWORD`
-- `DARK_WISP_ENHANCED_RELEASE_TOKEN`
 
 Zapstore:
 - `ZAPSTORE_SIGN_WITH`
 - `ZAPSTORE_BUNKER_CLIENT_KEY`
 
-The release and Zapstore workflows are intentionally separate. Do not run the Zapstore workflow during ordinary development or repository integration.
+The release job uses the ephemeral `GITHUB_TOKEN` with `contents: write` scoped to that job. The reusable Zapstore publisher receives only `ZAPSTORE_SIGN_WITH` and `ZAPSTORE_BUNKER_CLIENT_KEY`; no release PAT is required. Do not run either publication path during ordinary development, repository integration or staging validation.
