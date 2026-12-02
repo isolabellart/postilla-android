@@ -123,10 +123,22 @@ class RelayLifecycleManager(
                     continue
                 }
                 if (zeroRelaysSinceMs == 0L) zeroRelaysSinceMs = now
-                if (now - zeroRelaysSinceMs < ZERO_RELAY_GRACE_MS) continue
-                if (now - lastReconnectMs < ZERO_RELAY_GRACE_MS) continue
-                if (now - lastWatchdogRecoveryMs < WATCHDOG_RECOVERY_COOLDOWN_MS) continue
-                if (reconnectJob?.isActive == true || relayPool.isReconnecting) continue
+                val shouldRecover = RelayRecoveryPolicy.shouldRunZeroRelayWatchdog(
+                    networkAvailable = networkAvailable,
+                    appIsActive = relayPool.appIsActive,
+                    torSwitchInProgress = relayPool.torSwitchInProgress,
+                    isReconnecting = relayPool.isReconnecting,
+                    reconnectJobActive = reconnectJob?.isActive == true,
+                    managedRelayCount = managed,
+                    connectedRelayCount = connected,
+                    zeroRelayDurationMs = now - zeroRelaysSinceMs,
+                    minimumZeroDurationMs = ZERO_RELAY_GRACE_MS,
+                    elapsedSinceReconnectMs = now - lastReconnectMs,
+                    reconnectQuietPeriodMs = ZERO_RELAY_GRACE_MS,
+                    elapsedSinceRecoveryMs = now - lastWatchdogRecoveryMs,
+                    recoveryCooldownMs = WATCHDOG_RECOVERY_COOLDOWN_MS
+                )
+                if (!shouldRecover) continue
 
                 lastWatchdogRecoveryMs = now
                 val recovered = relayPool.recoverStalledConnections(staleAfterMs = STALLED_RELAY_MS)
@@ -236,6 +248,7 @@ class RelayLifecycleManager(
         networkAvailable = false
         relayPool.appIsActive = false
         lastReconnectMs = 0L
+        lastWatchdogRecoveryMs = 0L
         lastReconnectForce = false
         resumeReconnectUntilMs = 0L
     }
