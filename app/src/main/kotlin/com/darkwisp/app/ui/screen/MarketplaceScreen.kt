@@ -585,92 +585,151 @@ fun MarketplaceScreen(
                 }
             }
             item(key = "marketplace-search") {
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = viewModel::setSearchQuery,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).height(56.dp),
-                    singleLine = true,
-                    maxLines = 1,
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                    trailingIcon = {
-                        if (searchQuery.isNotBlank()) IconButton(onClick = { viewModel.setSearchQuery("") }) {
-                            Icon(Icons.Default.Close, contentDescription = null)
-                        }
-                    },
-                    placeholder = {
-                        Text(
-                            stringResource(R.string.marketplace_search_hint),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
-                    shape = RoundedCornerShape(18.dp)
-                )
-            }
-            if (sellerPubkey != null && categories.isNotEmpty()) {
-                stickyHeader(key = "marketplace-categories") {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(MaterialTheme.colorScheme.background)
-                            .padding(top = 8.dp, bottom = 8.dp)
+                if (sellerPubkey != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            stringResource(R.string.marketplace_categories),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
-                        )
-                        Row(
-                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            FilterChip(
-                                selected = selectedCategory == null,
-                                onClick = { viewModel.setSelectedCategory(null) },
-                                label = { Text(stringResource(R.string.marketplace_all)) }
-                            )
-                            categories.forEach { category ->
-                                FilterChip(
-                                    selected = selectedCategory.equals(category, true),
-                                    onClick = { viewModel.setSelectedCategory(if (selectedCategory.equals(category, true)) null else category) },
-                                    label = { Text(category.replaceFirstChar { it.uppercase() }, maxLines = 1) }
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = viewModel::setSearchQuery,
+                            modifier = Modifier.weight(1f).height(56.dp),
+                            singleLine = true,
+                            maxLines = 1,
+                            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                            trailingIcon = {
+                                if (searchQuery.isNotBlank()) IconButton(onClick = { viewModel.setSearchQuery("") }) {
+                                    Icon(Icons.Default.Close, contentDescription = null)
+                                }
+                            },
+                            placeholder = {
+                                Text(
+                                    stringResource(R.string.marketplace_search_hint),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
                                 )
+                            },
+                            shape = RoundedCornerShape(18.dp)
+                        )
+                        Box {
+                            OutlinedButton(
+                                onClick = {
+                                    categoriesMenuExpanded = false
+                                    locationsMenuExpanded = false
+                                    moreMenuExpanded = true
+                                },
+                                modifier = Modifier.height(56.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp)
+                            ) {
+                                Text(stringResource(R.string.tab_more), maxLines = 1)
+                                Icon(Icons.Default.ExpandMore, contentDescription = null)
+                            }
+                            PostillaDropdownMenu(
+                                expanded = moreMenuExpanded,
+                                onDismissRequest = { moreMenuExpanded = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.marketplace_categories_short)) },
+                                    onClick = {
+                                        moreMenuExpanded = false
+                                        locationsMenuExpanded = false
+                                        categoriesMenuExpanded = true
+                                    },
+                                    leadingIcon = { Icon(Icons.Filled.Category, contentDescription = null) },
+                                    trailingIcon = { Icon(Icons.Default.ExpandMore, contentDescription = null) }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.marketplace_locations)) },
+                                    onClick = {
+                                        moreMenuExpanded = false
+                                        categoriesMenuExpanded = false
+                                        locationsMenuExpanded = true
+                                    },
+                                    leadingIcon = { Icon(Icons.Filled.LocationOn, contentDescription = null) },
+                                    trailingIcon = { Icon(Icons.Default.ExpandMore, contentDescription = null) }
+                                )
+                            }
+                            PostillaDropdownMenu(
+                                expanded = categoriesMenuExpanded,
+                                onDismissRequest = { categoriesMenuExpanded = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.marketplace_all)) },
+                                    onClick = {
+                                        viewModel.setSelectedCategory(null)
+                                        categoriesMenuExpanded = false
+                                    },
+                                    trailingIcon = {
+                                        if (selectedCategory == null) Icon(Icons.Filled.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                    }
+                                )
+                                categories.forEach { category ->
+                                    DropdownMenuItem(
+                                        text = { Text(category.replaceFirstChar { it.uppercase() }, maxLines = 1) },
+                                        onClick = {
+                                            viewModel.setSelectedCategory(if (selectedCategory.equals(category, true)) null else category)
+                                            categoriesMenuExpanded = false
+                                        },
+                                        trailingIcon = {
+                                            if (selectedCategory.equals(category, true)) Icon(Icons.Filled.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                        }
+                                    )
+                                }
+                            }
+                            PostillaDropdownMenu(
+                                expanded = locationsMenuExpanded,
+                                onDismissRequest = { locationsMenuExpanded = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.marketplace_all)) },
+                                    onClick = {
+                                        viewModel.setSelectedLocation(null)
+                                        locationsMenuExpanded = false
+                                    },
+                                    trailingIcon = {
+                                        if (selectedLocation == null) Icon(Icons.Filled.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                    }
+                                )
+                                locations.forEach { place ->
+                                    DropdownMenuItem(
+                                        text = { Text(place, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                        onClick = {
+                                            viewModel.setSelectedLocation(if (selectedLocation.equals(place, true)) null else place)
+                                            locationsMenuExpanded = false
+                                        },
+                                        trailingIcon = {
+                                            if (selectedLocation.equals(place, true)) Icon(Icons.Filled.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
-                }
-            }
-
-            if (sellerPubkey != null && locations.isNotEmpty()) {
-                item(key = "marketplace-location-filter") {
-                    Column(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 4.dp)) {
-                        Text(
-                            stringResource(R.string.marketplace_locations),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
-                        )
-                        Row(
-                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            FilterChip(
-                                selected = selectedLocation == null,
-                                onClick = { viewModel.setSelectedLocation(null) },
-                                label = { Text(stringResource(R.string.marketplace_all)) }
-                            )
-                            locations.forEach { place ->
-                                val selected = selectedLocation.equals(place, true)
-                                FilterChip(
-                                    selected = selected,
-                                    onClick = { viewModel.setSelectedLocation(if (selected) null else place) },
-                                    label = { Text(place, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                                )
+                } else {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = viewModel::setSearchQuery,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).height(56.dp),
+                        singleLine = true,
+                        maxLines = 1,
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                        trailingIcon = {
+                            if (searchQuery.isNotBlank()) IconButton(onClick = { viewModel.setSearchQuery("") }) {
+                                Icon(Icons.Default.Close, contentDescription = null)
                             }
-                        }
-                    }
+                        },
+                        placeholder = {
+                            Text(
+                                stringResource(R.string.marketplace_search_hint),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        shape = RoundedCornerShape(18.dp)
+                    )
                 }
             }
             when (val lookup = naddrLookup) {

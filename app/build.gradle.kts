@@ -32,10 +32,10 @@ android {
         applicationId = baseApplicationId
         minSdk = 26
         targetSdk = 35
-        // Postilla 2.0.7: floating navigation clearance across scrollable and fixed controls.
+        // Postilla 2.0.8: storefront filters and bottom navigation clearance.
         // Staging preview validation only; this does not publish a release.
-        versionCode = 207
-        versionName = "2.0.7"
+        versionCode = 208
+        versionName = "2.0.8"
         resValue("string", "app_name", "Postilla")
 
         ndk {

@@ -310,7 +310,7 @@ private fun GraphContent(
     )
 
     val configuration = LocalConfiguration.current
-    val sheetMaxHeight = (configuration.screenHeightDp * 0.7f).dp
+    val sheetMaxHeight = (configuration.screenHeightDp * 0.82f).dp
 
     BottomSheetScaffold(
         scaffoldState = scaffoldState,
@@ -366,7 +366,7 @@ private fun GraphContent(
                 // Top accounts list
                 LazyColumn(
                     modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(top = 4.dp, bottom = 112.dp)
+                    contentPadding = PaddingValues(top = 4.dp, bottom = 144.dp)
                 ) {
                     itemsIndexed(topAccounts) { index, account ->
                         TopAccountRow(
