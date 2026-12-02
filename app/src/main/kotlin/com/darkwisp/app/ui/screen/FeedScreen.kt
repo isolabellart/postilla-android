@@ -148,6 +148,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.lazy.itemsIndexed
 import com.darkwisp.app.ui.theme.WispThemeColors
 import androidx.compose.material.icons.automirrored.outlined.Reply
@@ -1439,7 +1440,11 @@ fun FeedScreen(
                     onClick = onCompose,
                     shape = CircleShape,
                     containerColor = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.graphicsLayer { alpha = fabAlpha }
+                    // The feed intentionally draws behind the floating bottom navigation.
+                    // Keep the compose action above that translucent bar instead of underneath it.
+                    modifier = Modifier
+                        .offset(y = (-96).dp)
+                        .graphicsLayer { alpha = fabAlpha }
                 ) {
                     Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.postilla_new_post))
                 }
