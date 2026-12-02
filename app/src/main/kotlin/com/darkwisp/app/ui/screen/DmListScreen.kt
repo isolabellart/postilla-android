@@ -369,7 +369,7 @@ private fun GroupListContent(
             )
         }
     } else {
-        LazyColumn(modifier = Modifier.fillMaxSize()) {
+        LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 112.dp)) {
             items(items = groups, key = { "${it.relayUrl}|${it.groupId}" }) { room ->
                 val key = "${room.relayUrl}|${room.groupId}"
                 GroupRoomRow(
