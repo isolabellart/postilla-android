@@ -1,12 +1,21 @@
 name: Publish and verify Postilla release on Zapstore
 
 on:
-  release:
-    types: [published]
+  workflow_call:
+    inputs:
+      release_tag:
+        description: "Exact published stable GitHub release tag"
+        required: true
+        type: string
+    secrets:
+      ZAPSTORE_SIGN_WITH:
+        required: true
+      ZAPSTORE_BUNKER_CLIENT_KEY:
+        required: true
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Exact published stable GitHub release tag (for example v1.0.34)"
+        description: "Exact published stable GitHub release tag for a manual retry"
         required: true
         type: string
 
@@ -20,7 +29,6 @@ concurrency:
 jobs:
   publish-and-verify:
     name: Publish exact GitHub release and verify Zapstore catalog
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'release' && startsWith(github.event.release.tag_name, 'v'))
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -54,7 +62,7 @@ jobs:
         id: preflight
         shell: bash
         env:
-          RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.event.release.tag_name }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
