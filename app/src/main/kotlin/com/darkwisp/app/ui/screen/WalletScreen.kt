@@ -1786,7 +1786,7 @@ private fun WalletHomeContent(
                 ) {
                     items(
                         recentTransactions,
-                        key = { "\${it.paymentHash}|\${it.type}" }
+                        key = { "${it.paymentHash}|${it.type}" }
                     ) { tx ->
                         TransactionRow(tx, profileLookup, balanceDisplay)
                     }
