@@ -430,6 +430,8 @@ fun WalletScreen(
                             seedBackupAcked = viewModel.seedBackupAcked.collectAsState().value,
                             backupMissing = viewModel.backupMissing.collectAsState().value,
                             onSend = { viewModel.navigateTo(WalletPage.SendInput) },
+                            onScanQR = { viewModel.navigateTo(WalletPage.ScanQR) },
+
                             onReceive = {
                                 viewModel.navigateTo(WalletPage.ReceiveAmount)
                             },
@@ -479,6 +481,8 @@ fun WalletScreen(
                             seedBackupAcked = viewModel.seedBackupAcked.collectAsState().value,
                             backupMissing = viewModel.backupMissing.collectAsState().value,
                             onSend = {},
+                            onScanQR = { viewModel.navigateTo(WalletPage.ScanQR) },
+
                             onReceive = { viewModel.navigateTo(WalletPage.ReceiveAmount) },
                             onTransactions = {
                                 viewModel.loadTransactions()
@@ -517,6 +521,8 @@ fun WalletScreen(
                             seedBackupAcked = viewModel.seedBackupAcked.collectAsState().value,
                             backupMissing = viewModel.backupMissing.collectAsState().value,
                             onSend = { viewModel.navigateTo(WalletPage.SendInput) },
+                            onScanQR = { viewModel.navigateTo(WalletPage.ScanQR) },
+
                             onReceive = {},
                             onTransactions = {
                                 viewModel.loadTransactions()
@@ -553,6 +559,8 @@ fun WalletScreen(
                             seedBackupAcked = viewModel.seedBackupAcked.collectAsState().value,
                             backupMissing = viewModel.backupMissing.collectAsState().value,
                             onSend = { viewModel.navigateTo(WalletPage.SendInput) },
+                            onScanQR = { viewModel.navigateTo(WalletPage.ScanQR) },
+
                             onReceive = { viewModel.navigateTo(WalletPage.ReceiveAmount) },
                             onTransactions = {},
                             onRefresh = { viewModel.refreshBalance() },
@@ -680,6 +688,8 @@ fun WalletScreen(
                             seedBackupAcked = viewModel.seedBackupAcked.collectAsState().value,
                             backupMissing = viewModel.backupMissing.collectAsState().value,
                             onSend = { viewModel.navigateTo(WalletPage.SendInput) },
+                            onScanQR = { viewModel.navigateTo(WalletPage.ScanQR) },
+
                             onReceive = { viewModel.navigateTo(WalletPage.ReceiveAmount) },
                             onTransactions = {
                                 viewModel.loadTransactions()
@@ -1278,6 +1288,7 @@ private fun WalletHomeContent(
     backupMissing: Boolean = false,
     onSend: () -> Unit,
     onReceive: () -> Unit,
+    onScanQR: () -> Unit,
     onTransactions: () -> Unit,
     onRefresh: () -> Unit,
     onSettings: () -> Unit,
@@ -1306,16 +1317,26 @@ private fun WalletHomeContent(
     val fiatMode by fiatPrefs.fiatMode.collectAsState()
     val fiatCurrency by fiatPrefs.currency.collectAsState()
     val clipboard = remember { context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager }
-    val accent = WispThemeColors.zapColor
+    val accent = MaterialTheme.colorScheme.primary
     val isDarkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val balanceTextColor = if (isDarkTheme) Color.White else MaterialTheme.colorScheme.onSurface
-    val balanceMutedColor = if (isDarkTheme) Color(0xFFBDBDBD) else MaterialTheme.colorScheme.onSurfaceVariant
+    val balanceTextColor = MaterialTheme.colorScheme.onSurface
+    val balanceMutedColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val balanceUnitLabel = when {
+        balanceDisplay == WalletBalanceDisplayMode.HIDDEN -> "•••"
+        balanceDisplay == WalletBalanceDisplayMode.FIAT || fiatMode -> fiatCurrency.uppercase()
+        else -> when (balanceUnit) {
+            BalanceUnit.SATS -> stringResource(R.string.wallet_sats).uppercase()
+            BalanceUnit.BITCOIN -> "BTC"
+            BalanceUnit.LIGHTNING -> "LIGHTNING"
+        }
+    }
 
     Column(
         modifier = modifier
             .fillMaxSize()
             .statusBarsPadding()
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = 16.dp)
+            .padding(bottom = 96.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         // ── Top bar ─────────────────────────────────────────────────
@@ -1473,8 +1494,6 @@ private fun WalletHomeContent(
             Spacer(Modifier.height(8.dp))
         }
 
-        Spacer(Modifier.weight(1f))
-
         // ── Balance ─────────────────────────────────────────────────
         // Tap to cycle sats → fiat → hidden. `fiat` is wallet-screen-
         // scoped: it renders the balance in the user's currently-set
@@ -1493,13 +1512,53 @@ private fun WalletHomeContent(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 112.dp)
-                .background(if (isDarkTheme) Color(0xFF242424) else Color.Transparent, RoundedCornerShape(24.dp))
+                .background(
+                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDarkTheme) 0.42f else 0.66f),
+                    RoundedCornerShape(24.dp)
+                )
                 .clickable {
                     balanceDisplay = balanceDisplay.next()
                     WalletBalanceDisplayMode.write(prefs, pubkey, balanceDisplay)
                 }
                 .padding(horizontal = 20.dp, vertical = 16.dp)
         ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Text(
+                    stringResource(R.string.wallet_balance_label).uppercase(),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = balanceMutedColor
+                )
+                Spacer(Modifier.width(8.dp))
+                Surface(
+                    color = accent.copy(alpha = 0.12f),
+                    shape = RoundedCornerShape(50),
+                    border = BorderStroke(1.dp, accent.copy(alpha = 0.35f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.Default.SwapHoriz,
+                            contentDescription = null,
+                            tint = accent,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            balanceUnitLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = accent
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
             when (balanceDisplay) {
                 WalletBalanceDisplayMode.HIDDEN -> {
                     Text(
@@ -1629,9 +1688,9 @@ private fun WalletHomeContent(
                 modifier = Modifier.clickable {
                     clipboard.setPrimaryClip(ClipData.newPlainText("address", lightningAddress))
                 },
-                color = if (isDarkTheme) Color(0xFF3A2A18) else Color.Transparent,
+                color = accent.copy(alpha = if (isDarkTheme) 0.15f else 0.08f),
                 shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, if (isDarkTheme) accent.copy(alpha = 0.7f) else Color.Transparent)
+                border = BorderStroke(1.dp, accent.copy(alpha = 0.45f))
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -1683,11 +1742,78 @@ private fun WalletHomeContent(
             }
         }
 
-        // ── Send / Receive ─────────────────────────────────────────
-        Spacer(Modifier.height(20.dp))
+        // ── Payments ────────────────────────────────────────────────
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 14.dp, bottom = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    stringResource(R.string.wallet_payments).uppercase(),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                TextButton(
+                    onClick = onTransactions,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        stringResource(R.string.wallet_view_all),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = accent
+                    )
+                }
+            }
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f)
+            )
+            if (recentTransactions.isNotEmpty()) {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    contentPadding = PaddingValues(vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    items(
+                        recentTransactions,
+                        key = { "\${it.paymentHash}|\${it.type}" }
+                    ) { tx ->
+                        TransactionRow(tx, profileLookup, balanceDisplay)
+                    }
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        stringResource(R.string.wallet_no_transactions),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
+        // ── Fixed wallet actions ─────────────────────────────────────
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 12.dp, bottom = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
             WalletActionButton(
                 icon = Icons.Default.ArrowUpward,
@@ -1697,6 +1823,26 @@ private fun WalletHomeContent(
                 modifier = Modifier.weight(1f),
                 onClick = onSend
             )
+            Surface(
+                modifier = Modifier
+                    .size(60.dp)
+                    .clickable(onClick = onScanQR),
+                shape = RoundedCornerShape(17.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.48f),
+                border = BorderStroke(1.dp, accent.copy(alpha = 0.58f))
+            ) {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Default.QrCode,
+                        contentDescription = stringResource(R.string.wallet_scan_qr),
+                        tint = accent,
+                        modifier = Modifier.size(28.dp)
+                    )
+                }
+            }
             WalletActionButton(
                 icon = Icons.Default.ArrowDownward,
                 label = stringResource(R.string.wallet_receive),
@@ -1705,80 +1851,6 @@ private fun WalletHomeContent(
                 modifier = Modifier.weight(1f),
                 onClick = onReceive
             )
-        }
-
-        Spacer(Modifier.weight(1f))
-
-        // ── Recent transactions inline footer ──────────────────────
-        if (recentTransactions.isNotEmpty()) {
-            Column(
-                modifier = Modifier.fillMaxWidth()
-                    .pointerInput(onTransactions) {
-                        var totalDrag = 0f
-                        detectVerticalDragGestures(
-                            onDragStart = { totalDrag = 0f },
-                            onDragEnd = { totalDrag = 0f },
-                            onDragCancel = { totalDrag = 0f }
-                        ) { change, delta ->
-                            totalDrag += delta
-                            if (totalDrag < -40f) {
-                                totalDrag = 0f
-                                change.consume()
-                                onTransactions()
-                            }
-                        }
-                    }
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(onClick = onTransactions)
-                        .padding(vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        stringResource(R.string.wallet_recent).uppercase(),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            stringResource(R.string.wallet_view_all),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Icon(
-                            Icons.Default.KeyboardArrowUp,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                }
-                HorizontalDivider(
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
-                )
-                // Match iOS — show recent transactions inline, "View all"
-                // expands to the full screen. Row count scales with the
-                // device's available height so a compact phone (e.g.
-                // ~640dp tall) doesn't crowd out the balance + Send/
-                // Receive controls, while bigger displays still get up
-                // to 5 rows like iOS.
-                val screenHeightDp = LocalConfiguration.current.screenHeightDp
-                val txCount = when {
-                    screenHeightDp >= 800 -> 5
-                    screenHeightDp >= 720 -> 4
-                    screenHeightDp >= 640 -> 3
-                    else -> 2
-                }
-                recentTransactions.take(txCount).forEach { tx ->
-                    TransactionRow(tx, profileLookup, balanceDisplay)
-                }
-            }
-        } else {
-            Spacer(Modifier.height(12.dp))
         }
     }
 }
@@ -1794,16 +1866,16 @@ private fun WalletActionButton(
 ) {
     Surface(
         modifier = modifier
-            .height(56.dp)
+            .height(60.dp)
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(16.dp),
-        color = if (highlighted) tint else MaterialTheme.colorScheme.surfaceVariant,
-        contentColor = if (highlighted) Color.White else MaterialTheme.colorScheme.onSurface,
-        border = if (highlighted) null else BorderStroke(1.dp, tint.copy(alpha = 0.8f)),
-        shadowElevation = if (highlighted) 3.dp else 0.dp
+        shape = RoundedCornerShape(18.dp),
+        color = if (highlighted) tint else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.52f),
+        contentColor = if (highlighted) MaterialTheme.colorScheme.onPrimary else tint,
+        border = if (highlighted) null else BorderStroke(1.dp, tint.copy(alpha = 0.42f)),
+        shadowElevation = if (highlighted) 4.dp else 0.dp
     ) {
         Row(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
+            modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
@@ -1811,14 +1883,16 @@ private fun WalletActionButton(
                 icon,
                 contentDescription = null,
                 modifier = Modifier.size(21.dp),
-                tint = if (highlighted) Color.White else tint
+                tint = if (highlighted) MaterialTheme.colorScheme.onPrimary else tint
             )
-            Spacer(Modifier.width(9.dp))
+            Spacer(Modifier.width(7.dp))
             Text(
                 label,
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
-                color = if (highlighted) Color.White else MaterialTheme.colorScheme.onSurface
+                color = if (highlighted) MaterialTheme.colorScheme.onPrimary else tint,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -3228,7 +3302,7 @@ private fun TransactionRow(
                     .size(40.dp)
                     .background(
                         MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                        CircleShape
+                        RoundedCornerShape(13.dp)
                     ),
                 contentAlignment = Alignment.Center
             ) {
@@ -3242,18 +3316,18 @@ private fun TransactionRow(
         } else {
             Box(
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(44.dp)
                     .background(
-                        if (isIncoming) Color(0xFF2E7D32).copy(alpha = 0.1f)
-                        else MaterialTheme.colorScheme.error.copy(alpha = 0.1f),
-                        CircleShape
+                        if (isIncoming) MaterialTheme.colorScheme.primary.copy(alpha = 0.13f)
+                        else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.10f),
+                        RoundedCornerShape(13.dp)
                     ),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     if (isIncoming) Icons.Default.ArrowDownward else Icons.Default.ArrowUpward,
                     contentDescription = if (isIncoming) stringResource(R.string.wallet_received) else stringResource(R.string.wallet_sent),
-                    tint = if (isIncoming) Color(0xFF2E7D32) else MaterialTheme.colorScheme.error,
+                    tint = if (isIncoming) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -3320,13 +3394,12 @@ private fun TransactionRow(
         Column(horizontalAlignment = Alignment.End) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val sign = if (isIncoming) "+" else "-"
-                // Green means money arrived and red means it left. A
-                // conversion is neither, so it gets the neutral label color;
-                // the +/- still shows which leg of the swap it is.
+                // Direction stays explicit through the sign and arrow; the
+                // visual treatment remains within Postilla's orange/neutral palette.
                 val signColor = when {
-                    tx.isConversion -> MaterialTheme.colorScheme.onSurface
-                    isIncoming -> Color(0xFF2E7D32)
-                    else -> MaterialTheme.colorScheme.error
+                    tx.isConversion -> MaterialTheme.colorScheme.onSurfaceVariant
+                    isIncoming -> MaterialTheme.colorScheme.primary
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
                 }
                 when {
                     isHidden -> Text(

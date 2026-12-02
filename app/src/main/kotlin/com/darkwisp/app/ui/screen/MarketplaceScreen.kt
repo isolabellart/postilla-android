@@ -583,6 +583,37 @@ fun MarketplaceScreen(
                         }
                     }
                 }
+                item(key = "marketplace-hide-sold") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        FilterChip(
+                            selected = hideSold,
+                            onClick = { viewModel.setHideSold(!hideSold) },
+                            label = { Text(stringResource(R.string.marketplace_hide_sold), style = MaterialTheme.typography.labelSmall) },
+                            leadingIcon = {
+                                Icon(Icons.Filled.VisibilityOff, contentDescription = null, modifier = Modifier.size(16.dp))
+                            }
+                        )
+                    }
+                }
+            } else {
+                item(key = "marketplace-storefront-sold-filter") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        FilterChip(
+                            selected = hideSold,
+                            onClick = { viewModel.setHideSold(!hideSold) },
+                            label = { Text(stringResource(R.string.marketplace_hide_sold), style = MaterialTheme.typography.labelSmall) },
+                            leadingIcon = {
+                                Icon(Icons.Filled.VisibilityOff, contentDescription = null, modifier = Modifier.size(16.dp))
+                            }
+                        )
+                    }
+                }
             }
             item(key = "marketplace-search") {
                 OutlinedTextField(

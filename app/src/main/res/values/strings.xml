@@ -824,6 +824,8 @@
     <string name="wallet_nwc_connection_string">NWC Connection String</string>
     <string name="wallet_connect">Connect</string>
     <string name="wallet_set_up_lightning">Set up your Lightning Address</string>
+    <string name="wallet_balance_label">Balance</string>
+    <string name="wallet_payments">Payments</string>
     <string name="wallet_send">Send</string>
     <string name="wallet_receive">Receive</string>
     <string name="wallet_lightning_address_invoice">Lightning address, invoice, or CLINK offer</string>

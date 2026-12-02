@@ -100,7 +100,7 @@ fun WispBottomBar(
             NavigationBarItem(
                 selected = selected,
                 // Keep the selected capsule comfortably inside the bar's curved edge.
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
                 onClick = { HapticHelper.blip(); onTabSelected(tab) },
                 colors = NavigationBarItemDefaults.colors(
                     selectedIconColor = MaterialTheme.colorScheme.primary,
