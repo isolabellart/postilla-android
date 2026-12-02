@@ -858,7 +858,6 @@ fun WispNavHost(
                 }
             }
         }
-        }
     ) { _ ->
 
     // Destinations now occupy the full viewport beneath the floating bottom chrome.
