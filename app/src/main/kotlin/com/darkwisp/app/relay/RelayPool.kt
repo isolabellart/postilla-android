@@ -683,6 +683,27 @@ class RelayPool(private var prefs: SharedPreferences? = null) {
         }
     }
 
+    /** Number of persistent relays watched by startup recovery (ephemeral relays are demand-driven). */
+    fun getManagedRelayCount(): Int = relays.size + dmRelays.size + groupRelays.size
+
+    /**
+     * Recycle only relays that have stopped making progress. A valid retry or
+     * deliberate cooldown is left untouched by Relay.recoverIfStalled().
+     */
+    fun recoverStalledConnections(staleAfterMs: Long = 30_000L): Int {
+        if (torSwitchInProgress || isReconnecting) return 0
+        val candidates = (relays + dmRelays + groupRelays.values).distinct()
+        val recovered = candidates.count { it.recoverIfStalled(staleAfterMs = staleAfterMs) }
+        if (recovered > 0) {
+            Log.w("RLC", "[Pool] watchdog recovered $recovered/${candidates.size} stalled relay connections")
+            if (DiagnosticLogger.isEnabled) {
+                DiagnosticLogger.log("WATCHDOG_POOL_RECOVERY", "recovered=$recovered managed=${candidates.size} connected=${connectedCount.value}")
+            }
+        }
+        updateConnectedCount()
+        return recovered
+    }
+
     private fun updateConnectedCount() {
         val permanent = relays.count { it.isConnected }
         val dm = dmRelays.count { it.isConnected }
@@ -1481,22 +1502,22 @@ class RelayPool(private var prefs: SharedPreferences? = null) {
             relay.resetBackoff()
             relay.disconnect()
             subscriptionTracker.untrackRelay(relay.config.url)
-            relay.connect()
             relay.reconnectEnabled = true
+            relay.connect()
         }
         for (relay in dmRelays) {
             relay.resetBackoff()
             relay.disconnect()
             subscriptionTracker.untrackRelay(relay.config.url)
-            relay.connect()
             relay.reconnectEnabled = true
+            relay.connect()
         }
         for (relay in groupRelays.values) {
             relay.resetBackoff()
             relay.disconnect()
             subscriptionTracker.untrackRelay(relay.config.url)
-            relay.connect()
             relay.reconnectEnabled = true
+            relay.connect()
         }
         // Evict ALL ephemeral relays — they'll be recreated on demand.
         // Even "connected" ephemerals may be stale and have autoReconnect=false.
@@ -1544,26 +1565,23 @@ class RelayPool(private var prefs: SharedPreferences? = null) {
         // Tear down and reconnect persistent relays
         for (relay in relays) {
             relay.resetBackoff()
-            relay.reconnectEnabled = false  // Suppress onFailure errors from disconnect()
-            relay.disconnect()
-            relay.connect()
+            relay.disconnect() // Invalidates the old socket callback before enabling the new attempt.
             relay.reconnectEnabled = true
+            relay.connect()
         }
         // Tear down and reconnect DM relays
         for (relay in dmRelays) {
             relay.resetBackoff()
-            relay.reconnectEnabled = false  // Suppress onFailure errors from disconnect()
             relay.disconnect()
-            relay.connect()
             relay.reconnectEnabled = true
+            relay.connect()
         }
         // Tear down and reconnect group chat relays
         for (relay in groupRelays.values) {
             relay.resetBackoff()
-            relay.reconnectEnabled = false  // Suppress onFailure errors from disconnect()
             relay.disconnect()
-            relay.connect()
             relay.reconnectEnabled = true
+            relay.connect()
         }
         // Evict all ephemeral relays — they'll be recreated on demand
         for ((url, relay) in ephemeralRelays) {
