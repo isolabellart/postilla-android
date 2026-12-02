@@ -170,7 +170,7 @@ private fun MutedWordsTab(
 
         Spacer(Modifier.height(16.dp))
 
-        LazyColumn {
+        LazyColumn(contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 112.dp)) {
             items(items = mutedWords.toList().sorted()) { word ->
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -238,7 +238,8 @@ private fun MutedUsersTab(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 16.dp)
+                .padding(horizontal = 16.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 112.dp)
         ) {
             items(items = sorted, key = { it }) { pubkey ->
                 val profile = remember(pubkey, version) { profileRepo.get(pubkey) }

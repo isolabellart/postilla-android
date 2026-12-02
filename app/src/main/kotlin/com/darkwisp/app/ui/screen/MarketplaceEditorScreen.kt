@@ -180,7 +180,7 @@ fun MarketplaceEditorScreen(
         }
     ) { padding ->
         Column(
-            modifier = Modifier.fillMaxSize().padding(padding),
+            modifier = Modifier.fillMaxSize().padding(padding).padding(bottom = 88.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Column(
@@ -189,7 +189,7 @@ fun MarketplaceEditorScreen(
             ) {
                 androidx.compose.foundation.lazy.LazyColumn(
                     modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(top = 8.dp, bottom = 12.dp),
+                    contentPadding = PaddingValues(top = 8.dp, bottom = 112.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     item {

@@ -150,7 +150,7 @@ fun NotificationSettingsScreen(
         }
     ) { padding ->
         Column(
-            modifier = Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 10.dp),
+            modifier = Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 10.dp).padding(bottom = 112.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             PreferenceSwitch(

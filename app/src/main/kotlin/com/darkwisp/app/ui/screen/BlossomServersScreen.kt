@@ -93,6 +93,7 @@ fun BlossomServersScreen(
                 .padding(padding)
                 .padding(16.dp)
                 .verticalScroll(rememberScrollState())
+                .padding(bottom = 112.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,

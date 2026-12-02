@@ -424,14 +424,14 @@ fun MarketplaceScreen(
             )
         },
         floatingActionButton = {
-            if (canCreateListing) FloatingActionButton(onClick = onCreateListing) {
+            if (canCreateListing) FloatingActionButton(onClick = onCreateListing, modifier = Modifier.padding(bottom = 88.dp)) {
                 Icon(Icons.Default.Add, contentDescription = stringResource(R.string.marketplace_new))
             }
         }
     ) { padding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(bottom = 96.dp)
+            contentPadding = PaddingValues(bottom = 112.dp)
         ) {
             if (sellerPubkey != null) {
                 item(key = "storefront-header") {
@@ -1560,7 +1560,7 @@ fun MarketplaceDetailScreen(
             modifier = Modifier.fillMaxSize().padding(padding).clip(RoundedCornerShape(0.dp))
         ) {
             Column(
-                modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp).imePadding().verticalScroll(androidx.compose.foundation.rememberScrollState()),
+                modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp).imePadding().verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(bottom = 112.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 if (event.pubkey != userPubkey) {

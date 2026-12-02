@@ -153,7 +153,7 @@ fun ArticleComposerScreen(
         },
         bottomBar = {
             Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).padding(bottom = if (imeBottom == 0) 88.dp else 0.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 OutlinedButton(

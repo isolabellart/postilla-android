@@ -399,7 +399,8 @@ fun NotificationsScreen(
         } else {
             LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 112.dp)
             ) {
                 item(key = "summary_24h", contentType = "summary") {
                     DailySummaryBar(

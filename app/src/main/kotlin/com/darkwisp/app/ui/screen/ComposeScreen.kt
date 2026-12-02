@@ -334,6 +334,7 @@ fun ComposeScreen(
                 .padding(padding)
                 .consumeWindowInsets(WindowInsets.navigationBars)
                 .imePadding()
+                .padding(bottom = if (imeVisible) 0.dp else 96.dp)
         ) {
             if (galleryMode) {
                 // ---- Gallery mode: completely separate layout ----

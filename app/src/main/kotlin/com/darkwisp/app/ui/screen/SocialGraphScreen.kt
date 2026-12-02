@@ -263,7 +263,8 @@ private fun ProgressColumn(
         modifier = Modifier
             .fillMaxSize()
             .padding(padding)
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = 16.dp)
+            .padding(bottom = 96.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         content()
@@ -365,7 +366,7 @@ private fun GraphContent(
                 // Top accounts list
                 LazyColumn(
                     modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(top = 4.dp, bottom = 16.dp)
+                    contentPadding = PaddingValues(top = 4.dp, bottom = 112.dp)
                 ) {
                     itemsIndexed(topAccounts) { index, account ->
                         TopAccountRow(
@@ -401,6 +402,7 @@ private fun GraphContent(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .padding(bottom = 96.dp)
         )
     }
 

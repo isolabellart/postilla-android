@@ -194,12 +194,14 @@ onClick = {
             when (selectedTab) {
                 "private" -> FloatingActionButton(
                     onClick = onNewGroupDm,
+                    modifier = Modifier.padding(bottom = 88.dp),
                     containerColor = MaterialTheme.colorScheme.primary,
                 ) {
                     Icon(Icons.Outlined.GroupAdd, contentDescription = stringResource(R.string.cd_new_group_dm))
                 }
                 "classic" -> FloatingActionButton(
                     onClick = onNewLegacyDm,
+                    modifier = Modifier.padding(bottom = 88.dp),
                     containerColor = MaterialTheme.colorScheme.primary,
                 ) {
                     Icon(Icons.Outlined.MailOutline, contentDescription = stringResource(R.string.action_new_legacy_dm))
@@ -322,7 +324,7 @@ private fun DmListContent(
             )
         }
     } else {
-        LazyColumn(modifier = Modifier.fillMaxSize()) {
+        LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 112.dp)) {
             items(items = visibleConversations, key = { "${it.protocol.key}:${it.conversationKey}" }, contentType = { "conversation" }) { convo ->
                 val key = "${convo.protocol.key}:${convo.conversationKey}"
                 ConversationRow(

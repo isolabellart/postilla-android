@@ -32,9 +32,9 @@ android {
         applicationId = baseApplicationId
         minSdk = 26
         targetSdk = 35
-        // Postilla 2.0.6: independent runtime, local translation and native background notifications.
-        versionCode = 206
-        versionName = "2.0.6"
+        // Postilla 2.0.7: floating navigation clearance across scrollable and fixed controls.
+        versionCode = 207
+        versionName = "2.0.7"
         resValue("string", "app_name", "Postilla")
 
         ndk {

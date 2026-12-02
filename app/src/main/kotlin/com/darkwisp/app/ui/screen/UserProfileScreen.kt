@@ -840,6 +840,7 @@ fun UserProfileScreen(
 
         LazyColumn(
             state = listState,
+            contentPadding = PaddingValues(bottom = 112.dp),
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
