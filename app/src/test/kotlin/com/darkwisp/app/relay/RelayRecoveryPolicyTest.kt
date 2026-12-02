@@ -11,6 +11,7 @@ class RelayRecoveryPolicyTest {
             RelayRecoveryPolicy.shouldRecycleStalledRelay(
                 isConnected = false,
                 connectTaskPending = false,
+                connectTaskPendingSinceMs = 0L,
                 nowMs = 60_000L,
                 cooldownUntilMs = 0L,
                 retryPending = false,
@@ -33,6 +34,7 @@ class RelayRecoveryPolicyTest {
             RelayRecoveryPolicy.shouldRecycleStalledRelay(
                 isConnected = true,
                 connectTaskPending = false,
+                connectTaskPendingSinceMs = 0L,
                 nowMs = common.getValue("nowMs"),
                 cooldownUntilMs = common.getValue("cooldownUntilMs"),
                 retryPending = false,
@@ -44,6 +46,7 @@ class RelayRecoveryPolicyTest {
             RelayRecoveryPolicy.shouldRecycleStalledRelay(
                 isConnected = false,
                 connectTaskPending = true,
+                connectTaskPendingSinceMs = 55_000L,
                 nowMs = 60_000L,
                 cooldownUntilMs = 0L,
                 retryPending = false,
@@ -55,6 +58,7 @@ class RelayRecoveryPolicyTest {
             RelayRecoveryPolicy.shouldRecycleStalledRelay(
                 isConnected = false,
                 connectTaskPending = false,
+                connectTaskPendingSinceMs = 0L,
                 nowMs = 60_000L,
                 cooldownUntilMs = 90_000L,
                 retryPending = false,
@@ -66,6 +70,7 @@ class RelayRecoveryPolicyTest {
             RelayRecoveryPolicy.shouldRecycleStalledRelay(
                 isConnected = false,
                 connectTaskPending = false,
+                connectTaskPendingSinceMs = 0L,
                 nowMs = 60_000L,
                 cooldownUntilMs = 0L,
                 retryPending = true,
@@ -77,10 +82,23 @@ class RelayRecoveryPolicyTest {
             RelayRecoveryPolicy.shouldRecycleStalledRelay(
                 isConnected = false,
                 connectTaskPending = false,
+                connectTaskPendingSinceMs = 0L,
                 nowMs = 60_000L,
                 cooldownUntilMs = 0L,
                 retryPending = false,
                 lastConnectAttemptAtMs = 45_000L,
+                staleAfterMs = 30_000L
+            )
+        )
+        assertTrue(
+            RelayRecoveryPolicy.shouldRecycleStalledRelay(
+                isConnected = false,
+                connectTaskPending = true,
+                connectTaskPendingSinceMs = 20_000L,
+                nowMs = 60_000L,
+                cooldownUntilMs = 0L,
+                retryPending = false,
+                lastConnectAttemptAtMs = 0L,
                 staleAfterMs = 30_000L
             )
         )
