@@ -7,14 +7,21 @@ internal object RelayRecoveryPolicy {
     fun shouldRecycleStalledRelay(
         isConnected: Boolean,
         connectTaskPending: Boolean,
+        connectTaskPendingSinceMs: Long,
         nowMs: Long,
         cooldownUntilMs: Long,
         retryPending: Boolean,
         lastConnectAttemptAtMs: Long,
         staleAfterMs: Long
     ): Boolean {
-        if (isConnected || connectTaskPending || nowMs < cooldownUntilMs || retryPending) return false
-        return lastConnectAttemptAtMs <= 0L || nowMs - lastConnectAttemptAtMs >= staleAfterMs
+        if (isConnected || nowMs < cooldownUntilMs || retryPending) return false
+        val queuedTaskStalled = connectTaskPending &&
+            connectTaskPendingSinceMs > 0L &&
+            nowMs - connectTaskPendingSinceMs >= staleAfterMs
+        if (connectTaskPending && !queuedTaskStalled) return false
+        val lastAttemptStalled = lastConnectAttemptAtMs <= 0L ||
+            nowMs - lastConnectAttemptAtMs >= staleAfterMs
+        return queuedTaskStalled || lastAttemptStalled
     }
 
     fun shouldRunZeroRelayWatchdog(
