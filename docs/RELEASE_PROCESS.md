@@ -25,7 +25,7 @@
 4. Confirm the release tag `vX.Y.Z` does not already exist.
 5. Dispatch `.github/workflows/postilla-release.yml` manually from the versioned release branch, with the exact new tag.
 
-The workflow builds the signed production APK, verifies its package ID, version, version code and permanent signing fingerprint, then creates the GitHub Release with the asset named `Postilla-vX.Y.Z.apk`.
+The workflow builds the signed production APK, verifies its package ID, version, version code and permanent signing fingerprint, then creates the GitHub Release with the asset named `Postilla-vX.Y.Z.apk`. GitHub Release creation uses the job-scoped `GITHUB_TOKEN` (`contents: write`); no long-lived release PAT is required.
 
 After that job succeeds, the same Actions run invokes `zapstore-publish.yml` as a reusable workflow. This direct job dependency is the normal publication path; it does not depend on GitHub emitting a second `release` event. Stable releases continue to Zapstore automatically. Pre-releases do not.
 
