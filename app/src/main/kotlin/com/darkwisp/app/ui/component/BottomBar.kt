@@ -28,6 +28,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -99,14 +100,21 @@ fun WispBottomBar(
 
             NavigationBarItem(
                 selected = selected,
-                // Keep the selected capsule comfortably inside the bar's curved edge.
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                // Reuse the bar's capsule geometry for the selected destination surface.
+                modifier = Modifier
+                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                    .clip(capsuleShape)
+                    .background(
+                        color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
+                        else Color.Transparent,
+                        shape = capsuleShape
+                    ),
                 onClick = { HapticHelper.blip(); onTabSelected(tab) },
                 colors = NavigationBarItemDefaults.colors(
                     selectedIconColor = MaterialTheme.colorScheme.primary,
                     unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    // A soft inner capsule marks the current destination.
-                    indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
+                    // The selected background is drawn by the item modifier using the bar's exact shape.
+                    indicatorColor = Color.Transparent
                 ),
                 icon = {
                     val useBolt = com.darkwisp.app.ui.util.useBoltIcon()

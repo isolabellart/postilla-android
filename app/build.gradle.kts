@@ -34,8 +34,8 @@ android {
         targetSdk = 35
         // Postilla 2.0.8: storefront filters and bottom navigation clearance.
         // Staging preview validation only; this does not publish a release.
-        versionCode = 208
-        versionName = "2.0.8"
+        versionCode = 209
+        versionName = "2.0.9"
         resValue("string", "app_name", "Postilla")
 
         ndk {

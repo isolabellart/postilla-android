@@ -621,6 +621,7 @@ fun MarketplaceScreen(
                                     moreMenuExpanded = true
                                 },
                                 modifier = Modifier.height(56.dp),
+                                shape = RoundedCornerShape(18.dp),
                                 contentPadding = PaddingValues(horizontal = 12.dp)
                             ) {
                                 Text(stringResource(R.string.tab_more), maxLines = 1)
@@ -649,6 +650,17 @@ fun MarketplaceScreen(
                                     },
                                     leadingIcon = { Icon(Icons.Filled.LocationOn, contentDescription = null) },
                                     trailingIcon = { Icon(Icons.Default.ExpandMore, contentDescription = null) }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.marketplace_hide_sold)) },
+                                    onClick = {
+                                        viewModel.setHideSold(!hideSold)
+                                        moreMenuExpanded = false
+                                    },
+                                    leadingIcon = { Icon(Icons.Filled.VisibilityOff, contentDescription = null) },
+                                    trailingIcon = {
+                                        if (hideSold) Icon(Icons.Filled.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                    }
                                 )
                             }
                             PostillaDropdownMenu(
