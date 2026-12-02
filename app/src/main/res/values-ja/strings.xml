@@ -1187,6 +1187,7 @@
     <string name="marketplace_naddr_not_found">接続できたリレーから一致する出品が返されませんでした。一時的に利用できない可能性があります。</string>
     <string name="marketplace_hidden_unavailable">この出品は販売者によって非表示にされています。</string>
     <string name="marketplace_categories">カテゴリーを見る</string>
+    <string name="marketplace_categories_short">カテゴリー</string>
     <string name="marketplace_no_results">検索条件に一致する出品はありません。</string>
     <string name="marketplace_storefront">ストアフロント</string>
     <string name="marketplace_storefront_title">%1$s のストアフロント</string>

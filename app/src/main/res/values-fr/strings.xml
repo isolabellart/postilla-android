@@ -1188,6 +1188,7 @@
     <string name="marketplace_naddr_not_found">Aucune annonce correspondante n\'a été renvoyée par les relais contactés. Elle est peut-être temporairement indisponible.</string>
     <string name="marketplace_hidden_unavailable">Cette annonce est masquée par son vendeur.</string>
     <string name="marketplace_categories">Explorer les catégories</string>
+    <string name="marketplace_categories_short">Catégories</string>
     <string name="marketplace_no_results">Aucune annonce ne correspond à votre recherche.</string>
     <string name="marketplace_storefront">Vitrine</string>
     <string name="marketplace_storefront_title">Vitrine de %1$s</string>

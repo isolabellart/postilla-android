@@ -887,6 +887,7 @@
     <string name="marketplace_naddr_not_found">Nessun annuncio corrispondente è stato restituito dai relay raggiunti. Potrebbe essere temporaneamente non disponibile.</string>
     <string name="marketplace_hidden_unavailable">Questo annuncio è nascosto dal venditore.</string>
     <string name="marketplace_categories">Esplora le categorie</string>
+    <string name="marketplace_categories_short">Categorie</string>
     <string name="marketplace_no_results">Nessun annuncio corrisponde alla ricerca.</string>
     <string name="marketplace_storefront">Vetrina</string>
     <string name="marketplace_storefront_title">Vetrina di %1$s</string>

@@ -1148,6 +1148,7 @@
     <string name="marketplace_naddr_not_found">Достигнутые ретрансляторы не вернули подходящее объявление. Возможно, оно временно недоступно.</string>
     <string name="marketplace_hidden_unavailable">Это объявление скрыто продавцом.</string>
     <string name="marketplace_categories">Обзор категорий</string>
+    <string name="marketplace_categories_short">Категории</string>
     <string name="marketplace_no_results">По вашему запросу ничего не найдено.</string>
     <string name="marketplace_storefront">Витрина</string>
     <string name="marketplace_storefront_title">Витрина %1$s</string>

@@ -33,8 +33,8 @@ android {
         minSdk = 26
         targetSdk = 35
         // Postilla 2.0.0: independent runtime, local translation and native background notifications.
-        versionCode = 203
-        versionName = "2.0.3"
+        versionCode = 204
+        versionName = "2.0.4"
         resValue("string", "app_name", "Postilla")
 
         ndk {

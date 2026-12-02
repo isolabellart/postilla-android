@@ -1187,6 +1187,7 @@
     <string name="marketplace_naddr_not_found">De bereikte relays hebben geen overeenkomende advertentie teruggegeven. Mogelijk is deze tijdelijk niet beschikbaar.</string>
     <string name="marketplace_hidden_unavailable">Deze advertentie is verborgen door de verkoper.</string>
     <string name="marketplace_categories">Categorieën verkennen</string>
+    <string name="marketplace_categories_short">Categorieën</string>
     <string name="marketplace_no_results">Geen advertenties komen overeen met je zoekopdracht.</string>
     <string name="marketplace_storefront">Winkel</string>
     <string name="marketplace_storefront_title">Winkel van %1$s</string>

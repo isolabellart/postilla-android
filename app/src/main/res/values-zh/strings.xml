@@ -1188,6 +1188,7 @@
     <string name="marketplace_naddr_not_found">已连接的中继未返回匹配商品。该商品可能暂时不可用。</string>
     <string name="marketplace_hidden_unavailable">此商品已被卖家隐藏。</string>
     <string name="marketplace_categories">浏览分类</string>
+    <string name="marketplace_categories_short">分类</string>
     <string name="marketplace_no_results">没有符合搜索条件的商品。</string>
     <string name="marketplace_storefront">店铺</string>
     <string name="marketplace_storefront_title">%1$s 的店铺</string>

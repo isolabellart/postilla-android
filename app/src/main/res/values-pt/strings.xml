@@ -1189,6 +1189,7 @@
     <string name="marketplace_naddr_not_found">Os relays contactados não devolveram nenhum anúncio correspondente. Pode estar temporariamente indisponível.</string>
     <string name="marketplace_hidden_unavailable">Este anúncio está oculto pelo vendedor.</string>
     <string name="marketplace_categories">Explorar categorias</string>
+    <string name="marketplace_categories_short">Categorias</string>
     <string name="marketplace_no_results">Nenhum anúncio corresponde à sua pesquisa.</string>
     <string name="marketplace_storefront">Montra</string>
     <string name="marketplace_storefront_title">Montra de %1$s</string>

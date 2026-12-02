@@ -1188,6 +1188,7 @@
     <string name="marketplace_naddr_not_found">Von den erreichten Relays wurde kein passendes Angebot zurückgegeben. Es ist möglicherweise vorübergehend nicht verfügbar.</string>
     <string name="marketplace_hidden_unavailable">Dieses Angebot wurde vom Verkäufer ausgeblendet.</string>
     <string name="marketplace_categories">Kategorien entdecken</string>
+    <string name="marketplace_categories_short">Kategorien</string>
     <string name="marketplace_no_results">Keine Angebote entsprechen deiner Suche.</string>
     <string name="marketplace_storefront">Schaufenster</string>
     <string name="marketplace_storefront_title">Schaufenster von %1$s</string>

@@ -1129,6 +1129,7 @@
     <string name="marketplace_naddr_not_found">No matching listing was returned by the relays reached. It may be temporarily unavailable.</string>
     <string name="marketplace_hidden_unavailable">This listing is hidden by its seller.</string>
     <string name="marketplace_categories">Explore categories</string>
+    <string name="marketplace_categories_short">Categories</string>
     <string name="marketplace_no_results">No listings match your search.</string>
     <string name="marketplace_storefront">Storefront</string>
     <string name="marketplace_storefront_title">%1$s’ storefront</string>

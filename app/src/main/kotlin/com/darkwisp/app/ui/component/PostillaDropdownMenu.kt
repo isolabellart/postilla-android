@@ -17,7 +17,7 @@ import androidx.compose.ui.unit.dp
  * Native Material menu behavior is retained; only the surface is restyled.
  */
 private val PostillaMenuShape = RoundedCornerShape(20.dp)
-private const val POSTILLA_MENU_SURFACE_ALPHA = 0.94f
+private const val POSTILLA_MENU_SURFACE_ALPHA = 0.86f
 
 @Composable
 fun PostillaDropdownMenu(
@@ -37,7 +37,7 @@ fun PostillaDropdownMenu(
         shadowElevation = 10.dp,
         border = BorderStroke(
             width = 1.dp,
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.58f)
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.46f)
         ),
         content = content
     )

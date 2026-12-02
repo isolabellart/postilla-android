@@ -1190,6 +1190,7 @@
     <string name="marketplace_naddr_not_found">접속한 릴레이에서 일치하는 상품을 찾지 못했습니다. 일시적으로 사용할 수 없을 수 있습니다.</string>
     <string name="marketplace_hidden_unavailable">판매자가 이 상품을 숨겼습니다.</string>
     <string name="marketplace_categories">카테고리 둘러보기</string>
+    <string name="marketplace_categories_short">카테고리</string>
     <string name="marketplace_no_results">검색 조건에 맞는 상품이 없습니다.</string>
     <string name="marketplace_storefront">상점</string>
     <string name="marketplace_storefront_title">%1$s의 상점</string>

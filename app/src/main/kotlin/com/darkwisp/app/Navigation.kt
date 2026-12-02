@@ -848,7 +848,7 @@ fun WispNavHost(
                 }
             }
         }
-    ) { innerPadding ->
+    ) { _ ->
 
     val broadcastState by feedViewModel.relayPool.broadcastState.collectAsState()
     val powStatus by feedViewModel.powManager.status.collectAsState()
@@ -857,7 +857,8 @@ fun WispNavHost(
     var pipFullScreenPlayer by remember { mutableStateOf<ExoPlayer?>(null) }
     var pipFullScreenAspectRatio by remember { mutableStateOf(16f / 9f) }
 
-    Box(modifier = Modifier.padding(innerPadding)) {
+    // Keep destinations full-height so feed content remains visible behind the floating bar.
+    Box(modifier = Modifier.fillMaxSize()) {
     NavHost(
         navController = navController,
         startDestination = startDestination

@@ -75,11 +75,11 @@ fun WispBottomBar(
             .windowInsetsPadding(NavigationBarDefaults.windowInsets)
             .padding(horizontal = 12.dp, vertical = 6.dp)
             .shadow(elevation = 10.dp, shape = capsuleShape)
-            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.94f), shape = capsuleShape)
+            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.76f), shape = capsuleShape)
             .border(
                 BorderStroke(
                     width = 1.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.56f)
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.34f)
                 ),
                 shape = capsuleShape
             )
@@ -99,12 +99,12 @@ fun WispBottomBar(
 
             NavigationBarItem(
                 selected = selected,
-                onClick = { onTabSelected(tab) },
+                onClick = { HapticHelper.blip(); onTabSelected(tab) },
                 colors = NavigationBarItemDefaults.colors(
                     selectedIconColor = MaterialTheme.colorScheme.primary,
                     unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                     // A soft inner capsule marks the current destination.
-                    indicatorColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
+                    indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
                 ),
                 icon = {
                     val useBolt = com.darkwisp.app.ui.util.useBoltIcon()
