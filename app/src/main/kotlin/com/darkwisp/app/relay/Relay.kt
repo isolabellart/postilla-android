@@ -239,7 +239,7 @@ class Relay(
                         } else {
                             isConnected = false
                             this@Relay.webSocket = null
-                            false.also { /* state cleared atomically with current-socket check */ }
+                            true
                         }
                     }
                     val detail = "${t.javaClass.simpleName}: ${t.message ?: "connection failed"}"
