@@ -23,6 +23,8 @@ concurrency:
 
 jobs:
   release:
+    permissions:
+      contents: write
     outputs:
       release_tag: ${{ steps.release.outputs.tag }}
       release_ready: ${{ steps.signing.outputs.ready }}
@@ -87,17 +89,6 @@ jobs:
         run: |
           echo "No APK was built or published."
           echo "Configure the four signing secrets and BREEZ_API_KEY, then dispatch this workflow manually from the matching versioned release branch."
-
-      - name: Check release publishing permission
-        if: steps.signing.outputs.ready == 'true'
-        shell: bash
-        env:
-          RELEASE_TOKEN: ${{ secrets.DARK_WISP_ENHANCED_RELEASE_TOKEN }}
-        run: |
-          if [[ -z "$RELEASE_TOKEN" ]]; then
-            echo "::error::Add repository secret DARK_WISP_ENHANCED_RELEASE_TOKEN with a fine-grained PAT limited to this repository and Contents: Read and write."
-            exit 1
-          fi
 
       - name: Check out source
         if: steps.signing.outputs.ready == 'true'
@@ -295,7 +286,7 @@ jobs:
       - name: Publish GitHub Release
         if: steps.signing.outputs.ready == 'true'
         env:
-          GH_TOKEN: ${{ secrets.DARK_WISP_ENHANCED_RELEASE_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ steps.release.outputs.tag }}
           IS_PRERELEASE: ${{ steps.release.outputs.prerelease }}
         shell: bash
@@ -337,4 +328,6 @@ jobs:
     uses: ./.github/workflows/zapstore-publish.yml
     with:
       release_tag: ${{ needs.release.outputs.release_tag }}
-    secrets: inherit
+    secrets:
+      ZAPSTORE_SIGN_WITH: ${{ secrets.ZAPSTORE_SIGN_WITH }}
+      ZAPSTORE_BUNKER_CLIENT_KEY: ${{ secrets.ZAPSTORE_BUNKER_CLIENT_KEY }}
