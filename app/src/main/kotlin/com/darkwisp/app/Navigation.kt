@@ -28,6 +28,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -821,7 +822,16 @@ fun WispNavHost(
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
-            Column {
+            // Zero-height Scaffold slot: the real bottom chrome is placed over the
+            // destination so scrolling content remains visible through its translucent surface.
+            Column(
+                modifier = Modifier.layout { measurable, constraints ->
+                    val placeable = measurable.measure(constraints)
+                    layout(0, 0) {
+                        placeable.place(0, -placeable.height)
+                    }
+                }
+            ) {
                 FloatingAudioPlayer()
                 AnimatedVisibility(visible = showBottomBar && (currentRoute != Routes.FEED || feedChromeVisible)) {
                     WispBottomBar(
@@ -848,17 +858,10 @@ fun WispNavHost(
                 }
             }
         }
-    ) { scaffoldPadding ->
+        }
+    ) { _ ->
 
-    val destinationBottomPadding = if (currentRoute == Routes.FEED) {
-        // The Feed intentionally draws beneath the translucent floating navigation capsule.
-        0.dp
-    } else {
-        // Every other destination gets the measured height of the actual bottom chrome
-        // (navigation capsule and optional floating audio player), not a guessed dp value.
-        scaffoldPadding.calculateBottomPadding()
-    }
-
+    // Destinations now occupy the full viewport beneath the floating bottom chrome.
     val broadcastState by feedViewModel.relayPool.broadcastState.collectAsState()
     val powStatus by feedViewModel.powManager.status.collectAsState()
     var pipFullScreenVideoUrl by remember { mutableStateOf<String?>(null) }
@@ -866,13 +869,13 @@ fun WispNavHost(
     var pipFullScreenPlayer by remember { mutableStateOf<ExoPlayer?>(null) }
     var pipFullScreenAspectRatio by remember { mutableStateOf(16f / 9f) }
 
-    // Keep the Feed full-height for its translucent overlay; constrain every other
-    // destination to the Scaffold's measured content area so bottom controls remain reachable.
+    // Every destination draws edge-to-edge beneath the same floating translucent bar.
+    // Screen-level scroll and composer insets remain responsible for keeping controls reachable.
     Box(modifier = Modifier.fillMaxSize()) {
     NavHost(
         navController = navController,
         startDestination = startDestination,
-        modifier = Modifier.fillMaxSize().padding(bottom = destinationBottomPadding)
+        modifier = Modifier.fillMaxSize()
     ) {
         composable(Routes.SPLASH) {
             SplashScreen(
