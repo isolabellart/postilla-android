@@ -1,6 +1,7 @@
 package com.darkwisp.app.relay
 
 import android.util.Log
+import com.darkwisp.app.repo.DiagnosticLogger
 import com.darkwisp.app.nostr.RelayMessage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -37,6 +38,11 @@ class Relay(
     /** Set to false when app is backgrounded to suppress reconnect attempts. */
     @Volatile var reconnectEnabled = true
     @Volatile var cooldownUntil: Long = 0L
+    @Volatile private var lastConnectAttemptAt: Long = 0L
+    /** Prevents duplicate executor tasks while a connection request is queued. */
+    @Volatile private var connectTaskPending = false
+    /** Invalidates callbacks and queued work from sockets explicitly torn down by the app. */
+    @Volatile private var connectGeneration = 0L
 
     // Connection attempt tracking for automatic backoff
     private val connectAttempts = mutableListOf<Long>()
@@ -89,17 +95,53 @@ class Relay(
     var onBytesSent: ((url: String, size: Int) -> Unit)? = null
 
     fun connect() {
-        connectExecutor.execute { connectBlocking() }
+        val generation = synchronized(connectLock) {
+            if (isConnected || webSocket != null || connectTaskPending) return
+            connectTaskPending = true
+            connectGeneration
+        }
+        try {
+            connectExecutor.execute {
+                try {
+                    connectBlocking(generation)
+                } catch (e: Exception) {
+                    val detail = "${e.javaClass.simpleName}: ${e.message ?: "connection setup failed"}"
+                    Log.e("RLC", "[Relay] connect setup failed for ${config.url}: $detail", e)
+                    if (DiagnosticLogger.isEnabled) {
+                        DiagnosticLogger.log("CONNECT_EXCEPTION", "relay=${config.url} error=$detail")
+                    }
+                    reconnect()
+                } finally {
+                    synchronized(connectLock) {
+                        if (generation == connectGeneration) connectTaskPending = false
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            synchronized(connectLock) {
+                if (generation == connectGeneration) connectTaskPending = false
+            }
+            Log.e("RLC", "[Relay] could not queue connection for ${config.url}: ${e.message}", e)
+            if (DiagnosticLogger.isEnabled) {
+                DiagnosticLogger.log("CONNECT_QUEUE_FAILURE", "relay=${config.url} error=${e.javaClass.simpleName}: ${e.message}")
+            }
+            reconnect()
+        }
     }
 
-    private fun connectBlocking() {
+    private fun connectBlocking(generation: Long) {
         synchronized(connectLock) {
-            if (isConnected || webSocket != null) return
+            if (generation != connectGeneration || isConnected || webSocket != null) return
 
             // Check if we're in a cooldown period
             val now = System.currentTimeMillis()
             if (now < cooldownUntil) {
-                Log.d("Relay", "Skipping connect to ${config.url} — cooled down for ${(cooldownUntil - now) / 1000}s more")
+                val remainingMs = cooldownUntil - now
+                Log.d("Relay", "Skipping connect to ${config.url} — cooled down for ${remainingMs / 1000}s more")
+                if (DiagnosticLogger.isEnabled) {
+                    DiagnosticLogger.log("CONNECT_COOLDOWN", "relay=${config.url} remainingMs=$remainingMs")
+                }
+                reconnect()
                 return
             }
 
@@ -114,6 +156,11 @@ class Relay(
                     Log.w("Relay", "Too many connection attempts to ${config.url} " +
                         "(${MAX_ATTEMPTS_IN_WINDOW} in ${ATTEMPT_WINDOW_MS / 1000}s), " +
                         "backing off for ${BACKOFF_COOLDOWN_MS / 1000 / 60} min")
+                    if (DiagnosticLogger.isEnabled) {
+                        DiagnosticLogger.log("CONNECT_BACKOFF", "relay=${config.url} attempts=$MAX_ATTEMPTS_IN_WINDOW cooldownMs=$BACKOFF_COOLDOWN_MS")
+                    }
+                    // A capped relay must have a retry queued for the end of its cooldown.
+                    reconnect()
                     _connectionErrors.tryEmit(ConsoleLogEntry(
                         relayUrl = config.url,
                         type = ConsoleLogType.CONN_FAILURE,
@@ -123,6 +170,12 @@ class Relay(
                 }
             }
 
+            lastConnectAttemptAt = now
+            if (DiagnosticLogger.isEnabled) {
+                val attemptNumber = synchronized(attemptLock) { connectAttempts.size }
+                DiagnosticLogger.log("CONNECT_ATTEMPT", "relay=${config.url} attempt=$attemptNumber")
+            }
+
             val request = try {
                 Request.Builder()
                     .url(config.url)
@@ -130,17 +183,34 @@ class Relay(
                     .build()
             } catch (e: IllegalArgumentException) {
                 Log.w("Relay", "Invalid relay URL: ${config.url}")
+                if (DiagnosticLogger.isEnabled) {
+                    DiagnosticLogger.log("CONNECT_INVALID_URL", "relay=${config.url}")
+                }
                 return
             }
             val socketId = System.nanoTime()
             Log.d("RLC", "[Relay] connect() creating ws#$socketId for ${config.url}")
             webSocket = clientProvider().newWebSocket(request, object : WebSocketListener() {
                 override fun onOpen(webSocket: WebSocket, response: Response) {
-                    Log.d("RLC", "[Relay] ws#$socketId onOpen ${config.url} | isConnected was=$isConnected")
+                    val isCurrent = synchronized(connectLock) {
+                        if (generation != connectGeneration || this@Relay.webSocket !== webSocket) {
+                            false
+                        } else {
+                            isConnected = true
+                            true
+                        }
+                    }
+                    Log.d("RLC", "[Relay] ws#$socketId onOpen ${config.url} | current=$isCurrent")
+                    if (!isCurrent) {
+                        webSocket.cancel()
+                        return
+                    }
                     lastChallenge = null
-                    isConnected = true
-                    // Successful connection — reset attempt tracking
+                    cooldownUntil = 0L
                     synchronized(attemptLock) { connectAttempts.clear() }
+                    if (DiagnosticLogger.isEnabled) {
+                        DiagnosticLogger.log("CONNECTED", "relay=${config.url} http=${response.code}")
+                    }
                     _connectionState.tryEmit(true)
                     drainPendingMessages(webSocket)
                 }
@@ -163,20 +233,23 @@ class Relay(
                 }
 
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                    val isCurrent = synchronized(connectLock) { this@Relay.webSocket === webSocket }
-                    Log.e("RLC", "[Relay] ws#$socketId onFailure ${config.url}: ${t.javaClass.simpleName}: ${t.message} | httpCode=${response?.code} | isCurrent=$isCurrent isConnected=$isConnected")
-                    synchronized(connectLock) {
-                        if (this@Relay.webSocket === webSocket) {
+                    val isCurrent = synchronized(connectLock) {
+                        if (generation != connectGeneration || this@Relay.webSocket !== webSocket) {
+                            false
+                        } else {
                             isConnected = false
                             this@Relay.webSocket = null
+                            false.also { /* state cleared atomically with current-socket check */ }
                         }
                     }
-                    // Only emit state/errors and reconnect for the current WebSocket.
-                    // Stale callbacks from a replaced socket must not wipe the new socket's state.
+                    val detail = "${t.javaClass.simpleName}: ${t.message ?: "connection failed"}"
+                    Log.e("RLC", "[Relay] ws#$socketId onFailure ${config.url}: $detail | httpCode=${response?.code} | isCurrent=$isCurrent")
+                    if (DiagnosticLogger.isEnabled) {
+                        DiagnosticLogger.log("CONNECT_FAILURE", "relay=${config.url} error=$detail httpCode=${response?.code} current=$isCurrent")
+                    }
+                    // Stale callbacks must never mutate a replacement socket or schedule retries.
                     if (isCurrent) {
                         _connectionState.tryEmit(false)
-                        // Suppress error emissions during force reconnect — disconnect()
-                        // triggers onFailure for the torn-down socket, flooding the console.
                         if (reconnectEnabled) {
                             _connectionErrors.tryEmit(ConsoleLogEntry(
                                 relayUrl = config.url,
@@ -190,26 +263,31 @@ class Relay(
                 }
 
                 override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                    val isCurrent = synchronized(connectLock) { this@Relay.webSocket === webSocket }
-                    Log.d("RLC", "[Relay] ws#$socketId onClosed ${config.url} code=$code reason=$reason | isCurrent=$isCurrent isConnected=$isConnected")
-                    synchronized(connectLock) {
-                        if (this@Relay.webSocket === webSocket) {
+                    val isCurrent = synchronized(connectLock) {
+                        if (generation != connectGeneration || this@Relay.webSocket !== webSocket) {
+                            false
+                        } else {
                             isConnected = false
                             this@Relay.webSocket = null
+                            true
                         }
+                    }
+                    Log.d("RLC", "[Relay] ws#$socketId onClosed ${config.url} code=$code reason=$reason | isCurrent=$isCurrent")
+                    if (DiagnosticLogger.isEnabled) {
+                        DiagnosticLogger.log("REMOTE_CLOSED", "relay=${config.url} code=$code reason=$reason current=$isCurrent")
                     }
                     if (isCurrent) {
                         _connectionState.tryEmit(false)
-                        if (code != 1000) {
-                            if (reconnectEnabled) {
-                                _connectionErrors.tryEmit(ConsoleLogEntry(
-                                    relayUrl = config.url,
-                                    type = ConsoleLogType.CONN_CLOSED,
-                                    message = "Code $code: $reason"
-                                ))
-                            }
-                            reconnect()
+                        if (reconnectEnabled) {
+                            _connectionErrors.tryEmit(ConsoleLogEntry(
+                                relayUrl = config.url,
+                                type = ConsoleLogType.CONN_CLOSED,
+                                message = "Code $code: $reason"
+                            ))
                         }
+                        // A remote clean close (1000) is still a dropped connection.
+                        // App-initiated disconnects invalidate the generation above.
+                        reconnect()
                     }
                 }
             })
@@ -265,6 +343,8 @@ class Relay(
             val ws = webSocket
             val wasConnected = isConnected
             Log.d("RLC", "[Relay] disconnect() ${config.url} | wasConnected=$wasConnected hasSocket=${ws != null}")
+            connectGeneration++
+            connectTaskPending = false
             isConnected = false
             webSocket = null
             pendingReconnect?.cancel(false)
@@ -286,6 +366,8 @@ class Relay(
     fun forceDisconnect() {
         synchronized(connectLock) {
             val ws = webSocket
+            connectGeneration++
+            connectTaskPending = false
             isConnected = false
             webSocket = null
             pendingReconnect?.cancel(false)
@@ -298,7 +380,7 @@ class Relay(
         }
     }
 
-    /** Reset backoff state — call when user explicitly reconnects */
+    /** Reset backoff state — call when user explicitly reconnects or a stale socket is recovered. */
     fun resetBackoff() {
         cooldownUntil = 0L
         synchronized(attemptLock) { connectAttempts.clear() }
@@ -307,23 +389,49 @@ class Relay(
     @Volatile private var pendingReconnect: ScheduledFuture<*>? = null
     @Volatile private var pendingReconnectJob: Job? = null
 
+    /**
+     * Recover a relay whose connection attempt has stopped making progress.
+     * Active retries and deliberate cooldowns are respected; only a genuinely
+     * stalled socket/relay is recycled.
+     */
+    fun recoverIfStalled(now: Long = System.currentTimeMillis(), staleAfterMs: Long = 30_000L): Boolean {
+        var staleSocket: WebSocket? = null
+        val shouldRecover = synchronized(connectLock) {
+            if (isConnected || connectTaskPending || now < cooldownUntil) return false
+            if (pendingReconnectJob?.isActive == true || pendingReconnect?.let { !it.isDone } == true) return false
+            if (lastConnectAttemptAt > 0L && now - lastConnectAttemptAt < staleAfterMs) return false
+            staleSocket = webSocket
+            connectGeneration++
+            webSocket = null
+            isConnected = false
+            true
+        }
+        if (!shouldRecover) return false
+        staleSocket?.cancel()
+        resetBackoff()
+        if (DiagnosticLogger.isEnabled) {
+            DiagnosticLogger.log("WATCHDOG_RELAY_RECOVERY", "relay=${config.url} staleAfterMs=$staleAfterMs")
+        }
+        connect()
+        return true
+    }
+
     private fun reconnect() {
         if (!autoReconnect || !reconnectEnabled) return
+        val now = System.currentTimeMillis()
+        val delayMs = maxOf(3000L, cooldownUntil - now)
         if (scope != null) {
             pendingReconnectJob?.cancel()
             pendingReconnectJob = scope.launch {
-                val now = System.currentTimeMillis()
-                val delayMs = maxOf(3000L, cooldownUntil - now)
                 delay(delayMs)
-                if (!isConnected) connect()
+                if (!isConnected && autoReconnect && reconnectEnabled) connect()
             }
         } else {
             // Fallback for relays created without a scope — use scheduler instead of
-            // blocking a thread from the shared OkHttp dispatcher pool
-            val now = System.currentTimeMillis()
-            val delayMs = maxOf(3000L, cooldownUntil - now)
+            // blocking a thread from the shared OkHttp dispatcher pool.
+            pendingReconnect?.cancel(false)
             pendingReconnect = reconnectScheduler.schedule({
-                if (!isConnected) connect()
+                if (!isConnected && autoReconnect && reconnectEnabled) connect()
             }, delayMs, TimeUnit.MILLISECONDS)
         }
     }
