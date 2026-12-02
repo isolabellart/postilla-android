@@ -41,6 +41,7 @@ class Relay(
     @Volatile private var lastConnectAttemptAt: Long = 0L
     /** Prevents duplicate executor tasks while a connection request is queued. */
     @Volatile private var connectTaskPending = false
+    @Volatile private var connectTaskPendingSince = 0L
     /** Invalidates callbacks and queued work from sockets explicitly torn down by the app. */
     @Volatile private var connectGeneration = 0L
 
@@ -98,6 +99,7 @@ class Relay(
         val generation = synchronized(connectLock) {
             if (isConnected || webSocket != null || connectTaskPending) return
             connectTaskPending = true
+            connectTaskPendingSince = System.currentTimeMillis()
             connectGeneration
         }
         try {
@@ -114,13 +116,19 @@ class Relay(
                     if (stillCurrent) reconnect()
                 } finally {
                     synchronized(connectLock) {
-                        if (generation == connectGeneration) connectTaskPending = false
+                        if (generation == connectGeneration) {
+                            connectTaskPending = false
+                            connectTaskPendingSince = 0L
+                        }
                     }
                 }
             }
         } catch (e: Exception) {
             val stillCurrent = synchronized(connectLock) {
-                if (generation == connectGeneration) connectTaskPending = false
+                if (generation == connectGeneration) {
+                    connectTaskPending = false
+                    connectTaskPendingSince = 0L
+                }
                 generation == connectGeneration
             }
             Log.e("RLC", "[Relay] could not queue connection for ${config.url}: ${e.message} current=$stillCurrent", e)
@@ -347,6 +355,7 @@ class Relay(
             Log.d("RLC", "[Relay] disconnect() ${config.url} | wasConnected=$wasConnected hasSocket=${ws != null}")
             connectGeneration++
             connectTaskPending = false
+            connectTaskPendingSince = 0L
             isConnected = false
             webSocket = null
             pendingReconnect?.cancel(false)
@@ -370,6 +379,7 @@ class Relay(
             val ws = webSocket
             connectGeneration++
             connectTaskPending = false
+            connectTaskPendingSince = 0L
             isConnected = false
             webSocket = null
             pendingReconnect?.cancel(false)
@@ -404,6 +414,7 @@ class Relay(
             if (!RelayRecoveryPolicy.shouldRecycleStalledRelay(
                     isConnected = isConnected,
                     connectTaskPending = connectTaskPending,
+                    connectTaskPendingSinceMs = connectTaskPendingSince,
                     nowMs = now,
                     cooldownUntilMs = cooldownUntil,
                     retryPending = retryPending,
@@ -413,6 +424,8 @@ class Relay(
             ) return false
             staleSocket = webSocket
             connectGeneration++
+            connectTaskPending = false
+            connectTaskPendingSince = 0L
             webSocket = null
             isConnected = false
             true
