@@ -397,9 +397,18 @@ class Relay(
     fun recoverIfStalled(now: Long = System.currentTimeMillis(), staleAfterMs: Long = 30_000L): Boolean {
         var staleSocket: WebSocket? = null
         val shouldRecover = synchronized(connectLock) {
-            if (isConnected || connectTaskPending || now < cooldownUntil) return false
-            if (pendingReconnectJob?.isActive == true || pendingReconnect?.let { !it.isDone } == true) return false
-            if (lastConnectAttemptAt > 0L && now - lastConnectAttemptAt < staleAfterMs) return false
+            val retryPending = pendingReconnectJob?.isActive == true ||
+                pendingReconnect?.let { !it.isDone } == true
+            if (!RelayRecoveryPolicy.shouldRecycleStalledRelay(
+                    isConnected = isConnected,
+                    connectTaskPending = connectTaskPending,
+                    nowMs = now,
+                    cooldownUntilMs = cooldownUntil,
+                    retryPending = retryPending,
+                    lastConnectAttemptAtMs = lastConnectAttemptAt,
+                    staleAfterMs = staleAfterMs
+                )
+            ) return false
             staleSocket = webSocket
             connectGeneration++
             webSocket = null
