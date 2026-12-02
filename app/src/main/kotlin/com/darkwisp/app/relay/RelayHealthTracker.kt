@@ -12,8 +12,8 @@ import com.darkwisp.app.repo.BoundedExpiryCache
  * when the app pauses (recorded normally) or when the relay disconnects mid-session
  * (counted as a failure). An `appIsActive` flag on RelayPool gates all tracking.
  *
- * Relays are marked bad only when they return a 5xx HTTP error — rate limiting
- * and mid-session disconnects are not penalised.
+ * Relays are marked bad only after repeated 5xx responses in a short window —
+ * one transient server error, rate limiting, and mid-session disconnects are not penalised.
  */
 class RelayHealthTracker(
     private val context: Context,
@@ -129,7 +129,7 @@ class RelayHealthTracker(
     }
 
     /**
-     * Mark a relay bad immediately due to a 5xx server error.
+     * Count 5xx responses in a short window; only repeated server errors temporarily exclude a relay.
      */
     @Synchronized
     fun onServerError(url: String, httpCode: Int) {
@@ -222,6 +222,7 @@ class RelayHealthTracker(
     }
 
     fun clearBadRelay(url: String) {
+        serverErrorBursts.remove(url)
         if (badRelays.remove(url)) {
             sessionHistory.remove(url)
             saveToPrefs()
@@ -231,6 +232,7 @@ class RelayHealthTracker(
     }
 
     fun clearAllBadRelays() {
+        serverErrorBursts.clear()
         if (badRelays.size() > 0) {
             val count = badRelays.size()
             badRelays.clear()
