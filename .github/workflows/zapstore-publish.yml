@@ -7,6 +7,11 @@ on:
         description: "Exact published stable GitHub release tag"
         required: true
         type: string
+    secrets:
+      ZAPSTORE_SIGN_WITH:
+        required: true
+      ZAPSTORE_BUNKER_CLIENT_KEY:
+        required: true
   workflow_dispatch:
     inputs:
       release_tag:
