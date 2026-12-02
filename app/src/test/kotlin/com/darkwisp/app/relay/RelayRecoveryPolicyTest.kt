@@ -88,21 +88,6 @@ class RelayRecoveryPolicyTest {
 
     @Test
     fun zeroRelayWatchdogRequiresForegroundNetworkAndAStableZeroWindow() {
-        val ready = mapOf(
-            "networkAvailable" to true,
-            "appIsActive" to true,
-            "torSwitchInProgress" to false,
-            "isReconnecting" to false,
-            "reconnectJobActive" to false,
-            "managedRelayCount" to 12,
-            "connectedRelayCount" to 0,
-            "zeroRelayDurationMs" to 30_000L,
-            "minimumZeroDurationMs" to 25_000L,
-            "elapsedSinceReconnectMs" to 40_000L,
-            "reconnectQuietPeriodMs" to 25_000L,
-            "elapsedSinceRecoveryMs" to 70_000L,
-            "recoveryCooldownMs" to 60_000L
-        )
         assertTrue(RelayRecoveryPolicy.shouldRunZeroRelayWatchdog(
             networkAvailable = true,
             appIsActive = true,
