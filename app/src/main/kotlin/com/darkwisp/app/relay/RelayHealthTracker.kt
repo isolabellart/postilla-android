@@ -25,7 +25,7 @@ class RelayHealthTracker(
         private const val MIN_SESSION_DURATION_MS = 30_000L
         private const val BAD_RELAY_EXPIRY_MS = 60 * 60 * 1000L // 1 hour after repeated server failures
         private const val SERVER_ERROR_WINDOW_MS = 5 * 60 * 1000L
-        private const val SERVER_ERROR_THRESHOLD = 3
+        private const val SERVER_ERROR_THRESHOLD = RelayHealthPolicy.SERVER_ERROR_THRESHOLD
 
         private fun prefsName(pubkeyHex: String?): String =
             if (pubkeyHex != null) "wisp_relay_health_$pubkeyHex" else "wisp_relay_health"
@@ -138,7 +138,7 @@ class RelayHealthTracker(
 
         val consecutiveErrors = (serverErrorBursts.get(url, now) ?: 0) + 1
         serverErrorBursts.add(url, consecutiveErrors, now)
-        if (consecutiveErrors < SERVER_ERROR_THRESHOLD) {
+        if (!RelayHealthPolicy.shouldMarkBad(consecutiveErrors)) {
             Log.w(
                 TAG,
                 "Transient server error for $url (HTTP $httpCode, $consecutiveErrors/$SERVER_ERROR_THRESHOLD within 5 min); keeping relay eligible"
