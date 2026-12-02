@@ -23,23 +23,21 @@ class RelayRecoveryPolicyTest {
 
     @Test
     fun stalledRelayRecoveryRespectsConnectedStateQueuedWorkRetryAndCooldown() {
-        val common = mapOf(
-            "nowMs" to 60_000L,
-            "cooldownUntilMs" to 0L,
-            "retryPending" to false,
-            "lastConnectAttemptAtMs" to 20_000L,
-            "staleAfterMs" to 30_000L
-        )
+        val nowMs = 60_000L
+        val cooldownUntilMs = 0L
+        val lastConnectAttemptAtMs = 20_000L
+        val staleAfterMs = 30_000L
+
         assertFalse(
             RelayRecoveryPolicy.shouldRecycleStalledRelay(
                 isConnected = true,
                 connectTaskPending = false,
                 connectTaskPendingSinceMs = 0L,
-                nowMs = common.getValue("nowMs"),
-                cooldownUntilMs = common.getValue("cooldownUntilMs"),
+                nowMs = nowMs,
+                cooldownUntilMs = cooldownUntilMs,
                 retryPending = false,
-                lastConnectAttemptAtMs = common.getValue("lastConnectAttemptAtMs"),
-                staleAfterMs = common.getValue("staleAfterMs")
+                lastConnectAttemptAtMs = lastConnectAttemptAtMs,
+                staleAfterMs = staleAfterMs
             )
         )
         assertFalse(
@@ -47,11 +45,11 @@ class RelayRecoveryPolicyTest {
                 isConnected = false,
                 connectTaskPending = true,
                 connectTaskPendingSinceMs = 55_000L,
-                nowMs = 60_000L,
-                cooldownUntilMs = 0L,
+                nowMs = nowMs,
+                cooldownUntilMs = cooldownUntilMs,
                 retryPending = false,
-                lastConnectAttemptAtMs = 20_000L,
-                staleAfterMs = 30_000L
+                lastConnectAttemptAtMs = lastConnectAttemptAtMs,
+                staleAfterMs = staleAfterMs
             )
         )
         assertFalse(
@@ -59,11 +57,11 @@ class RelayRecoveryPolicyTest {
                 isConnected = false,
                 connectTaskPending = false,
                 connectTaskPendingSinceMs = 0L,
-                nowMs = 60_000L,
+                nowMs = nowMs,
                 cooldownUntilMs = 90_000L,
                 retryPending = false,
-                lastConnectAttemptAtMs = 20_000L,
-                staleAfterMs = 30_000L
+                lastConnectAttemptAtMs = lastConnectAttemptAtMs,
+                staleAfterMs = staleAfterMs
             )
         )
         assertFalse(
@@ -71,11 +69,11 @@ class RelayRecoveryPolicyTest {
                 isConnected = false,
                 connectTaskPending = false,
                 connectTaskPendingSinceMs = 0L,
-                nowMs = 60_000L,
-                cooldownUntilMs = 0L,
+                nowMs = nowMs,
+                cooldownUntilMs = cooldownUntilMs,
                 retryPending = true,
-                lastConnectAttemptAtMs = 20_000L,
-                staleAfterMs = 30_000L
+                lastConnectAttemptAtMs = lastConnectAttemptAtMs,
+                staleAfterMs = staleAfterMs
             )
         )
         assertFalse(
@@ -83,11 +81,11 @@ class RelayRecoveryPolicyTest {
                 isConnected = false,
                 connectTaskPending = false,
                 connectTaskPendingSinceMs = 0L,
-                nowMs = 60_000L,
-                cooldownUntilMs = 0L,
+                nowMs = nowMs,
+                cooldownUntilMs = cooldownUntilMs,
                 retryPending = false,
                 lastConnectAttemptAtMs = 45_000L,
-                staleAfterMs = 30_000L
+                staleAfterMs = staleAfterMs
             )
         )
         assertTrue(
@@ -95,11 +93,11 @@ class RelayRecoveryPolicyTest {
                 isConnected = false,
                 connectTaskPending = true,
                 connectTaskPendingSinceMs = 20_000L,
-                nowMs = 60_000L,
-                cooldownUntilMs = 0L,
+                nowMs = nowMs,
+                cooldownUntilMs = cooldownUntilMs,
                 retryPending = false,
                 lastConnectAttemptAtMs = 0L,
-                staleAfterMs = 30_000L
+                staleAfterMs = staleAfterMs
             )
         )
     }
