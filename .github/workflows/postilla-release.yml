@@ -23,6 +23,10 @@ concurrency:
 
 jobs:
   release:
+    outputs:
+      release_tag: ${{ steps.release.outputs.tag }}
+      release_ready: ${{ steps.signing.outputs.ready }}
+      release_prerelease: ${{ steps.release.outputs.prerelease }}
     timeout-minutes: 45
     runs-on: ubuntu-latest
     env:
@@ -325,3 +329,12 @@ jobs:
             --title "Postilla ${RELEASE_TAG}" \
             --target "$GITHUB_SHA" \
             --notes-file "$NOTES" "${args[@]}"
+
+  publish-zapstore:
+    name: Publish and verify the exact GitHub release on Zapstore
+    needs: release
+    if: needs.release.outputs.release_ready == 'true' && needs.release.outputs.release_prerelease != 'true'
+    uses: ./.github/workflows/zapstore-publish.yml
+    with:
+      release_tag: ${{ needs.release.outputs.release_tag }}
+    secrets: inherit
