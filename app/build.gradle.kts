@@ -32,10 +32,10 @@ android {
         applicationId = baseApplicationId
         minSdk = 26
         targetSdk = 35
-        // Postilla 2.0.8: storefront filters and bottom navigation clearance.
+        // Postilla 2.0.10: relay lifecycle recovery and diagnostic logging.
         // Staging preview validation only; this does not publish a release.
-        versionCode = 209
-        versionName = "2.0.9"
+        versionCode = 210
+        versionName = "2.0.10"
         resValue("string", "app_name", "Postilla")
 
         ndk {
