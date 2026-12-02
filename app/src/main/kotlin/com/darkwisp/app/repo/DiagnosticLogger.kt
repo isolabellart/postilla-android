@@ -5,6 +5,8 @@ import android.util.Log
 import java.io.BufferedWriter
 import java.io.File
 import java.io.FileWriter
+import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -22,13 +24,18 @@ object DiagnosticLogger {
     private var writer: BufferedWriter? = null
     private val lock = Any()
     private const val MAX_SIZE = 512 * 1024L  // 512KB
-    private const val LOG_FILE_NAME = "wisp_diagnostic.log"
+    private const val LOG_FILE_NAME = "postilla_diagnostic.log"
+    private const val LEGACY_LOG_FILE_NAME = "wisp_diagnostic.log"
+    private var legacyMigrationDone = false
     private val dateFormat = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
 
     fun init(context: Context) {
         isEnabled = context.getSharedPreferences("wisp_settings", Context.MODE_PRIVATE)
             .getBoolean("diagnostic_mode", false)
-        if (isEnabled) openWriter(context)
+        if (isEnabled) {
+            openWriter(context)
+            log("DIAG", "Diagnostic logging resumed")
+        }
     }
 
     fun log(tag: String, msg: String) {
@@ -62,7 +69,45 @@ object DiagnosticLogger {
         File(context.filesDir, "diagnostics").apply { mkdirs() }
 
     fun getLogFile(context: Context): File {
+        migrateLegacyLogFiles(context)
         return File(diagnosticsDir(context), LOG_FILE_NAME)
+    }
+
+    /**
+     * Preserve diagnostic history created by older Dark Wisp builds while moving
+     * the user-facing filename to the Postilla brand. Existing destination data
+     * is never overwritten.
+     */
+    private fun migrateLegacyLogFiles(context: Context) {
+        synchronized(lock) {
+            if (legacyMigrationDone) return
+            val directory = diagnosticsDir(context)
+            val legacy = File(directory, LEGACY_LOG_FILE_NAME)
+            val current = File(directory, LOG_FILE_NAME)
+            try {
+                if (legacy.exists()) {
+                    if (!current.exists()) {
+                        if (!legacy.renameTo(current)) {
+                            Log.w("DiagLogger", "Could not rename legacy diagnostic log")
+                        }
+                    } else {
+                        FileInputStream(legacy).use { input ->
+                            FileOutputStream(current, true).use { output -> input.copyTo(output) }
+                        }
+                        legacy.delete()
+                    }
+                }
+                val legacyBackup = File(directory, "$LEGACY_LOG_FILE_NAME.old")
+                val currentBackup = File(directory, "$LOG_FILE_NAME.old")
+                if (legacyBackup.exists() && !currentBackup.exists()) {
+                    legacyBackup.renameTo(currentBackup)
+                }
+            } catch (e: Exception) {
+                Log.w("DiagLogger", "Legacy diagnostic migration failed: ${e.message}")
+            } finally {
+                legacyMigrationDone = true
+            }
+        }
     }
 
     fun clear(context: Context) {
