@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.calculateBottomPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -848,7 +849,16 @@ fun WispNavHost(
                 }
             }
         }
-    ) { _ ->
+    ) { scaffoldPadding ->
+
+    val destinationBottomPadding = if (currentRoute == Routes.FEED) {
+        // The Feed intentionally draws beneath the translucent floating navigation capsule.
+        0.dp
+    } else {
+        // Every other destination gets the measured height of the actual bottom chrome
+        // (navigation capsule and optional floating audio player), not a guessed dp value.
+        scaffoldPadding.calculateBottomPadding()
+    }
 
     val broadcastState by feedViewModel.relayPool.broadcastState.collectAsState()
     val powStatus by feedViewModel.powManager.status.collectAsState()
@@ -857,11 +867,13 @@ fun WispNavHost(
     var pipFullScreenPlayer by remember { mutableStateOf<ExoPlayer?>(null) }
     var pipFullScreenAspectRatio by remember { mutableStateOf(16f / 9f) }
 
-    // Keep destinations full-height so feed content remains visible behind the floating bar.
+    // Keep the Feed full-height for its translucent overlay; constrain every other
+    // destination to the Scaffold's measured content area so bottom controls remain reachable.
     Box(modifier = Modifier.fillMaxSize()) {
     NavHost(
         navController = navController,
-        startDestination = startDestination
+        startDestination = startDestination,
+        modifier = Modifier.fillMaxSize().padding(bottom = destinationBottomPadding)
     ) {
         composable(Routes.SPLASH) {
             SplashScreen(
