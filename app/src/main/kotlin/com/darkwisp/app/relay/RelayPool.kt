@@ -1485,7 +1485,7 @@ class RelayPool(private var prefs: SharedPreferences? = null) {
             return 0
         }
         clearAuthSessions()
-        Log.d("RLC", "[Pool] reconnectAll() START — persistent=${relays.size} dm=${dmRelays.size} ephemeral=${ephemeralRelays.size} activeSubs=${activeSubscriptions.size}")
+        Log.d("RLC", "[Pool] reconnectAll() START — persistent=${relays.size} dm=${dmRelays.size} groups=${groupRelays.size} ephemeral=${ephemeralRelays.size} activeSubs=${activeSubscriptions.size}")
         reconnectGeneration++
         isReconnecting = true
         // Clear all cooldowns — background failures shouldn't block reconnection
@@ -1533,8 +1533,8 @@ class RelayPool(private var prefs: SharedPreferences? = null) {
         ephemeralRelays.clear()
         ephemeralLastUsed.clear()
         isReconnecting = false
-        val total = relays.size + dmRelays.size
-        Log.d("RLC", "[Pool] reconnectAll() END — reconnected $total relays, activeSubs remaining=${activeSubscriptions.size}")
+        val total = relays.size + dmRelays.size + groupRelays.size
+        Log.d("RLC", "[Pool] reconnectAll() END — reconnect requested for $total managed relays, activeSubs remaining=${activeSubscriptions.size}")
         if (DiagnosticLogger.isEnabled) {
             val retainedSubs = activeSubscriptions.values.flatMap { it.keys }.distinct()
             DiagnosticLogger.log("RECONNECT", "reconnectAll completed — $total relays, retainedSubs=$retainedSubs")
@@ -1554,7 +1554,7 @@ class RelayPool(private var prefs: SharedPreferences? = null) {
             return
         }
         clearAuthSessions()
-        Log.d("RLC", "[Pool] forceReconnectAll() START — persistent=${relays.size} dm=${dmRelays.size} ephemeral=${ephemeralRelays.size}")
+        Log.d("RLC", "[Pool] forceReconnectAll() START — persistent=${relays.size} dm=${dmRelays.size} groups=${groupRelays.size} ephemeral=${ephemeralRelays.size}")
         reconnectGeneration++
         isReconnecting = true
         // Server-side subscriptions are dead — clear tracker so fresh REQs are sent
