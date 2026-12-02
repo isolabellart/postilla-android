@@ -9,7 +9,7 @@ This document describes the active workflow entry points. Version-specific workf
 | `.github/workflows/postilla-ci.yml` | Pull requests to `main`; pushes to `main` and `integration/**` | Unit tests only. No signing, artifact publication or release creation. |
 | `.github/workflows/postilla-staging.yml` | Pushes to the current integration branch or `staging/**`; manual dispatch | Signed staging build, unit tests, package/version/certificate verification and CI artifact upload. Never creates a GitHub Release. |
 | `.github/workflows/postilla-release.yml` | Manual dispatch only | Protected release build from `release/postilla-vX.Y.Z`; verifies package, Gradle version, APK signature and permanent certificate before creating a GitHub Release. |
-| `.github/workflows/zapstore-publish.yml` | Published GitHub Release or manual dispatch with an exact tag | Checks the exact stable APK and Zapstore metadata, verifies the delegated NIP-46 identity, publishes and checks the catalog. This is a public publishing action. |
+| `.github/workflows/zapstore-publish.yml` | Reusable call from a successful stable release job; manual dispatch with an exact tag for recovery | Checks the exact stable APK and Zapstore metadata, verifies the delegated NIP-46 identity, publishes and checks the catalog. This is a public publishing action. |
 | `.github/workflows/zapstore-bunker-check.yml` | Manual dispatch only | Read-only NIP-46 identity check. It does not sign or publish an event. |
 
 ## Release safeguards
@@ -18,7 +18,8 @@ This document describes the active workflow entry points. Version-specific workf
 - The release workflow accepts only a versioned `release/postilla-vX.Y.Z` branch and a new `vX.Y.Z` tag.
 - The production package remains `com.isolabellart.darkwispenhanced`; staging remains `com.isolabellart.darkwispenhanced.staging`.
 - The permanent APK certificate SHA-256 remains `86868a3659729a6531f3e8a31d5dcfe04405e2a86866f3e0eb0abb6965cdb841`.
-- Zapstore publication requires an already-published, stable GitHub Release with the exact `Postilla-vX.Y.Z.apk` asset. The preflight checks app ID, version, version code, APK hash and signing certificate.
+- Zapstore publication runs only after the GitHub Release job succeeds and only for stable releases. The reusable publisher requires the exact published `Postilla-vX.Y.Z.apk` asset and checks app ID, version, version code, APK hash and signing certificate.
+- The release pipeline calls the Zapstore workflow directly with `workflow_call`; it does not rely on a second `release` webhook event. Manual dispatch remains available for an exact-tag recovery.
 - The staging artifact is for testing only. It is not a public production release.
 
 ## Historical workflow snapshots
