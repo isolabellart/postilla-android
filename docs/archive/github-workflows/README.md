@@ -2,7 +2,7 @@
 
 These YAML files are historical, version-specific workflow snapshots moved out of `.github/workflows/` during the Postilla mainline cleanup.
 
-They are retained for inspection and provenance. GitHub Actions does not discover or execute workflows from this directory. The corresponding tags, release branches and original Git history remain preserved.
+They are retained for inspection and provenance. GitHub Actions does not discover or execute workflows from this directory. Obsolete Postilla v1.0.42 release and Articles staging snapshots were removed from this archive during the release-workflow cleanup; their pre-cleanup copies remain on `backup/postilla-release-workflow-cleanup-pre-20261202`. The corresponding tags, release branches and original Git history remain preserved.
 
 Do not copy an archived workflow back into `.github/workflows/` or dispatch it without checking its pinned source SHA, branch filters, version, secrets, artifact names and publication side effects.
 
