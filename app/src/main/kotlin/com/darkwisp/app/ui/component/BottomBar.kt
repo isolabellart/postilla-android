@@ -76,7 +76,7 @@ fun WispBottomBar(
             .windowInsetsPadding(NavigationBarDefaults.windowInsets)
             .padding(horizontal = 12.dp, vertical = 6.dp)
             .shadow(elevation = 10.dp, shape = capsuleShape)
-            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.76f), shape = capsuleShape)
+            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.88f), shape = capsuleShape)
             .border(
                 BorderStroke(
                     width = 1.dp,
