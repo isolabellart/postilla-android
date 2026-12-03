@@ -32,7 +32,7 @@ android {
         applicationId = baseApplicationId
         minSdk = 26
         targetSdk = 35
-        // Postilla 2.0.11: thread reply layout and bottom navigation insets.
+        // Postilla 2.0.11: staging validation of thread reply layout and bottom navigation insets.
         // Staging preview validation only; this does not publish a release.
         versionCode = 211
         versionName = "2.0.11"
