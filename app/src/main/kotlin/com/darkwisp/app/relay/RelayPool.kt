@@ -686,6 +686,12 @@ class RelayPool(private var prefs: SharedPreferences? = null) {
     /** Number of persistent relays watched by startup recovery (ephemeral relays are demand-driven). */
     fun getManagedRelayCount(): Int = relays.size + dmRelays.size + groupRelays.size
 
+    /** Connected persistent, DM and group relays; excludes demand-driven ephemeral sockets. */
+    fun getManagedConnectedCount(): Int =
+        relays.count { it.isConnected } +
+            dmRelays.count { it.isConnected } +
+            groupRelays.values.count { it.isConnected }
+
     /**
      * Recycle only relays that have stopped making progress. A valid retry or
      * deliberate cooldown is left untouched by Relay.recoverIfStalled().
@@ -697,7 +703,7 @@ class RelayPool(private var prefs: SharedPreferences? = null) {
         if (recovered > 0) {
             Log.w("RLC", "[Pool] watchdog recovered $recovered/${candidates.size} stalled relay connections")
             if (DiagnosticLogger.isEnabled) {
-                DiagnosticLogger.log("WATCHDOG_POOL_RECOVERY", "recovered=$recovered managed=${candidates.size} connected=${connectedCount.value}")
+                DiagnosticLogger.log("WATCHDOG_POOL_RECOVERY", "recovered=$recovered managed=${candidates.size} managedConnected=${getManagedConnectedCount()} totalConnected=${connectedCount.value}")
             }
         }
         updateConnectedCount()

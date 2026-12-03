@@ -426,7 +426,7 @@ class RelayHealthTracker(
         }
 
         if (badRelays.size() > 0) {
-            Log.d(TAG, "Loaded ${badRelays.size()} bad relays (24h expiry), ${lifetimeStats.size} relay stats")
+            Log.d(TAG, "Loaded ${badRelays.size()} bad relays (1h expiry), ${lifetimeStats.size} relay stats")
         }
     }
 }

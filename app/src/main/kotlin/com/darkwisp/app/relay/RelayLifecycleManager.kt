@@ -117,8 +117,8 @@ class RelayLifecycleManager(
                     continue
                 }
                 val managed = relayPool.getManagedRelayCount()
-                val connected = relayPool.connectedCount.value
-                if (managed == 0 || connected > 0) {
+                val managedConnected = relayPool.getManagedConnectedCount()
+                if (managed == 0 || managedConnected > 0) {
                     zeroRelaysSinceMs = 0L
                     continue
                 }
@@ -130,7 +130,7 @@ class RelayLifecycleManager(
                     isReconnecting = relayPool.isReconnecting,
                     reconnectJobActive = reconnectJob?.isActive == true,
                     managedRelayCount = managed,
-                    connectedRelayCount = connected,
+                    connectedRelayCount = managedConnected,
                     zeroRelayDurationMs = now - zeroRelaysSinceMs,
                     minimumZeroDurationMs = ZERO_RELAY_GRACE_MS,
                     elapsedSinceReconnectMs = now - lastReconnectMs,
@@ -142,11 +142,11 @@ class RelayLifecycleManager(
 
                 lastWatchdogRecoveryMs = now
                 val recovered = relayPool.recoverStalledConnections(staleAfterMs = STALLED_RELAY_MS)
-                Log.w(TAG, "Zero-relay watchdog: managed=$managed connected=$connected recovered=$recovered")
+                Log.w(TAG, "Zero-relay watchdog: managed=$managed managedConnected=$managedConnected totalConnected=${relayPool.connectedCount.value} recovered=$recovered")
                 if (DiagnosticLogger.isEnabled) {
                     DiagnosticLogger.log(
                         "WATCHDOG",
-                        "network=available managed=$managed connected=$connected recovered=$recovered zeroForMs=${now - zeroRelaysSinceMs}"
+                        "network=available managed=$managed managedConnected=$managedConnected totalConnected=${relayPool.connectedCount.value} recovered=$recovered zeroForMs=${now - zeroRelaysSinceMs}"
                     )
                 }
             }
