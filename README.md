@@ -2,7 +2,7 @@
 
 <p align="center"><strong>A place for things worth sharing.</strong></p>
 
-<p align="center">An independent, open-source Android client for Nostr — social publishing, private conversations, Stories, Lightning and a community Marketplace.</p>
+<p align="center">An independent, open-source Android client for Nostr — social publishing, private conversations, Stories, Lightning and a Nostr Marketplace.</p>
 
 <p align="center">
   <a href="https://github.com/isolabellart/postilla-android">Source</a> ·
@@ -35,48 +35,44 @@ These are product and implementation differences, not a claim that Postilla is u
 - NIP-17 encrypted messaging, legacy NIP-04 compatibility, supported media attachments and optional translation.
 - Stories, a NIP-99 Marketplace and Lightning through Breez SDK Spark or Nostr Wallet Connect (NIP-47).
 - Multiple accounts, local or remote signing, relay preferences, privacy controls and optional Tor routing.
-- NIP-29 relay groups and NIP-53 live activities.
+- NIP-53 live activities.
 
 ## Protocols and limitations
 
-Nostr support includes NIP-01, 02, 04, 05, 09, 10, 11, 13, 17, 18, 19, 23, 25, 29, 30, 37, 42, 44, 47, 51, 53, 55, 57, 65, 68, 69, 71, 78, 88 and 99, plus Blossom media servers and BOLT-11 invoices. Support is not identical for every NIP: NIP-22 listing comments are partial, NIP-29 administration does not cover every protocol command, and NIP-17 background notification delivery is limited. Event history and delivery depend on the relays used by each account and by other participants.
+Nostr support includes NIP-01, 02, 04, 05, 09, 10, 11, 13, 17, 18, 19, 23, 25, 30, 37, 42, 44, 47, 51, 53, 55, 57, 65, 68, 69, 71, 78, 88 and 99, plus Blossom media servers and BOLT-11 invoices. Support is not identical for every NIP: NIP-22 listing comments are partial, and NIP-17 background notification delivery is limited. Event history and delivery depend on the relays used by each account and by other participants.
 
 ## Screenshots
 
-The screenshots below are original captures from Postilla running on Android. They are displayed at a smaller width for the gallery; the image files themselves are unchanged. Select any image to open it at full resolution.
+These are original captures from Postilla's native Android application. The gallery scales them for display; each JPG remains an untouched, full-resolution capture. Select an image to open it at full size.
 
 <table align="center">
   <tr>
-    <td align="center" width="33%">
-      <a href="docs/screenshots/readme/feed-dark.jpg"><img src="docs/screenshots/readme/feed-dark.jpg" alt="Postilla home feed in dark theme" width="220"></a><br>
+    <td align="center" width="50%">
+      <a href="docs/screenshots/readme/feed-dark.jpg"><img src="docs/screenshots/readme/feed-dark.jpg" alt="Postilla home feed in dark theme" width="240"></a><br>
       <strong>Feed · Dark</strong><br><sub>Home timeline, Stories and navigation</sub>
     </td>
-    <td align="center" width="33%">
-      <a href="docs/screenshots/readme/navigation-dark.jpg"><img src="docs/screenshots/readme/navigation-dark.jpg" alt="Postilla account and navigation menu in dark theme" width="220"></a><br>
-      <strong>Navigation · Dark</strong><br><sub>Account drawer and app destinations</sub>
-    </td>
-    <td align="center" width="33%">
-      <a href="docs/screenshots/readme/feed-light.jpg"><img src="docs/screenshots/readme/feed-light.jpg" alt="Postilla home feed in light theme" width="220"></a><br>
+    <td align="center" width="50%">
+      <a href="docs/screenshots/readme/feed-light.jpg"><img src="docs/screenshots/readme/feed-light.jpg" alt="Postilla home feed in light theme" width="240"></a><br>
       <strong>Feed · Light</strong><br><sub>The alternative light appearance</sub>
     </td>
   </tr>
   <tr>
-    <td align="center" width="33%">
-      <a href="docs/screenshots/readme/profile-dark.jpg"><img src="docs/screenshots/readme/profile-dark.jpg" alt="Postilla profile in dark theme" width="220"></a><br>
+    <td align="center" width="50%">
+      <a href="docs/screenshots/readme/profile-dark.jpg"><img src="docs/screenshots/readme/profile-dark.jpg" alt="Postilla profile in dark theme" width="240"></a><br>
       <strong>Profile</strong><br><sub>Identity, posts and personal storefront</sub>
     </td>
-    <td align="center" width="33%">
-      <a href="docs/screenshots/readme/marketplace-dark.jpg"><img src="docs/screenshots/readme/marketplace-dark.jpg" alt="Postilla NIP-99 Marketplace in dark theme" width="220"></a><br>
+    <td align="center" width="50%">
+      <a href="docs/screenshots/readme/marketplace-dark.jpg"><img src="docs/screenshots/readme/marketplace-dark.jpg" alt="Postilla NIP-99 Marketplace in dark theme" width="240"></a><br>
       <strong>Marketplace</strong><br><sub>Browse NIP-99 listings</sub>
-    </td>
-    <td align="center" width="33%">
-      <a href="docs/screenshots/readme/settings-dark.jpg"><img src="docs/screenshots/readme/settings-dark.jpg" alt="Postilla settings in dark theme" width="220"></a><br>
-      <strong>Settings</strong><br><sub>Interface, relays, privacy and more</sub>
     </td>
   </tr>
   <tr>
-    <td align="center" colspan="3">
-      <a href="docs/screenshots/readme/translation-dark.jpg"><img src="docs/screenshots/readme/translation-dark.jpg" alt="Postilla on-device translation settings using Firefox Translation" width="220"></a><br>
+    <td align="center" width="50%">
+      <a href="docs/screenshots/readme/settings-dark.jpg"><img src="docs/screenshots/readme/settings-dark.jpg" alt="Postilla settings in dark theme" width="240"></a><br>
+      <strong>Settings</strong><br><sub>Interface, relays, privacy and more</sub>
+    </td>
+    <td align="center" width="50%">
+      <a href="docs/screenshots/readme/translation-dark.jpg"><img src="docs/screenshots/readme/translation-dark.jpg" alt="Postilla on-device translation settings using Firefox Translation" width="240"></a><br>
       <strong>On-device translation</strong><br><sub>Firefox Translation (Bergamot), with optional DeepL</sub>
     </td>
   </tr>
@@ -134,9 +130,9 @@ Postilla non sostiene di essere migliore di Wisp o Dark Wisp in ogni ambito: i t
 
 ## Funzionalità e protocolli
 
-Feed, profili, hashtag, ricerca, articoli, sondaggi, post multimediali, messaggi cifrati NIP-17 e compatibilità NIP-04, Storie, Marketplace NIP-99, wallet Breez SDK Spark, NWC, Zap, account multipli, firma locale o remota, preferenze relay, controlli per la privacy, Tor opzionale, gruppi NIP-29 e attività live NIP-53.
+Feed, profili, hashtag, ricerca, articoli, sondaggi, post multimediali, messaggi cifrati NIP-17 e compatibilità NIP-04, Storie, Marketplace NIP-99, wallet Breez SDK Spark, NWC, Zap, account multipli, firma locale o remota, preferenze relay, controlli per la privacy, Tor opzionale e attività live NIP-53.
 
-Protocolli principali: NIP-01, 02, 04, 05, 09, 10, 11, 13, 17, 18, 19, 23, 25, 29, 30, 37, 42, 44, 47, 51, 53, 55, 57, 65, 68, 69, 71, 78, 88 e 99, oltre a Blossom e BOLT-11. Il supporto NIP-22 è parziale; la gestione amministrativa NIP-29 non copre tutti i comandi e le notifiche in background per i messaggi NIP-17 sono limitate. Cronologia e consegna dipendono dai relay disponibili.
+Protocolli principali: NIP-01, 02, 04, 05, 09, 10, 11, 13, 17, 18, 19, 23, 25, 30, 37, 42, 44, 47, 51, 53, 55, 57, 65, 68, 69, 71, 78, 88 e 99, oltre a Blossom e BOLT-11. Il supporto NIP-22 è parziale e le notifiche in background per i messaggi NIP-17 sono limitate. Cronologia e consegna dipendono dai relay disponibili.
 
 ## Android, compilazione e licenza
 
