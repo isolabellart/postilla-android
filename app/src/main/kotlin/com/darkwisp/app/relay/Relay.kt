@@ -34,7 +34,7 @@ class Relay(
     private val connectLock = Any()
     @Volatile var isConnected = false
         private set
-    var autoReconnect = true
+    @Volatile var autoReconnect = true
     /** Set to false when app is backgrounded to suppress reconnect attempts. */
     @Volatile var reconnectEnabled = true
     @Volatile var cooldownUntil: Long = 0L

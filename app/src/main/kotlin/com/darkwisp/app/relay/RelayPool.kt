@@ -28,6 +28,13 @@ import okhttp3.OkHttpClient
 import java.util.concurrent.CopyOnWriteArrayList
 
 data class RelayEvent(val event: NostrEvent, val relayUrl: String, val subscriptionId: String)
+
+/** Remove a relay mapping only while it still points at the instance that failed. */
+internal fun <T : Any> removeIfExpectedInstance(
+    relays: java.util.concurrent.ConcurrentHashMap<String, T>,
+    url: String,
+    expected: T
+): Boolean = relays.remove(url, expected)
 data class RelayEoseSignal(val subscriptionId: String, val relayUrl: String)
 data class PublishResult(val relayUrl: String, val eventId: String, val accepted: Boolean, val message: String)
 data class PublishOutcome(val sentCount: Int, val confirmed: Boolean)
@@ -185,6 +192,7 @@ class RelayPool(private var prefs: SharedPreferences? = null) {
         const val MAX_PERSISTENT = 30
         const val MAX_DM_RELAYS = 10
         const val MAX_EPHEMERAL = 20
+        private const val SIGNATURE_CACHE_MAX_WEIGHT_BYTES = 1L * 1024 * 1024
         /** How long publishWithConfirmation waits for the first accepted OK. */
         const val PUBLISH_OK_TIMEOUT_MS = 8000L
         const val COOLDOWN_DOWN_MS = 10 * 60 * 1000L    // 10 min — 5xx, connection failures (ephemeral only)
@@ -199,7 +207,15 @@ class RelayPool(private var prefs: SharedPreferences? = null) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     // NostrEvent equality includes the complete payload and signature, not just the supplied ID.
-    private val signatureVerifier = BoundedVerification<NostrEvent>(scope, verify = NostrEvent::verifySignature)
+    private val signatureVerifier = BoundedVerification<NostrEvent>(
+        scope,
+        cacheSize = 256,
+        // One MiB per worker (four workers): retain small-event verification results,
+        // but do not keep large article/media metadata payloads pinned by the LRU cache.
+        maxCacheWeightBytes = SIGNATURE_CACHE_MAX_WEIGHT_BYTES,
+        cacheWeightOf = ::estimateNostrEventCacheWeightBytes,
+        verify = NostrEvent::verifySignature
+    )
     val subscriptionTracker = SubscriptionTracker()
     private val seenEvents = LruCache<String, Boolean>(10000)
     private val seenLock = Any()
@@ -1375,15 +1391,18 @@ class RelayPool(private var prefs: SharedPreferences? = null) {
     private fun collectRelayFailures(relay: Relay, parentJob: Job) {
         scope.launch(parentJob) {
             relay.failures.collect { failure ->
-                val isEphemeral = ephemeralRelays.containsKey(relay.config.url)
+                val url = relay.config.url
+                // Match by instance, not URL alone: a delayed failure from an evicted
+                // relay must never remove a newer connection created for the same URL.
+                val isEphemeral = ephemeralRelays[url] === relay
                 // Never mark ephemeral relays bad in the health tracker — they're user-initiated
                 // (search, outbox routing) and already have an in-memory cooldown. Persisting them
                 // as bad would silently block search and outbox queries across sessions.
                 if (appIsActive && !isEphemeral) {
                     when {
-                        failure.httpCode == 429 -> healthTracker?.onRateLimitHit(relay.config.url)
+                        failure.httpCode == 429 -> healthTracker?.onRateLimitHit(url)
                         failure.httpCode != null && failure.httpCode in 500..599 ->
-                            healthTracker?.onServerError(relay.config.url, failure.httpCode)
+                            healthTracker?.onServerError(url, failure.httpCode)
                     }
                 }
                 // Only apply cooldowns to ephemeral relays.
@@ -1393,14 +1412,28 @@ class RelayPool(private var prefs: SharedPreferences? = null) {
                     val cooldownMs = cooldownForFailure(failure.httpCode)
                     val until = System.currentTimeMillis() + cooldownMs
                     relay.cooldownUntil = until
-                    relayCooldowns[relay.config.url] = until
-                    ephemeralRelays.remove(relay.config.url)
-                    ephemeralLastUsed.remove(relay.config.url)
-                    relayIndex.remove(relay.config.url)
-                    clearRelayAuthSession(relay.config.url)
-                    Log.d("RelayPool", "Cooldown ${cooldownMs / 1000}s for ephemeral ${relay.config.url} (http=${failure.httpCode})")
+                    relayCooldowns[url] = until
+
+                    // The WebSocket may already have scheduled an auto-reconnect before this
+                    // collector receives the failure. Retire this exact instance and cancel its
+                    // socket/retry/collector lifecycle; leave any replacement for the same URL
+                    // untouched.
+                    val removedFromEphemeral = removeIfExpectedInstance(ephemeralRelays, url, relay)
+                    relay.autoReconnect = false
+                    relay.reconnectEnabled = false
+                    relay.disconnect()
+
+                    if (removedFromEphemeral && removeIfExpectedInstance(relayIndex, url, relay)) {
+                        ephemeralLastUsed.remove(url)
+                        activeSubscriptions.remove(url)
+                        subscriptionTracker.untrackRelay(url)
+                        clearRelayAuthSession(url)
+                    }
+                    if (relayJobs.remove(url, parentJob)) parentJob.cancel()
+
+                    Log.d("RelayPool", "Cooldown ${cooldownMs / 1000}s for ephemeral $url (http=${failure.httpCode}); socket and collector retired")
                 } else {
-                    Log.d("RelayPool", "Failure on persistent relay ${relay.config.url} (http=${failure.httpCode}), will retry in 3s")
+                    Log.d("RelayPool", "Failure on persistent relay $url (http=${failure.httpCode}), will retry in 3s")
                 }
             }
         }
@@ -1837,4 +1870,16 @@ class RelayPool(private var prefs: SharedPreferences? = null) {
         unsupportedCounts.clear()
         _connectedCount.value = 0
     }
+}
+
+private fun estimateNostrEventCacheWeightBytes(event: NostrEvent): Long {
+    var weight = 256L
+    weight += (event.id.length + event.pubkey.length + event.sig.length + event.content.length).toLong() * 2L
+    for (tag in event.tags) {
+        weight += 24L
+        for (value in tag) {
+            weight += 24L + value.length.toLong() * 2L
+        }
+    }
+    return weight
 }
