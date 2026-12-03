@@ -1428,6 +1428,7 @@ class RelayPool(private var prefs: SharedPreferences? = null) {
                         activeSubscriptions.remove(url)
                         subscriptionTracker.untrackRelay(url)
                         clearRelayAuthSession(url)
+                        updateConnectedCount()
                     }
                     if (relayJobs.remove(url, parentJob)) parentJob.cancel()
 
