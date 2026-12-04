@@ -22,6 +22,8 @@ images:
   - ./fastlane/metadata/android/en-US/images/phoneScreenshots/04.jpg
   - ./fastlane/metadata/android/en-US/images/phoneScreenshots/05.jpg
   - ./fastlane/metadata/android/en-US/images/phoneScreenshots/06.jpg
+  - ./fastlane/metadata/android/en-US/images/phoneScreenshots/07.jpg
+  - ./fastlane/metadata/android/en-US/images/phoneScreenshots/08.jpg
 tags:
   - android
   - nostr

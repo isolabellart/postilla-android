@@ -43,37 +43,47 @@ Nostr support includes NIP-01, 02, 04, 05, 09, 10, 11, 13, 17, 18, 19, 23, 25, 3
 
 ## Screenshots
 
-These are original captures from Postilla's native Android application. The gallery scales them for display; each JPG remains an untouched, full-resolution capture. Select an image to open it at full size.
+These are original captures from Postilla's native Android application. The gallery scales them for display; each JPG is kept at its supplied full resolution. Select an image to open it at full size.
 
 <table align="center">
   <tr>
     <td align="center" width="50%">
-      <a href="docs/screenshots/readme/feed-dark.jpg"><img src="docs/screenshots/readme/feed-dark.jpg" alt="Postilla home feed in dark theme" width="240"></a><br>
-      <strong>Feed · Dark</strong><br><sub>Home timeline, Stories and navigation</sub>
+      <a href="docs/screenshots/readme/home.jpg"><img src="docs/screenshots/readme/home.jpg" alt="Postilla home feed in dark theme" width="240"></a><br>
+      <strong>Home · Dark</strong><br><sub>Home feed, Stories and the unified section navigation</sub>
     </td>
     <td align="center" width="50%">
-      <a href="docs/screenshots/readme/feed-light.jpg"><img src="docs/screenshots/readme/feed-light.jpg" alt="Postilla home feed in light theme" width="240"></a><br>
-      <strong>Feed · Light</strong><br><sub>The alternative light appearance</sub>
+      <a href="docs/screenshots/readme/marketplace.jpg"><img src="docs/screenshots/readme/marketplace.jpg" alt="Postilla NIP-99 Marketplace in dark theme" width="240"></a><br>
+      <strong>Marketplace · Dark</strong><br><sub>Browse NIP-99 listings and seller information</sub>
     </td>
   </tr>
   <tr>
     <td align="center" width="50%">
-      <a href="docs/screenshots/readme/profile-dark.jpg"><img src="docs/screenshots/readme/profile-dark.jpg" alt="Postilla profile in dark theme" width="240"></a><br>
-      <strong>Profile</strong><br><sub>Identity, posts and personal storefront</sub>
+      <a href="docs/screenshots/readme/chat.jpg"><img src="docs/screenshots/readme/chat.jpg" alt="Postilla private conversations in dark theme" width="240"></a><br>
+      <strong>Chat · Dark</strong><br><sub>Private and classic conversations</sub>
     </td>
     <td align="center" width="50%">
-      <a href="docs/screenshots/readme/marketplace-dark.jpg"><img src="docs/screenshots/readme/marketplace-dark.jpg" alt="Postilla NIP-99 Marketplace in dark theme" width="240"></a><br>
-      <strong>Marketplace</strong><br><sub>Browse NIP-99 listings</sub>
+      <a href="docs/screenshots/readme/notifiche.jpg"><img src="docs/screenshots/readme/notifiche.jpg" alt="Postilla notifications in dark theme" width="240"></a><br>
+      <strong>Notifications · Dark</strong><br><sub>Activity, reactions and account notifications</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <a href="docs/screenshots/readme/wallet.jpg"><img src="docs/screenshots/readme/wallet.jpg" alt="Postilla Lightning wallet in dark theme" width="240"></a><br>
+      <strong>Wallet · Dark</strong><br><sub>Lightning balance, payments and transaction activity</sub>
+    </td>
+    <td align="center" width="50%">
+      <a href="docs/screenshots/readme/profile-dark.jpg"><img src="docs/screenshots/readme/profile-dark.jpg" alt="Postilla profile in dark theme" width="240"></a><br>
+      <strong>Profile · Dark</strong><br><sub>Identity, posts and personal storefront</sub>
     </td>
   </tr>
   <tr>
     <td align="center" width="50%">
       <a href="docs/screenshots/readme/settings-dark.jpg"><img src="docs/screenshots/readme/settings-dark.jpg" alt="Postilla settings in dark theme" width="240"></a><br>
-      <strong>Settings</strong><br><sub>Interface, relays, privacy and more</sub>
+      <strong>Settings · Dark</strong><br><sub>Interface, relays, privacy and app preferences</sub>
     </td>
     <td align="center" width="50%">
-      <a href="docs/screenshots/readme/translation-dark.jpg"><img src="docs/screenshots/readme/translation-dark.jpg" alt="Postilla on-device translation settings using Firefox Translation" width="240"></a><br>
-      <strong>On-device translation</strong><br><sub>Firefox Translation (Bergamot), with optional DeepL</sub>
+      <a href="docs/screenshots/readme/translation-dark.jpg"><img src="docs/screenshots/readme/translation-dark.jpg" alt="Postilla translation settings in dark theme" width="240"></a><br>
+      <strong>Translations · Dark</strong><br><sub>On-device translation and language settings</sub>
     </td>
   </tr>
 </table>
