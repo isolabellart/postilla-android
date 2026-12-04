@@ -1649,7 +1649,7 @@ private fun ReferencedNotePostCard(
     eventId: String,
     params: NotifPostCardParams,
     relayHints: List<String> = emptyList(),
-    onStoryClick: (String) -> Unit
+    onStoryClick: (String) -> Unit = {}
 ) {
     val eventRepo = params.eventRepo ?: return
 
