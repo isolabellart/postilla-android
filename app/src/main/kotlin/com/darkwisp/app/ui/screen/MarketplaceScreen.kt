@@ -90,6 +90,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -396,7 +397,12 @@ fun MarketplaceScreen(
             TopAppBar(
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.Storefront, contentDescription = null)
+                        Icon(
+                            Icons.Outlined.Storefront,
+                            contentDescription = null,
+                            modifier = Modifier.size(24.dp),
+                            tint = MaterialTheme.colorScheme.primary
+                        )
                         Spacer(Modifier.width(10.dp))
                         Text(
                             if (sellerPubkey != null) storefrontDisplayName?.takeIf { it.isNotBlank() }?.let {
@@ -427,7 +433,10 @@ fun MarketplaceScreen(
                             Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.marketplace_refresh))
                         }
                     }
-                }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface
+                )
             )
         },
         floatingActionButton = {
