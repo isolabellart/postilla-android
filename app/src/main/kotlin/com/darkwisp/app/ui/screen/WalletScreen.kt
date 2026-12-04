@@ -166,6 +166,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import com.darkwisp.app.ui.theme.WispThemeColors
+import com.darkwisp.app.ui.theme.PostillaPalette
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
@@ -294,12 +296,12 @@ fun WalletScreen(
                             Icon(
                                 Icons.Outlined.AccountBalanceWallet,
                                 contentDescription = null,
-                                modifier = Modifier.size(22.dp),
+                                modifier = Modifier.size(24.dp),
                                 tint = MaterialTheme.colorScheme.primary
                             )
                             Text(
                                 stringResource(R.string.title_wallet),
-                                style = MaterialTheme.typography.titleMedium
+                                style = MaterialTheme.typography.titleLarge
                             )
                         }
                     },
@@ -313,7 +315,7 @@ fun WalletScreen(
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.background
+                        containerColor = MaterialTheme.colorScheme.surface
                     )
                 )
             }
@@ -1345,7 +1347,7 @@ private fun WalletHomeContent(
         // Shared Postilla header treatment; keep the active wallet provider visible as secondary context.
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            color = MaterialTheme.colorScheme.background,
+            color = MaterialTheme.colorScheme.surface,
             shape = RoundedCornerShape(18.dp)
         ) {
             Row(
@@ -1363,13 +1365,13 @@ private fun WalletHomeContent(
                         Icon(
                             Icons.Outlined.AccountBalanceWallet,
                             contentDescription = null,
-                            modifier = Modifier.size(22.dp),
+                            modifier = Modifier.size(24.dp),
                             tint = MaterialTheme.colorScheme.primary
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
                             stringResource(R.string.title_wallet),
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.SemiBold
                         )
                     }
@@ -1824,45 +1826,91 @@ private fun WalletHomeContent(
             }
         }
 
-        // Wallet actions use the same compact icon-and-caption language as Marketplace tabs.
+        // Fixed bottom actions restored to the original large Send / QR / Receive layout.
+        val actionAccent = MaterialTheme.colorScheme.primary
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .padding(top = 12.dp, bottom = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            PostillaNavigationTab(
+            WalletActionButton(
+                icon = Icons.Default.ArrowUpward,
                 label = stringResource(R.string.wallet_send),
-                selected = false,
-                isAction = true,
+                tint = PostillaPalette.OrangeDark,
+                highlighted = true,
                 modifier = Modifier.weight(1f),
                 onClick = onSend
+            )
+            Surface(
+                modifier = Modifier
+                    .size(58.dp)
+                    .clickable(role = Role.Button, onClick = onScanQR),
+                shape = RoundedCornerShape(15.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                border = BorderStroke(1.5.dp, actionAccent.copy(alpha = 0.9f)),
+                contentColor = actionAccent
             ) {
-                Icon(Icons.Default.ArrowUpward, contentDescription = null,
-                    modifier = Modifier.size(22.dp), tint = accent)
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        Icons.Default.QrCode,
+                        contentDescription = stringResource(R.string.wallet_scan_qr_code),
+                        tint = actionAccent,
+                        modifier = Modifier.size(27.dp)
+                    )
+                }
             }
-            PostillaNavigationTab(
-                label = stringResource(R.string.wallet_scan_qr_code),
-                selected = false,
-                isAction = true,
-                modifier = Modifier.weight(1f),
-                onClick = onScanQR
-            ) {
-                Icon(Icons.Default.QrCode, contentDescription = null,
-                    modifier = Modifier.size(22.dp), tint = accent)
-            }
-            PostillaNavigationTab(
+            WalletActionButton(
+                icon = Icons.Default.ArrowDownward,
                 label = stringResource(R.string.wallet_receive),
-                selected = false,
-                isAction = true,
+                tint = actionAccent,
+                highlighted = false,
                 modifier = Modifier.weight(1f),
                 onClick = onReceive
-            ) {
-                Icon(Icons.Default.ArrowDownward, contentDescription = null,
-                    modifier = Modifier.size(22.dp), tint = accent)
-            }
+            )
+        }
+    }
+}
+
+@Composable
+private fun WalletActionButton(
+    icon: ImageVector,
+    label: String,
+    tint: Color,
+    highlighted: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Surface(
+        modifier = modifier
+            .height(56.dp)
+            .clickable(role = Role.Button, onClick = onClick),
+        shape = RoundedCornerShape(16.dp),
+        color = if (highlighted) tint else MaterialTheme.colorScheme.surfaceVariant,
+        contentColor = if (highlighted) Color.White else MaterialTheme.colorScheme.onSurface,
+        border = if (highlighted) null else BorderStroke(1.dp, tint.copy(alpha = 0.8f)),
+        shadowElevation = if (highlighted) 3.dp else 0.dp
+    ) {
+        Row(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                icon,
+                contentDescription = null,
+                modifier = Modifier.size(21.dp),
+                tint = if (highlighted) Color.White else tint
+            )
+            Spacer(Modifier.width(9.dp))
+            Text(
+                label,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = if (highlighted) Color.White else MaterialTheme.colorScheme.onSurface
+            )
         }
     }
 }
