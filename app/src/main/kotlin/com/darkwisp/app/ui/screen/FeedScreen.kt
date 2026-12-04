@@ -156,7 +156,8 @@ import androidx.compose.material.icons.automirrored.outlined.Reply
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.automirrored.outlined.Article
 import androidx.compose.material.icons.outlined.CurrencyBitcoin
-import androidx.compose.material.icons.outlined.Dashboard
+import androidx.compose.material.icons.outlined.FormatListBulleted
+import androidx.compose.material.icons.outlined.WifiTethering
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.HowToVote
 import androidx.compose.material.icons.outlined.MenuBook
@@ -1147,12 +1148,13 @@ fun FeedScreen(
         Scaffold(
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             topBar = {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .windowInsetsPadding(WindowInsets.statusBars)
-                        .background(MaterialTheme.colorScheme.surface)
-                ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.surface)
+                            .windowInsetsPadding(WindowInsets.statusBars)
+                    ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1315,6 +1317,7 @@ fun FeedScreen(
                             }
                         }
                     }
+                    }
 
                     AnimatedVisibility(visible = !autoHideFeedChrome || feedChromeVisible) {
                     Row(
@@ -1374,7 +1377,7 @@ fun FeedScreen(
                                 )
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.tab_relay)) },
-                                    leadingIcon = { Icon(Icons.Outlined.Hub, contentDescription = null) },
+                                    leadingIcon = { Icon(Icons.Outlined.WifiTethering, contentDescription = null) },
                                     onClick = {
                                         showFeedTypeDropdown = false
                                         showRelayPicker = true
@@ -1385,7 +1388,7 @@ fun FeedScreen(
                                 )
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.tab_list)) },
-                                    leadingIcon = { Icon(Icons.Outlined.Dashboard, contentDescription = null) },
+                                    leadingIcon = { Icon(Icons.Outlined.FormatListBulleted, contentDescription = null) },
                                     onClick = {
                                         showFeedTypeDropdown = false
                                         showListPicker = true
