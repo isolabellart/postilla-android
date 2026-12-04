@@ -1338,22 +1338,20 @@ private fun WalletHomeContent(
     val balanceMutedColor = if (isDarkTheme) Color(0xFFBDBDBD) else MaterialTheme.colorScheme.onSurfaceVariant
 
     Column(
-        modifier = modifier
-            .fillMaxSize()
-            .statusBarsPadding()
-            .padding(horizontal = 16.dp),
+        modifier = modifier.fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Shared Postilla header treatment; keep the active wallet provider visible as secondary context.
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            color = MaterialTheme.colorScheme.surface,
-            shape = RoundedCornerShape(18.dp)
+        // Full-width raised section header, extending behind the system status bar.
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surface)
+                .statusBarsPadding()
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                    .padding(horizontal = 24.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -1450,6 +1448,13 @@ private fun WalletHomeContent(
             }
         }
 
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight()
+                .padding(horizontal = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
         // ── Banner row ──────────────────────────────────────────────
         if (walletMode == WalletMode.SPARK && backupMissing) {
             Card(
@@ -1870,6 +1875,7 @@ private fun WalletHomeContent(
                 modifier = Modifier.weight(1f),
                 onClick = onReceive
             )
+        }
         }
     }
 }
