@@ -170,7 +170,9 @@ fun StoryRail(
 
     Column(modifier = Modifier.fillMaxWidth()) {
         LazyRow(
-            modifier = Modifier.heightIn(min = 64.dp),
+            modifier = Modifier
+                .padding(top = 8.dp)
+                .heightIn(min = 56.dp),
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically
