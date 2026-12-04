@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.outlined.AlternateEmail
 import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.VisibilityOff
@@ -132,6 +133,10 @@ import androidx.compose.foundation.layout.heightIn
 import com.darkwisp.app.nostr.Nip19
 import com.darkwisp.app.repo.MentionCandidate
 import com.darkwisp.app.ui.component.ProfilePicture
+import com.darkwisp.app.ui.component.PostillaNavigationTab
+import com.darkwisp.app.ui.component.horizontalSectionSwipe
+import android.view.HapticFeedbackConstants
+import androidx.compose.ui.platform.LocalView
 import com.darkwisp.app.ui.theme.WispThemeColors
 import com.darkwisp.app.viewmodel.NotificationFilter
 import com.darkwisp.app.viewmodel.NotificationsViewModel
@@ -206,6 +211,25 @@ fun NotificationsScreen(
     val listState = rememberLazyListState()
     var showFilterSheet by remember { mutableStateOf(false) }
     val profileVersion = eventRepo?.profileVersion?.collectAsState()?.value ?: 0
+    val notificationSwipeFilters = remember {
+        listOf(
+            NotificationFilter.REPLIES,
+            NotificationFilter.REACTIONS,
+            NotificationFilter.ZAPS,
+            NotificationFilter.REPOSTS,
+            NotificationFilter.MENTIONS,
+            NotificationFilter.DMS
+        )
+    }
+    val allNotificationFiltersEnabled =
+        enabledTypes == NotificationFilter.entries.toSet() && chatRoomsEnabled
+    val selectedNotificationSwipeIndex = when {
+        allNotificationFiltersEnabled -> 0
+        enabledTypes.size == 1 -> notificationSwipeFilters.indexOf(enabledTypes.single())
+            .takeIf { it >= 0 }?.plus(1) ?: -1
+        else -> -1
+    }
+    val notificationSwipeHapticView = LocalView.current
 
     // Row expansion lives on the view model, which resolves each row against
     // the current feed style — expanded-by-default, or the one-at-a-time
@@ -319,6 +343,13 @@ fun NotificationsScreen(
             TopAppBar(
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            Icons.Outlined.Notifications,
+                            contentDescription = null,
+                            modifier = Modifier.size(22.dp),
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(Modifier.width(8.dp))
                         Text(
                             stringResource(R.string.nav_notifications),
                             style = MaterialTheme.typography.titleMedium,
@@ -381,6 +412,20 @@ fun NotificationsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .horizontalSectionSwipe(
+                    selectedIndex = selectedNotificationSwipeIndex,
+                    itemCount = notificationSwipeFilters.size + 1,
+                    onSelectionChanged = { index ->
+                        if (index == 0) {
+                            viewModel.enableAll()
+                        } else {
+                            notificationSwipeFilters.getOrNull(index - 1)?.let(viewModel::isolateType)
+                        }
+                    },
+                    onHaptic = {
+                        notificationSwipeHapticView.performHapticFeedback(HapticFeedbackConstants.TEXT_HANDLE_MOVE)
+                    }
+                )
         ) {
         if (notifications.isEmpty()) {
             Column(
@@ -406,6 +451,8 @@ fun NotificationsScreen(
                     DailySummaryBar(
                         summary = summary,
                         enabledTypes = enabledTypes,
+                        allEnabled = allNotificationFiltersEnabled,
+                        onEnableAll = { viewModel.enableAll() },
                         onFilterSelect = { filter ->
                             if (enabledTypes == setOf(filter)) {
                                 viewModel.enableAll()
@@ -2306,9 +2353,14 @@ private fun actionText(item: FlatNotificationItem): String = when (item.type) {
 private fun DailySummaryBar(
     summary: NotificationSummary,
     enabledTypes: Set<NotificationFilter> = emptySet(),
+    allEnabled: Boolean = false,
+    onEnableAll: () -> Unit = {},
     onFilterSelect: (NotificationFilter) -> Unit = {}
 ) {
-    val isFiltered = enabledTypes.size == 1
+    val context = LocalContext.current
+    val zapLabel = com.darkwisp.app.ui.util.AmountFormatter.formatShort(summary.zapSats, context)
+    val fiatMode = com.darkwisp.app.ui.util.isFiatMode()
+    val useZapBolt = com.darkwisp.app.ui.util.useBoltIcon()
     Surface(
         color = MaterialTheme.colorScheme.surfaceVariant,
         modifier = Modifier.fillMaxWidth()
@@ -2316,97 +2368,90 @@ private fun DailySummaryBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
+                .padding(horizontal = 5.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(1.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            SummaryStat(Icons.Outlined.ChatBubbleOutline, summary.replyCount.toString(),
-                active = isFiltered && NotificationFilter.REPLIES in enabledTypes,
-                onClick = { onFilterSelect(NotificationFilter.REPLIES) })
-            SummaryStat(Icons.Outlined.FavoriteBorder, summary.reactionCount.toString(),
-                active = isFiltered && NotificationFilter.REACTIONS in enabledTypes,
-                onClick = { onFilterSelect(NotificationFilter.REACTIONS) })
-            run {
-                val useZapBolt = com.darkwisp.app.ui.util.useBoltIcon()
-                val fiatMode = com.darkwisp.app.ui.util.isFiatMode()
-                val zapActive = isFiltered && NotificationFilter.ZAPS in enabledTypes
-                val zapCtx = LocalContext.current
-                val zapLabel = com.darkwisp.app.ui.util.AmountFormatter.formatShort(summary.zapSats, zapCtx)
-                if (fiatMode) {
-                    SummaryStatPainter(painterResource(R.drawable.ic_coin_stack), zapLabel,
-                        active = zapActive, onClick = { onFilterSelect(NotificationFilter.ZAPS) })
-                } else if (useZapBolt) {
-                    SummaryStatPainter(painterResource(R.drawable.ic_bolt), zapLabel,
-                        active = zapActive, onClick = { onFilterSelect(NotificationFilter.ZAPS) })
-                } else {
-                    SummaryStat(Icons.Outlined.CurrencyBitcoin, zapLabel,
-                        active = zapActive, onClick = { onFilterSelect(NotificationFilter.ZAPS) })
+            PostillaNavigationTab(
+                label = stringResource(R.string.tab_all),
+                selected = allEnabled,
+                modifier = Modifier.weight(1f),
+                onClick = onEnableAll
+            ) {
+                Icon(
+                    Icons.Outlined.Notifications,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            }
+            PostillaNavigationTab(
+                label = stringResource(NotificationFilter.REPLIES.labelResId),
+                value = summary.replyCount.toString(),
+                selected = enabledTypes == setOf(NotificationFilter.REPLIES),
+                modifier = Modifier.weight(1f),
+                onClick = { onFilterSelect(NotificationFilter.REPLIES) }
+            ) {
+                Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = null,
+                    modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+            }
+            PostillaNavigationTab(
+                label = stringResource(NotificationFilter.REACTIONS.labelResId),
+                value = summary.reactionCount.toString(),
+                selected = enabledTypes == setOf(NotificationFilter.REACTIONS),
+                modifier = Modifier.weight(1f),
+                onClick = { onFilterSelect(NotificationFilter.REACTIONS) }
+            ) {
+                Icon(Icons.Outlined.FavoriteBorder, contentDescription = null,
+                    modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+            }
+            PostillaNavigationTab(
+                label = stringResource(NotificationFilter.ZAPS.labelResId),
+                value = zapLabel,
+                selected = enabledTypes == setOf(NotificationFilter.ZAPS),
+                modifier = Modifier.weight(1f),
+                onClick = { onFilterSelect(NotificationFilter.ZAPS) }
+            ) {
+                when {
+                    fiatMode -> Icon(painterResource(R.drawable.ic_coin_stack), contentDescription = null,
+                        modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                    useZapBolt -> Icon(painterResource(R.drawable.ic_bolt), contentDescription = null,
+                        modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                    else -> Icon(Icons.Outlined.CurrencyBitcoin, contentDescription = null,
+                        modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
                 }
             }
-            SummaryStat(Icons.Outlined.Repeat, summary.repostCount.toString(),
-                active = isFiltered && NotificationFilter.REPOSTS in enabledTypes,
-                onClick = { onFilterSelect(NotificationFilter.REPOSTS) })
-            SummaryStat(Icons.Outlined.AlternateEmail, (summary.mentionCount + summary.quoteCount).toString(),
-                active = isFiltered && NotificationFilter.MENTIONS in enabledTypes,
-                onClick = { onFilterSelect(NotificationFilter.MENTIONS) })
-            SummaryStat(Icons.Outlined.MailOutline, summary.dmCount.toString(),
-                active = isFiltered && NotificationFilter.DMS in enabledTypes,
-                onClick = { onFilterSelect(NotificationFilter.DMS) })
+            PostillaNavigationTab(
+                label = stringResource(NotificationFilter.REPOSTS.labelResId),
+                value = summary.repostCount.toString(),
+                selected = enabledTypes == setOf(NotificationFilter.REPOSTS),
+                modifier = Modifier.weight(1f),
+                onClick = { onFilterSelect(NotificationFilter.REPOSTS) }
+            ) {
+                Icon(Icons.Outlined.Repeat, contentDescription = null,
+                    modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+            }
+            PostillaNavigationTab(
+                label = stringResource(NotificationFilter.MENTIONS.labelResId),
+                value = (summary.mentionCount + summary.quoteCount).toString(),
+                selected = enabledTypes == setOf(NotificationFilter.MENTIONS),
+                modifier = Modifier.weight(1f),
+                onClick = { onFilterSelect(NotificationFilter.MENTIONS) }
+            ) {
+                Icon(Icons.Outlined.AlternateEmail, contentDescription = null,
+                    modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+            }
+            PostillaNavigationTab(
+                label = stringResource(NotificationFilter.DMS.labelResId),
+                value = summary.dmCount.toString(),
+                selected = enabledTypes == setOf(NotificationFilter.DMS),
+                modifier = Modifier.weight(1f),
+                onClick = { onFilterSelect(NotificationFilter.DMS) }
+            ) {
+                Icon(Icons.Outlined.MailOutline, contentDescription = null,
+                    modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+            }
         }
-    }
-}
-
-@Composable
-private fun SummaryStat(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    value: String,
-    active: Boolean = false,
-    onClick: () -> Unit = {}
-) {
-    val tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick)
-            .then(
-                if (active) Modifier.background(
-                    MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                    RoundedCornerShape(8.dp)
-                ) else Modifier
-            )
-            .padding(horizontal = 6.dp, vertical = 4.dp)
-    ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp), tint = tint)
-        Spacer(Modifier.width(4.dp))
-        Text(text = value, style = MaterialTheme.typography.bodyLarge, color = tint)
-    }
-}
-
-@Composable
-private fun SummaryStatPainter(
-    icon: androidx.compose.ui.graphics.painter.Painter,
-    value: String,
-    active: Boolean = false,
-    onClick: () -> Unit = {}
-) {
-    val tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick)
-            .then(
-                if (active) Modifier.background(
-                    MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                    RoundedCornerShape(8.dp)
-                ) else Modifier
-            )
-            .padding(horizontal = 6.dp, vertical = 4.dp)
-    ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp), tint = tint)
-        Spacer(Modifier.width(4.dp))
-        Text(text = value, style = MaterialTheme.typography.bodyLarge, color = tint)
     }
 }
 

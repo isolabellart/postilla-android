@@ -32,10 +32,10 @@ android {
         applicationId = baseApplicationId
         minSdk = 26
         targetSdk = 35
-        // Postilla 2.0.11: staging validation of thread reply layout and bottom navigation insets.
+        // Postilla 2.0.12: unified section navigation and Marketplace visual language.
         // Staging preview validation only; this does not publish a release.
-        versionCode = 211
-        versionName = "2.0.11"
+        versionCode = 212
+        versionName = "2.0.12"
         resValue("string", "app_name", "Postilla")
 
         ndk {

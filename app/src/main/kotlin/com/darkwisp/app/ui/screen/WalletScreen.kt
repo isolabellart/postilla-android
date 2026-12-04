@@ -130,6 +130,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import com.darkwisp.app.ui.component.WithdrawOnchainSheet
+import com.darkwisp.app.ui.component.PostillaNavigationTab
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -285,7 +286,23 @@ fun WalletScreen(
         topBar = {
             if (!hideAppBar) {
                 TopAppBar(
-                    title = { Text(stringResource(R.string.title_wallet)) },
+                    title = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                Icons.Outlined.AccountBalanceWallet,
+                                contentDescription = null,
+                                modifier = Modifier.size(22.dp),
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                stringResource(R.string.title_wallet),
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                        }
+                    },
                     navigationIcon = {
                         IconButton(onClick = {
                             if (!viewModel.navigateBack()) {
@@ -1325,85 +1342,106 @@ private fun WalletHomeContent(
             .padding(horizontal = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // ── Top bar ─────────────────────────────────────────────────
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+        // Shared Postilla header treatment; keep the active wallet provider visible as secondary context.
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            color = MaterialTheme.colorScheme.background,
+            shape = RoundedCornerShape(18.dp)
         ) {
-            if (walletMode == WalletMode.SPARK) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Image(
-                        painter = painterResource(R.drawable.ic_spark_wordmark),
-                        contentDescription = "Spark",
-                        modifier = Modifier.height(18.dp),
-                        colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(
-                            MaterialTheme.colorScheme.onSurface
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            Icons.Outlined.AccountBalanceWallet,
+                            contentDescription = null,
+                            modifier = Modifier.size(22.dp),
+                            tint = MaterialTheme.colorScheme.primary
                         )
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        "+",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Image(
-                        painter = painterResource(R.drawable.ic_breez_logo),
-                        contentDescription = "Breez",
-                        modifier = Modifier.height(16.dp),
-                        colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(
-                            MaterialTheme.colorScheme.onSurface
-                        )
-                    )
-                }
-            } else {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    // Native NWC brand colors — no colorFilter so the
-                    // baked-in palette renders.
-                    Image(
-                        painter = painterResource(R.drawable.ic_nwc_logo),
-                        contentDescription = "NWC",
-                        modifier = Modifier.height(22.dp)
-                    )
-                    if (!nwcNodeAlias.isNullOrBlank()) {
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            nwcNodeAlias,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            stringResource(R.string.title_wallet),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (walletMode == WalletMode.SPARK) {
+                            Image(
+                                painter = painterResource(R.drawable.ic_spark_wordmark),
+                                contentDescription = "Spark",
+                                modifier = Modifier.height(16.dp),
+                                colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(
+                                    MaterialTheme.colorScheme.onSurface
+                                )
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                "+",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Image(
+                                painter = painterResource(R.drawable.ic_breez_logo),
+                                contentDescription = "Breez",
+                                modifier = Modifier.height(14.dp),
+                                colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(
+                                    MaterialTheme.colorScheme.onSurface
+                                )
+                            )
+                        } else {
+                            Image(
+                                painter = painterResource(R.drawable.ic_nwc_logo),
+                                contentDescription = "NWC",
+                                modifier = Modifier.height(18.dp)
+                            )
+                            if (!nwcNodeAlias.isNullOrBlank()) {
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    nwcNodeAlias,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
                 }
-            }
 
-            Row {
-                IconButton(onClick = onRefresh) {
-                    Icon(
-                        Icons.Default.Refresh,
-                        contentDescription = stringResource(R.string.cd_refresh_balance),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                IconButton(onClick = onSettings) {
-                    Box {
+                Row {
+                    IconButton(onClick = onRefresh) {
                         Icon(
-                            Icons.Default.Settings,
-                            contentDescription = "Settings",
+                            Icons.Default.Refresh,
+                            contentDescription = stringResource(R.string.cd_refresh_balance),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        if (showSettingsAlert) {
-                            Box(
-                                modifier = Modifier
-                                    .size(8.dp)
-                                    .background(Color(0xFFD32F2F), CircleShape)
-                                    .align(Alignment.TopEnd)
+                    }
+                    IconButton(onClick = onSettings) {
+                        Box {
+                            Icon(
+                                Icons.Default.Settings,
+                                contentDescription = "Settings",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            if (showSettingsAlert) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .background(Color(0xFFD32F2F), CircleShape)
+                                        .align(Alignment.TopEnd)
+                                )
+                            }
                         }
                     }
                 }
@@ -1786,90 +1824,42 @@ private fun WalletHomeContent(
             }
         }
 
-        // ── Fixed bottom actions: Send / QR scan / Receive ───────────
+        // Wallet actions use the same compact icon-and-caption language as Marketplace tabs.
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .padding(top = 12.dp, bottom = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            WalletActionButton(
-                icon = Icons.Default.ArrowUpward,
+            PostillaNavigationTab(
                 label = stringResource(R.string.wallet_send),
-                tint = accent,
-                highlighted = true,
+                selected = false,
                 modifier = Modifier.weight(1f),
                 onClick = onSend
-            )
-            Surface(
-                modifier = Modifier
-                    .size(58.dp)
-                    .clickable(onClick = onScanQR),
-                shape = RoundedCornerShape(15.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                border = BorderStroke(1.5.dp, accent.copy(alpha = 0.9f)),
-                contentColor = accent
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        Icons.Default.QrCode,
-                        contentDescription = stringResource(R.string.wallet_scan_qr_code),
-                        tint = accent,
-                        modifier = Modifier.size(27.dp)
-                    )
-                }
+                Icon(Icons.Default.ArrowUpward, contentDescription = null,
+                    modifier = Modifier.size(22.dp), tint = accent)
             }
-            WalletActionButton(
-                icon = Icons.Default.ArrowDownward,
+            PostillaNavigationTab(
+                label = stringResource(R.string.wallet_scan_qr_code),
+                selected = false,
+                modifier = Modifier.weight(1f),
+                onClick = onScanQR
+            ) {
+                Icon(Icons.Default.QrCode, contentDescription = null,
+                    modifier = Modifier.size(22.dp), tint = accent)
+            }
+            PostillaNavigationTab(
                 label = stringResource(R.string.wallet_receive),
-                tint = accent,
-                highlighted = false,
+                selected = false,
                 modifier = Modifier.weight(1f),
                 onClick = onReceive
-            )
-        }
-    }
-}
-
-@Composable
-private fun WalletActionButton(
-    icon: ImageVector,
-    label: String,
-    tint: Color,
-    highlighted: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    Surface(
-        modifier = modifier
-            .height(56.dp)
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(16.dp),
-        color = if (highlighted) tint else MaterialTheme.colorScheme.surfaceVariant,
-        contentColor = if (highlighted) Color.White else MaterialTheme.colorScheme.onSurface,
-        border = if (highlighted) null else BorderStroke(1.dp, tint.copy(alpha = 0.8f)),
-        shadowElevation = if (highlighted) 3.dp else 0.dp
-    ) {
-        Row(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
-        ) {
-            Icon(
-                icon,
-                contentDescription = null,
-                modifier = Modifier.size(21.dp),
-                tint = if (highlighted) Color.White else tint
-            )
-            Spacer(Modifier.width(9.dp))
-            Text(
-                label,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = if (highlighted) Color.White else MaterialTheme.colorScheme.onSurface
-            )
+            ) {
+                Icon(Icons.Default.ArrowDownward, contentDescription = null,
+                    modifier = Modifier.size(22.dp), tint = accent)
+            }
         }
     }
 }

@@ -4,6 +4,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import com.darkwisp.app.ui.component.horizontalSectionSwipe
+import com.darkwisp.app.ui.component.PostillaNavigationTab
+import android.view.HapticFeedbackConstants
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -31,6 +35,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.GroupAdd
+import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.MailOutline
 import androidx.compose.material.icons.outlined.Notifications
@@ -102,6 +107,7 @@ fun DmListScreen(
 
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
+    val swipeHapticView = LocalView.current
     val hiddenPrefs = remember(context) { context.getSharedPreferences("wisp_settings", android.content.Context.MODE_PRIVATE) }
     val hiddenPrefKey = "hidden_dm_conversations_${userPubkey ?: "default"}"
     var hiddenConversationKeys by remember(userPubkey) { mutableStateOf(emptySet<String>()) }
@@ -138,7 +144,23 @@ fun DmListScreen(
                             placeholder = { Text(stringResource(R.string.dm_search_hint)) },
                             modifier = Modifier.fillMaxWidth()
                         )
-                    } else Text(stringResource(R.string.title_chat))
+                    } else {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                Icons.Outlined.Forum,
+                                contentDescription = null,
+                                modifier = Modifier.size(22.dp),
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                stringResource(R.string.title_chat),
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                        }
+                    }
                 },
                 navigationIcon = {
                     if (onBack != null) {
@@ -213,48 +235,51 @@ onClick = {
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .pointerInput(selectedTab, legacyDmEnabled) {
-                    var drag = 0f
-                    detectHorizontalDragGestures(
-                        onHorizontalDrag = { _, amount -> drag += amount },
-                        onDragEnd = {
-                            val tabs = if (legacyDmEnabled) listOf("private", "classic") else listOf("private")
-                            val index = tabs.indexOf(selectedTab).coerceAtLeast(0)
-                            if (drag < -70f && index < tabs.lastIndex) selectedTab = tabs[index + 1]
-                            if (drag > 70f && index > 0) selectedTab = tabs[index - 1]
-                            drag = 0f
-                        },
-                        onDragCancel = { drag = 0f }
-                    )
-                }
-        ) {
-            val selectedTabIndex = when (selectedTab) {
-                "private" -> 0
-                "classic" -> 1
-                else -> 0
-            }
-            TabRow(selectedTabIndex = selectedTabIndex) {
-                Tab(
-                    selected = selectedTab == "private",
-                    onClick = { selectedTab = "private" },
-                    text = {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Icon(Icons.Outlined.Lock, contentDescription = null, modifier = Modifier.size(17.dp))
-                            Text(stringResource(R.string.tab_dm_private), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
+                .horizontalSectionSwipe(
+                    selectedIndex = if (selectedTab == "classic") 1 else 0,
+                    itemCount = if (legacyDmEnabled) 2 else 1,
+                    onSelectionChanged = { index ->
+                        selectedTab = if (index == 1) "classic" else "private"
+                    },
+                    onHaptic = {
+                        swipeHapticView.performHapticFeedback(HapticFeedbackConstants.TEXT_HANDLE_MOVE)
                     }
                 )
-                if (legacyDmEnabled) {
-                    Tab(
-                        selected = selectedTab == "classic",
-                        onClick = { selectedTab = "classic" },
-                        text = {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                Icon(Icons.Outlined.MailOutline, contentDescription = null, modifier = Modifier.size(17.dp))
-                                Text(stringResource(R.string.tab_dm_classic), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
+        ) {{
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                PostillaNavigationTab(
+                    label = stringResource(R.string.tab_dm_private),
+                    selected = selectedTab == "private",
+                    modifier = Modifier.weight(1f),
+                    onClick = { selectedTab = "private" }
+                ) {
+                    Icon(
+                        Icons.Outlined.Lock,
+                        contentDescription = null,
+                        modifier = Modifier.size(22.dp),
+                        tint = MaterialTheme.colorScheme.primary
                     )
+                }
+                if (legacyDmEnabled) {
+                    PostillaNavigationTab(
+                        label = stringResource(R.string.tab_dm_classic),
+                        selected = selectedTab == "classic",
+                        modifier = Modifier.weight(1f),
+                        onClick = { selectedTab = "classic" }
+                    ) {
+                        Icon(
+                            Icons.Outlined.MailOutline,
+                            contentDescription = null,
+                            modifier = Modifier.size(22.dp),
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
                 }
             }
 

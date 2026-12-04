@@ -9,6 +9,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import com.darkwisp.app.ui.component.horizontalSectionSwipe
+import com.darkwisp.app.ui.component.PostillaNavigationTab
 import android.view.HapticFeedbackConstants
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.foundation.background
@@ -1319,7 +1320,7 @@ fun FeedScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(76.dp)
+                            .height(64.dp)
                             .padding(horizontal = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(0.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -4113,15 +4114,13 @@ private fun PostillaFeedModeTab(
         MaterialTheme.colorScheme.onSurfaceVariant
     }
 
-    Column(
-        modifier = modifier
-            .height(72.dp)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 2.dp, vertical = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+    PostillaNavigationTab(
+        label = label,
+        selected = selected,
+        modifier = modifier,
+        onClick = onClick
     ) {
-        Canvas(Modifier.size(28.dp)) {
+        Canvas(Modifier.size(22.dp)) {
             val u = size.minDimension / 28f
             val stroke = Stroke(
                 width = 1.9f * u,
@@ -4237,27 +4236,6 @@ private fun PostillaFeedModeTab(
                     }
                 }
             }
-        }
-
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge.copy(
-                fontSize = 13.sp,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
-            ),
-            color = tint,
-            maxLines = 1,
-            softWrap = false
-        )
-        if (selected) {
-            Spacer(Modifier.height(2.dp))
-            Box(
-                modifier = Modifier
-                    .width(28.dp)
-                    .height(2.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary)
-            )
         }
     }
 }

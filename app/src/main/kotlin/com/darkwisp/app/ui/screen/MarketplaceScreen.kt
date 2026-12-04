@@ -10,6 +10,10 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import com.darkwisp.app.ui.component.ProfilePicture
+import com.darkwisp.app.ui.component.PostillaNavigationTab
+import com.darkwisp.app.ui.component.horizontalSectionSwipe
+import android.view.HapticFeedbackConstants
+import androidx.compose.ui.platform.LocalView
 import com.darkwisp.app.ui.component.MarketplaceAvailabilityBadge
 import com.darkwisp.app.ui.component.MarketplaceVisibilityBadge
 import com.darkwisp.app.ui.component.MarketplaceFormatBadge
@@ -177,31 +181,17 @@ private fun MarketplaceNavigationButton(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    val shape = RoundedCornerShape(18.dp)
-    Column(
-        modifier = modifier
-            .clip(shape)
-            .background(
-                color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent,
-                shape = shape
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 2.dp, vertical = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(3.dp)
+    PostillaNavigationTab(
+        label = label,
+        selected = selected,
+        modifier = modifier,
+        onClick = onClick
     ) {
         Icon(
             imageVector = icon,
             contentDescription = label,
             modifier = Modifier.size(22.dp),
             tint = MaterialTheme.colorScheme.primary
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
         )
     }
 }
@@ -248,6 +238,25 @@ fun MarketplaceScreen(
         sellerPubkey?.let { eventRepository.requestProfileIfMissing(it) }
     }
     val storefrontDisplayName = sellerProfile?.displayString?.takeIf { it.isNotBlank() } ?: sellerName
+    val marketplaceHapticView = LocalView.current
+    val marketplaceMoreSelected = moreMenuExpanded || categoriesMenuExpanded || locationsMenuExpanded ||
+        selectedCategory != null || selectedLocation != null
+    val marketplaceNavigationIndex = when {
+        marketplaceMoreSelected -> 3
+        selectedScope == MarketplaceScope.ALL -> 0
+        selectedScope == MarketplaceScope.FOLLOWING -> 1
+        else -> 2
+    }
+    val onMarketplaceSwipeSelection: (Int) -> Unit = { index ->
+        categoriesMenuExpanded = false
+        locationsMenuExpanded = false
+        when (index) {
+            0 -> { moreMenuExpanded = false; viewModel.setScope(MarketplaceScope.ALL) }
+            1 -> { moreMenuExpanded = false; viewModel.setScope(MarketplaceScope.FOLLOWING) }
+            2 -> { moreMenuExpanded = false; viewModel.setScope(MarketplaceScope.MINE) }
+            3 -> { moreMenuExpanded = true }
+        }
+    }
     var storefrontRating by remember(sellerPubkey) { mutableStateOf<SellerReviewSummary?>(null) }
 
     LaunchedEffect(sellerPubkey, sellerInventory, relayPool, eventRepository) {
@@ -430,7 +439,21 @@ fun MarketplaceScreen(
         }
     ) { padding ->
         LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(padding),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .then(
+                    if (sellerPubkey == null) {
+                        Modifier.horizontalSectionSwipe(
+                            selectedIndex = marketplaceNavigationIndex,
+                            itemCount = 4,
+                            onSelectionChanged = onMarketplaceSwipeSelection,
+                            onHaptic = {
+                                marketplaceHapticView.performHapticFeedback(HapticFeedbackConstants.TEXT_HANDLE_MOVE)
+                            }
+                        )
+                    } else Modifier
+                ),
             contentPadding = PaddingValues(bottom = 112.dp)
         ) {
             if (sellerPubkey != null) {
