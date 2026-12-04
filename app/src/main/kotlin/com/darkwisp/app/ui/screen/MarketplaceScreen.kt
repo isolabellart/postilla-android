@@ -239,22 +239,20 @@ fun MarketplaceScreen(
     }
     val storefrontDisplayName = sellerProfile?.displayString?.takeIf { it.isNotBlank() } ?: sellerName
     val marketplaceHapticView = LocalView.current
-    val marketplaceMoreSelected = moreMenuExpanded || categoriesMenuExpanded || locationsMenuExpanded ||
-        selectedCategory != null || selectedLocation != null
-    val marketplaceNavigationIndex = when {
-        marketplaceMoreSelected -> 3
-        selectedScope == MarketplaceScope.ALL -> 0
-        selectedScope == MarketplaceScope.FOLLOWING -> 1
-        else -> 2
+    // "More" is a filter/action menu, not a browsing section; swipe only across real scopes.
+    val marketplaceNavigationIndex = when (selectedScope) {
+        MarketplaceScope.ALL -> 0
+        MarketplaceScope.FOLLOWING -> 1
+        MarketplaceScope.MINE -> 2
     }
     val onMarketplaceSwipeSelection: (Int) -> Unit = { index ->
+        moreMenuExpanded = false
         categoriesMenuExpanded = false
         locationsMenuExpanded = false
         when (index) {
-            0 -> { moreMenuExpanded = false; viewModel.setScope(MarketplaceScope.ALL) }
-            1 -> { moreMenuExpanded = false; viewModel.setScope(MarketplaceScope.FOLLOWING) }
-            2 -> { moreMenuExpanded = false; viewModel.setScope(MarketplaceScope.MINE) }
-            3 -> { moreMenuExpanded = true }
+            0 -> viewModel.setScope(MarketplaceScope.ALL)
+            1 -> viewModel.setScope(MarketplaceScope.FOLLOWING)
+            2 -> viewModel.setScope(MarketplaceScope.MINE)
         }
     }
     var storefrontRating by remember(sellerPubkey) { mutableStateOf<SellerReviewSummary?>(null) }
@@ -446,7 +444,7 @@ fun MarketplaceScreen(
                     if (sellerPubkey == null) {
                         Modifier.horizontalSectionSwipe(
                             selectedIndex = marketplaceNavigationIndex,
-                            itemCount = 4,
+                            itemCount = 3,
                             onSelectionChanged = onMarketplaceSwipeSelection,
                             onHaptic = {
                                 marketplaceHapticView.performHapticFeedback(HapticFeedbackConstants.TEXT_HANDLE_MOVE)
