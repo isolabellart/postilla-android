@@ -346,13 +346,13 @@ fun NotificationsScreen(
                         Icon(
                             Icons.Outlined.Notifications,
                             contentDescription = null,
-                            modifier = Modifier.size(22.dp),
+                            modifier = Modifier.size(24.dp),
                             tint = MaterialTheme.colorScheme.primary
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
                             stringResource(R.string.nav_notifications),
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.titleLarge,
                             maxLines = 1
                         )
                         Spacer(Modifier.width(6.dp))
@@ -402,7 +402,7 @@ fun NotificationsScreen(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
+                    containerColor = MaterialTheme.colorScheme.surface
                 )
             )
         }
@@ -2376,6 +2376,7 @@ private fun DailySummaryBar(
             PostillaNavigationTab(
                 label = stringResource(R.string.tab_all),
                 selected = allEnabled,
+                forcePrimary = true,
                 modifier = Modifier.weight(1f),
                 onClick = onEnableAll
             ) {
@@ -2390,6 +2391,8 @@ private fun DailySummaryBar(
                 label = stringResource(NotificationFilter.REPLIES.labelResId),
                 value = summary.replyCount.toString(),
                 selected = enabledTypes == setOf(NotificationFilter.REPLIES),
+                showLabel = false,
+                forcePrimary = true,
                 modifier = Modifier.weight(1f),
                 onClick = { onFilterSelect(NotificationFilter.REPLIES) }
             ) {
@@ -2400,6 +2403,8 @@ private fun DailySummaryBar(
                 label = stringResource(NotificationFilter.REACTIONS.labelResId),
                 value = summary.reactionCount.toString(),
                 selected = enabledTypes == setOf(NotificationFilter.REACTIONS),
+                showLabel = false,
+                forcePrimary = true,
                 modifier = Modifier.weight(1f),
                 onClick = { onFilterSelect(NotificationFilter.REACTIONS) }
             ) {
@@ -2410,6 +2415,8 @@ private fun DailySummaryBar(
                 label = stringResource(NotificationFilter.ZAPS.labelResId),
                 value = zapLabel,
                 selected = enabledTypes == setOf(NotificationFilter.ZAPS),
+                showLabel = false,
+                forcePrimary = true,
                 modifier = Modifier.weight(1f),
                 onClick = { onFilterSelect(NotificationFilter.ZAPS) }
             ) {
@@ -2426,6 +2433,8 @@ private fun DailySummaryBar(
                 label = stringResource(NotificationFilter.REPOSTS.labelResId),
                 value = summary.repostCount.toString(),
                 selected = enabledTypes == setOf(NotificationFilter.REPOSTS),
+                showLabel = false,
+                forcePrimary = true,
                 modifier = Modifier.weight(1f),
                 onClick = { onFilterSelect(NotificationFilter.REPOSTS) }
             ) {
@@ -2436,6 +2445,8 @@ private fun DailySummaryBar(
                 label = stringResource(NotificationFilter.MENTIONS.labelResId),
                 value = (summary.mentionCount + summary.quoteCount).toString(),
                 selected = enabledTypes == setOf(NotificationFilter.MENTIONS),
+                showLabel = false,
+                forcePrimary = true,
                 modifier = Modifier.weight(1f),
                 onClick = { onFilterSelect(NotificationFilter.MENTIONS) }
             ) {
@@ -2446,6 +2457,8 @@ private fun DailySummaryBar(
                 label = stringResource(NotificationFilter.DMS.labelResId),
                 value = summary.dmCount.toString(),
                 selected = enabledTypes == setOf(NotificationFilter.DMS),
+                showLabel = false,
+                forcePrimary = true,
                 modifier = Modifier.weight(1f),
                 onClick = { onFilterSelect(NotificationFilter.DMS) }
             ) {
