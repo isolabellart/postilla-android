@@ -9,18 +9,21 @@ description: |
 
   It brings together Nostr social feeds, encrypted NIP-17 and legacy NIP-04 messaging, Lightning and a NIP-99 marketplace. Translation is available through Firefox Translation technology (Bergamot, running on-device) or optional DeepL.
 
-  Postilla 2.0.0 adds a native Android background notification service for supported Nostr activity. Background notification delivery for NIP-17 gift-wrapped direct messages remains a known limitation and will be improved in a future update.
+  Postilla includes a native Android background notification service for supported Nostr activity. Background notification delivery for NIP-17 gift-wrapped direct messages remains a known limitation.
 
   The app has no runtime dependencies on Google Play Services, Firebase or ML Kit. Postilla continues the work of the original Dark Wisp Android project as an independently maintained downstream fork. The Android application ID remains com.isolabellart.darkwispenhanced and keeps its existing signing identity so current installations can receive future Postilla updates. Postilla is not an official upstream Dark Wisp release.
 
 license: MIT
 website: https://github.com/isolabellart/postilla-android/releases/latest
 images:
-  - ./fastlane/metadata/android/en-US/images/phoneScreenshots/01.png
-  - ./fastlane/metadata/android/en-US/images/phoneScreenshots/02.png
-  - ./fastlane/metadata/android/en-US/images/phoneScreenshots/03.png
-  - ./fastlane/metadata/android/en-US/images/phoneScreenshots/04.png
-  - ./fastlane/metadata/android/en-US/images/phoneScreenshots/05.png
+  - ./fastlane/metadata/android/en-US/images/phoneScreenshots/01.jpg
+  - ./fastlane/metadata/android/en-US/images/phoneScreenshots/02.jpg
+  - ./fastlane/metadata/android/en-US/images/phoneScreenshots/03.jpg
+  - ./fastlane/metadata/android/en-US/images/phoneScreenshots/04.jpg
+  - ./fastlane/metadata/android/en-US/images/phoneScreenshots/05.jpg
+  - ./fastlane/metadata/android/en-US/images/phoneScreenshots/06.jpg
+  - ./fastlane/metadata/android/en-US/images/phoneScreenshots/07.jpg
+  - ./fastlane/metadata/android/en-US/images/phoneScreenshots/08.jpg
 tags:
   - android
   - nostr
