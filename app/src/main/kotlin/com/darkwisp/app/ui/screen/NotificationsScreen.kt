@@ -355,6 +355,7 @@ fun NotificationsScreen(
                             style = MaterialTheme.typography.titleMedium,
                             maxLines = 1
                         )
+                        Spacer(Modifier.width(6.dp))
                         Text(
                             text = stringResource(R.string.postilla_notif_24h),
                             style = MaterialTheme.typography.titleSmall,
