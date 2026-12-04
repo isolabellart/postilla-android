@@ -32,12 +32,14 @@ fun PostillaNavigationTab(
     modifier: Modifier = Modifier,
     value: String? = null,
     isAction: Boolean = false,
+    showLabel: Boolean = true,
+    forcePrimary: Boolean = false,
     onClick: () -> Unit,
     icon: @Composable () -> Unit
 ) {
     val shape = RoundedCornerShape(18.dp)
     val selectedColor = MaterialTheme.colorScheme.primary
-    val contentColor = if (selected) selectedColor else MaterialTheme.colorScheme.onSurfaceVariant
+    val contentColor = if (forcePrimary || selected) selectedColor else MaterialTheme.colorScheme.onSurfaceVariant
 
     Column(
         modifier = modifier
@@ -63,17 +65,19 @@ fun PostillaNavigationTab(
         ) {
             icon()
         }
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
-            ),
-            color = contentColor,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center
-        )
+        if (showLabel) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                ),
+                color = contentColor,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center
+            )
+        }
         if (value != null) {
             Text(
                 text = value,
