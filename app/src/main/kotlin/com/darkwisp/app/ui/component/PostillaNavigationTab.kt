@@ -1,6 +1,7 @@
 package com.darkwisp.app.ui.component
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,6 +31,7 @@ fun PostillaNavigationTab(
     selected: Boolean,
     modifier: Modifier = Modifier,
     value: String? = null,
+    isAction: Boolean = false,
     onClick: () -> Unit,
     icon: @Composable () -> Unit
 ) {
@@ -44,7 +46,13 @@ fun PostillaNavigationTab(
                 color = if (selected) selectedColor.copy(alpha = 0.12f) else androidx.compose.ui.graphics.Color.Transparent,
                 shape = shape
             )
-            .selectable(selected = selected, role = Role.Tab, onClick = onClick)
+            .then(
+                if (isAction) {
+                    Modifier.clickable(role = Role.Button, onClick = onClick)
+                } else {
+                    Modifier.selectable(selected = selected, role = Role.Tab, onClick = onClick)
+                }
+            )
             .padding(horizontal = 2.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(3.dp)

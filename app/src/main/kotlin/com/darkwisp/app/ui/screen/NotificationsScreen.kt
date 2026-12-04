@@ -2363,7 +2363,7 @@ private fun DailySummaryBar(
     val fiatMode = com.darkwisp.app.ui.util.isFiatMode()
     val useZapBolt = com.darkwisp.app.ui.util.useBoltIcon()
     Surface(
-        color = MaterialTheme.colorScheme.surfaceVariant,
+        color = MaterialTheme.colorScheme.background,
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(

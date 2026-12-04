@@ -1836,6 +1836,7 @@ private fun WalletHomeContent(
             PostillaNavigationTab(
                 label = stringResource(R.string.wallet_send),
                 selected = false,
+                isAction = true,
                 modifier = Modifier.weight(1f),
                 onClick = onSend
             ) {
@@ -1845,6 +1846,7 @@ private fun WalletHomeContent(
             PostillaNavigationTab(
                 label = stringResource(R.string.wallet_scan_qr_code),
                 selected = false,
+                isAction = true,
                 modifier = Modifier.weight(1f),
                 onClick = onScanQR
             ) {
@@ -1854,6 +1856,7 @@ private fun WalletHomeContent(
             PostillaNavigationTab(
                 label = stringResource(R.string.wallet_receive),
                 selected = false,
+                isAction = true,
                 modifier = Modifier.weight(1f),
                 onClick = onReceive
             ) {
