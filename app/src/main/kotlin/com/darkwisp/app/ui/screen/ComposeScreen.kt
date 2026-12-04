@@ -334,7 +334,8 @@ fun ComposeScreen(
                 .padding(padding)
                 .consumeWindowInsets(WindowInsets.navigationBars)
                 .imePadding()
-                .padding(bottom = if (imeVisible) 0.dp else 96.dp)
+                // Leave a clear gap above the IME so the Publish action is never clipped.
+                .padding(bottom = if (imeVisible) 16.dp else 96.dp)
         ) {
             if (galleryMode) {
                 // ---- Gallery mode: completely separate layout ----
