@@ -1718,4 +1718,8 @@
     <string name="notification_messages_channel">Notifiche Postilla</string>
     <string name="notification_messages_channel_description">Menzioni, risposte, reazioni, messaggi diretti, messaggi dei gruppi NIP-29 e zap.</string>
     <string name="wallet_qr_not_found">Nessun codice QR trovato nell’immagine selezionata.</string>
+    <string name="notification_story_label">STORIA</string>
+    <string name="notification_story_open">Apri storia</string>
+    <string name="notification_story_photo">Storia fotografica</string>
+    <string name="notification_story_video">Storia video</string>
 </resources>

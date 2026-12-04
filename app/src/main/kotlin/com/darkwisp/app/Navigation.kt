@@ -4641,6 +4641,7 @@ fun WispNavHost(
                         navController.navigate("thread/$eventId")
                     }
                 },
+                onStoryClick = { storyId -> navController.navigate("story_view/${android.net.Uri.encode(storyId)}") },
                 onProfileClick = { pubkey ->
                     navController.navigate("profile/$pubkey")
                 },

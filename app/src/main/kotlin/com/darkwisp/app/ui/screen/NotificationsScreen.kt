@@ -99,6 +99,8 @@ import com.darkwisp.app.nostr.Nip30
 import com.darkwisp.app.nostr.Nip69
 import com.darkwisp.app.nostr.Nip88
 import com.darkwisp.app.nostr.NostrEvent
+import com.darkwisp.app.nostr.Stories
+import com.darkwisp.app.nostr.StoryItem
 import com.darkwisp.app.nostr.NotificationSummary
 import com.darkwisp.app.nostr.NotificationType
 import com.darkwisp.app.nostr.ProfileData
@@ -200,6 +202,7 @@ fun NotificationsScreen(
     onAddEmojiSet: ((String, String) -> Unit)? = null,
     onRemoveEmojiSet: ((String, String) -> Unit)? = null,
     isEmojiSetAdded: ((String, String) -> Boolean)? = null,
+    onStoryClick: (String) -> Unit = {},
     onMarketplaceListingClick: ((NostrEvent) -> Unit)? = null
 ) {
     val notifications by viewModel.filteredFlatNotifications.collectAsState()
@@ -524,7 +527,8 @@ fun NotificationsScreen(
                         onMentionClear = { viewModel.clearMentionState() },
                         resolveDisplayName = resolveDisplayName,
                         onGroupNotificationClick = onGroupNotificationClick,
-                        resolveGroupMessage = resolveGroupMessage
+                        resolveGroupMessage = resolveGroupMessage,
+                        onStoryClick = onStoryClick
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline, thickness = 0.5.dp)
                 }
@@ -722,7 +726,8 @@ private fun ZenNotificationRow(
     onMentionClear: (() -> Unit)? = null,
     resolveDisplayName: ((String) -> String?)? = null,
     onGroupNotificationClick: ((groupChatId: String, messageId: String) -> Unit)? = null,
-    resolveGroupMessage: ((groupChatId: String, messageId: String) -> Triple<String?, String?, Map<String, String>>)? = null
+    resolveGroupMessage: ((groupChatId: String, messageId: String) -> Triple<String?, String?, Map<String, String>>)? = null,
+    onStoryClick: (String) -> Unit = {}
 ) {
     val profile = remember(profileVersion, item.actorPubkey) { resolveProfile(item.actorPubkey) }
     val displayName = profile?.displayString
@@ -798,7 +803,8 @@ private fun ZenNotificationRow(
                     CompactNotificationPreview(
                         item = item,
                         eventRepo = eventRepo,
-                        resolveGroupMessage = resolveGroupMessage
+                        resolveGroupMessage = resolveGroupMessage,
+                        onStoryClick = onStoryClick
                     )
                 }
                 // Show voted option labels for NIP-88 polls
@@ -949,7 +955,8 @@ private fun ZenNotificationRow(
                 Column(modifier = Modifier.fillMaxWidth()) {
                     NoteExpansion(
                         item = item,
-                        params = postCardParams
+                        params = postCardParams,
+                        onStoryClick = onStoryClick
                     )
                     if (item.type == NotificationType.ZAP && item.mergedZaps.isNotEmpty()) {
                         MergedZapsBreakdown(item = item)
@@ -1147,7 +1154,8 @@ private fun GroupChatExpansion(
 private fun CompactNotificationPreview(
     item: FlatNotificationItem,
     eventRepo: EventRepository?,
-    resolveGroupMessage: ((groupChatId: String, messageId: String) -> Triple<String?, String?, Map<String, String>>)? = null
+    resolveGroupMessage: ((groupChatId: String, messageId: String) -> Triple<String?, String?, Map<String, String>>)? = null,
+    onStoryClick: (String) -> Unit = {}
 ) {
     // A reply previews the new reply itself; a quote previews the quoting post.
     // Reactions, reposts, zaps and votes preview the post they refer to.
@@ -1229,8 +1237,94 @@ private fun CompactNotificationPreview(
                 overflow = TextOverflow.Ellipsis
             )
         }
+    } else if (event != null && Stories.isStoryEvent(event)) {
+        val story = remember(event.id) { Stories.tryParse(event) }
+        if (story != null) {
+            StoryNotificationPreview(story = story, onClick = onStoryClick)
+        } else {
+            CompactPreviewText(event.content)
+        }
     } else {
         CompactPreviewText(event?.content)
+    }
+}
+
+@Composable
+private fun StoryNotificationPreview(
+    story: StoryItem,
+    onClick: (String) -> Unit
+) {
+    val description = story.title?.takeIf { it.isNotBlank() }
+        ?: story.caption.lineSequence()
+            .map { it.trim() }
+            .firstOrNull { it.isNotBlank() && !it.startsWith("#") }
+    val hashtags = story.hashtags.take(5).joinToString("  ") { "#$it" }
+    val imageUrl = story.media.previewUrl?.takeIf { it.isNotBlank() }
+        ?: story.media.url.takeUnless { story.media.isVideo }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+            .clickable { onClick(story.id) }
+            .padding(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        if (imageUrl != null) {
+            AsyncImage(
+                model = imageUrl,
+                contentDescription = null,
+                modifier = Modifier.size(64.dp).clip(RoundedCornerShape(8.dp)),
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(64.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(MaterialTheme.colorScheme.surface),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = if (story.media.isVideo) "VIDEO" else "STORY",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = stringResource(R.string.notification_story_label),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Text(
+                text = description ?: stringResource(
+                    if (story.media.isVideo) R.string.notification_story_video else R.string.notification_story_photo
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (hashtags.isNotBlank()) {
+                Text(
+                    text = hashtags,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Text(
+                text = stringResource(R.string.notification_story_open),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
     }
 }
 
@@ -1258,7 +1352,8 @@ private fun CompactPreviewText(content: String?) {
 @Composable
 private fun NoteExpansion(
     item: FlatNotificationItem,
-    params: NotifPostCardParams
+    params: NotifPostCardParams,
+    onStoryClick: (String) -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -1273,7 +1368,8 @@ private fun NoteExpansion(
         }
         ReferencedNotePostCard(
             eventId = eventId,
-            params = params
+            params = params,
+            onStoryClick = onStoryClick
         )
     }
 }
@@ -1552,7 +1648,8 @@ private fun ReplyExpansion(
 private fun ReferencedNotePostCard(
     eventId: String,
     params: NotifPostCardParams,
-    relayHints: List<String> = emptyList()
+    relayHints: List<String> = emptyList(),
+    onStoryClick: (String) -> Unit
 ) {
     val eventRepo = params.eventRepo ?: return
 
@@ -1578,6 +1675,16 @@ private fun ReferencedNotePostCard(
     if (event == null) {
         Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
             CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+        }
+        return
+    }
+
+    if (Stories.isStoryEvent(event)) {
+        val story = remember(event.id) { Stories.tryParse(event) }
+        if (story != null) {
+            StoryNotificationPreview(story = story, onClick = onStoryClick)
+        } else {
+            CompactPreviewText(event.content)
         }
         return
     }

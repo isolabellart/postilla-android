@@ -1728,4 +1728,8 @@
     <string name="notification_messages_channel">Postilla notifications</string>
     <string name="notification_messages_channel_description">Mentions, replies, reactions, direct messages, NIP-29 group messages and zaps.</string>
     <string name="wallet_qr_not_found">No QR code found in the selected image.</string>
+    <string name="notification_story_label">STORY</string>
+    <string name="notification_story_open">Open story</string>
+    <string name="notification_story_photo">Photo story</string>
+    <string name="notification_story_video">Video story</string>
 </resources>
