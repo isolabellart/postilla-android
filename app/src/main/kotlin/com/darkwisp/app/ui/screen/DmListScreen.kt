@@ -3,12 +3,10 @@ package com.darkwisp.app.ui.screen
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import com.darkwisp.app.ui.component.horizontalSectionSwipe
 import com.darkwisp.app.ui.component.PostillaNavigationTab
 import android.view.HapticFeedbackConstants
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -54,8 +52,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -245,7 +241,7 @@ onClick = {
                         swipeHapticView.performHapticFeedback(HapticFeedbackConstants.TEXT_HANDLE_MOVE)
                     }
                 )
-        ) {{
+        ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
