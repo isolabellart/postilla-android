@@ -32,8 +32,7 @@ android {
         applicationId = baseApplicationId
         minSdk = 26
         targetSdk = 35
-        // Postilla 2.0.13: Story reaction notifications link back to the exact Story.
-        // Staging preview validation only; this does not publish a release.
+        // Postilla 2.0.13: clickable Story reaction previews and keyboard-safe publishing.
         versionCode = 213
         versionName = "2.0.13"
         resValue("string", "app_name", "Postilla")
