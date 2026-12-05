@@ -222,7 +222,7 @@ fun UserProfileScreen(
     onCurationClick: ((String, String, List<String>) -> Unit)? = null,
     storyRepo: com.darkwisp.app.repo.StoryRepository? = null,
     onReactStory: ((NostrEvent, String) -> Unit)? = null,
-    onQuickReplyStory: ((String, String) -> Unit)? = null,
+    onQuickReplyStory: (suspend (String, String) -> Result<Unit>)? = null,
     onDeleteStory: (suspend (String) -> Result<Boolean>)? = null,
     onToggleKeepStory: ((String, Boolean?) -> Unit)? = null,
     onShareAsStory: ((NostrEvent) -> Unit)? = null
@@ -305,9 +305,9 @@ fun UserProfileScreen(
                         author = authorPk.hexToByteArray()
                     )
                 }.getOrNull()
-                val prefill = if (nevent != null) storyReplyPrefix.format(nevent) + "\n" + text else text
-                showAuthorStoryViewer = false
-                onQuickReplyStory?.invoke(authorPk, prefill)
+                val message = if (nevent != null) storyReplyPrefix.format(nevent) + "\n" + text else text
+                onQuickReplyStory?.invoke(authorPk, message)
+                    ?: Result.failure(IllegalStateException("NIP-17 story replies are unavailable"))
             },
             onZap = { storyEvent -> zapTargetEvent = storyEvent },
             onOpenProfile = { pk ->
