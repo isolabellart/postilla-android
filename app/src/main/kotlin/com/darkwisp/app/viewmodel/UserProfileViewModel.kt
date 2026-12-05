@@ -133,6 +133,7 @@ class UserProfileViewModel(app: Application) : AndroidViewModel(app) {
     private var latestProfileTimestamp: Long = 0
     private var latestFollowListTimestamp: Long = 0
     private var latestRelayListTimestamp: Long = 0
+    private val pinListRevisionTracker = PinListRevisionTracker()
 
     companion object {
         private val SUB_IDS = setOf("userprofile", "userposts", "usergallery", "userfollows", "userrelays", "userpins", "usergroups", "userpaytargets", "followprofiles")
@@ -185,6 +186,7 @@ class UserProfileViewModel(app: Application) : AndroidViewModel(app) {
         latestProfileTimestamp = 0
         latestFollowListTimestamp = 0
         latestRelayListTimestamp = 0
+        pinListRevisionTracker.reset()
         _rootNotes.value = emptyList()
         _replies.value = emptyList()
         _followers.value = emptyList()
@@ -500,7 +502,9 @@ class UserProfileViewModel(app: Application) : AndroidViewModel(app) {
                             }
                         }
                         10001 -> {
-                            _pinnedNoteIds.value = Nip51.parsePinList(event)
+                            if (pinListRevisionTracker.shouldAccept(event.created_at)) {
+                                _pinnedNoteIds.value = Nip51.parsePinList(event)
+                            }
                         }
                         10002 -> {
                             if (event.created_at <= latestRelayListTimestamp) return@collect
