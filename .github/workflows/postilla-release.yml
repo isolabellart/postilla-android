@@ -148,6 +148,40 @@ jobs:
           }
           echo "Bilingual release notes found for Postilla ${VERSION_NAME}: $NOTES_FILE"
 
+      - name: Validate Zapstore screenshot gallery
+        if: steps.signing.outputs.ready == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          manifest="zapstore.yaml"
+          screenshots=(
+            "01-home-feed.jpg"
+            "02-profile.jpg"
+            "03-marketplace.jpg"
+            "04-notifications.jpg"
+            "05-chat.jpg"
+            "06-wallet.jpg"
+            "07-settings.jpg"
+            "08-translations.jpg"
+          )
+          for screenshot in "${screenshots[@]}"; do
+            path="fastlane/metadata/android/en-US/images/zapstore/$screenshot"
+            test -s "$path" || {
+              echo "::error::Missing Zapstore screenshot: $path"
+              exit 1
+            }
+            grep -Fqx "  - ./$path" "$manifest" || {
+              echo "::error::Zapstore manifest does not reference the expected screenshot: $path"
+              exit 1
+            }
+          done
+          count="$(grep -Ec '^  - \./fastlane/metadata/android/en-US/images/zapstore/' "$manifest")"
+          [[ "$count" == "8" ]] || {
+            echo "::error::Expected exactly 8 Zapstore screenshots, found $count."
+            exit 1
+          }
+          echo "All eight Zapstore screenshots exist and are referenced by zapstore.yaml."
+
       - name: Set up JDK 21
         if: steps.signing.outputs.ready == 'true'
         uses: actions/setup-java@v4
