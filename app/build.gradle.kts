@@ -173,6 +173,8 @@ dependencies {
 
     testImplementation(libs.kotlinx.serialization.json)
     testImplementation("junit:junit:4.13.2")
+    // Unit tests execute on the desktop JVM, not Android; keep the JNI implementation test-only.
+    testRuntimeOnly("fr.acinq.secp256k1:secp256k1-kmp-jni-jvm:0.16.0")
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
