@@ -61,13 +61,9 @@ def card(item, index):
     screen = screen.resize((sw, sh), Image.Resampling.LANCZOS)
     canvas = Image.new("RGB", (W,H), BG)
     d = ImageDraw.Draw(canvas)
-    # Restrained orbital lines and warm corner details.
-    d.arc((-240,-255,330,315), 5,115, fill=ORANGE, width=3)
-    d.arc((-208,-225,300,290), 5,115, fill=IVORY, width=2)
-    d.ellipse((936,88,966,118), fill=ORANGE)
-    d.arc((890,32,1230,372), 90,205, fill=ORANGE, width=3)
-    d.arc((890,2095,1200,2435), 250,350, fill=IVORY, width=2)
-    d.arc((740,2110,1190,2560), 250,350, fill=ORANGE, width=4)
+    # Editorial accents stay clear of headings and app content.
+    d.rounded_rectangle((82, 313, 184, 320), radius=3, fill=ORANGE)
+    d.ellipse((990, 311, 1000, 321), fill=ORANGE)
     d.text((82,72), "POSTILLA", font=font(30,True), fill=IVORY)
     d.ellipse((266,83,285,102), fill=ORANGE)
     d.text((305,78), "FOLLOW THE DOT", font=font(18,True), fill=MUTED)
