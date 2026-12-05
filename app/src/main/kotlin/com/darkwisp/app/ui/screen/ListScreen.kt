@@ -21,8 +21,10 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.outlined.DataObject
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
+import com.darkwisp.app.ui.component.PostillaDropdownMenu as DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -157,7 +159,8 @@ fun ListScreen(
                             if (!isOwnList && onFollowAll != null) {
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.btn_follow_all_members)) },
-                                    onClick = {
+                                                                        leadingIcon = { Icon(Icons.Filled.PersonAdd, contentDescription = null) },
+onClick = {
                                         menuExpanded = false
                                         showFollowAllConfirm = true
                                     }
@@ -166,7 +169,8 @@ fun ListScreen(
                             if (followSet != null) {
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.btn_copy_list_json)) },
-                                    onClick = {
+                                                                        leadingIcon = { Icon(Icons.Outlined.DataObject, contentDescription = null) },
+onClick = {
                                         menuExpanded = false
                                         val event = eventRepo.findAddressableEvent(Nip51.KIND_FOLLOW_SET, followSet.pubkey, followSet.dTag)
                                         val json = event?.toJson() ?: ""
@@ -179,7 +183,8 @@ fun ListScreen(
                             if (isOwnList && onDeleteList != null) {
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.btn_delete_list), color = MaterialTheme.colorScheme.error) },
-                                    onClick = {
+                                                                        leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null) },
+onClick = {
                                         menuExpanded = false
                                         showDeleteConfirm = true
                                     }
@@ -209,7 +214,8 @@ fun ListScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
+                .padding(padding),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 112.dp)
         ) {
             item {
                 Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {

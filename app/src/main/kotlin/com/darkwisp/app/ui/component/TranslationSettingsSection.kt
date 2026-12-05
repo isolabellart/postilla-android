@@ -1,7 +1,5 @@
 package com.darkwisp.app.ui.component
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,17 +18,16 @@ import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -49,82 +47,115 @@ import com.darkwisp.app.repo.DeepLApiClient
 import com.darkwisp.app.repo.DeepLKeyStore
 import com.darkwisp.app.repo.InterfacePreferences
 import com.darkwisp.app.repo.LocaleRepository
+import com.darkwisp.app.repo.MozillaModelInfo
+import com.darkwisp.app.repo.TranslationRepository
 import com.darkwisp.app.repo.InterfacePreferences.TranslationEngine
 import kotlinx.coroutines.launch
 
+private const val DEEPL_API_SIGNUP_URL =
+    "https://www.deepl.com/en/signup?cta=checkout&is_api=true&productId=api-developer"
+
 @Composable
-fun TranslationSettingsSection(interfacePrefs: InterfacePreferences) {
+fun TranslationSettingsSection(
+    interfacePrefs: InterfacePreferences,
+    translationRepository: TranslationRepository
+) {
     val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
     val scope = rememberCoroutineScope()
-    val keyStore = remember(context) {
+    val deepLKeyStore = remember(context) {
         runCatching { DeepLKeyStore(context.applicationContext) }.getOrNull()
     }
-    val apiClient = remember { DeepLApiClient() }
+    val deepLClient = remember { DeepLApiClient() }
 
     var targetLanguage by remember { mutableStateOf(interfacePrefs.getTranslationTargetLanguage()) }
+    var sourceLanguage by remember { mutableStateOf(interfacePrefs.getTranslationSourceLanguage()) }
     var targetMenuExpanded by remember { mutableStateOf(false) }
+    var sourceMenuExpanded by remember { mutableStateOf(false) }
     var translationEngine by remember { mutableStateOf(interfacePrefs.getTranslationEngine()) }
-    var apiKey by remember(keyStore) { mutableStateOf(keyStore?.getApiKey().orEmpty()) }
-    var showApiKey by remember { mutableStateOf(false) }
+    var serviceMenuExpanded by remember { mutableStateOf(false) }
+    var deepLKey by remember(deepLKeyStore) { mutableStateOf(deepLKeyStore?.getApiKey().orEmpty()) }
+    var showDeepLKey by remember { mutableStateOf(false) }
     var feedback by remember { mutableStateOf<String?>(null) }
     var feedbackIsError by remember { mutableStateOf(false) }
-    var isChecking by remember { mutableStateOf(false) }
-    var sectionExpanded by remember { mutableStateOf(false) }
+    var isBusy by remember { mutableStateOf(false) }
+    var modelInfo by remember { mutableStateOf<MozillaModelInfo?>(null) }
+    var modelError by remember { mutableStateOf<String?>(null) }
+
+    fun selectEngine(engine: TranslationEngine) {
+        translationEngine = engine
+        interfacePrefs.setTranslationEngine(engine)
+        serviceMenuExpanded = false
+        feedback = null
+    }
+
+    LaunchedEffect(translationEngine, sourceLanguage, targetLanguage) {
+        if (translationEngine == TranslationEngine.MOZILLA) {
+            modelInfo = null
+            modelError = null
+            runCatching { translationRepository.getMozillaModelInfo() }
+                .onSuccess { modelInfo = it }
+                .onFailure { modelError = it.message ?: context.getString(R.string.translation_mozilla_model_error) }
+        }
+    }
 
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-        )
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { sectionExpanded = !sectionExpanded },
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(stringResource(R.string.translation_settings_title), style = MaterialTheme.typography.titleMedium)
+            Text(
+                stringResource(R.string.translation_settings_subtitle),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Text(stringResource(R.string.translation_service), style = MaterialTheme.typography.titleSmall)
+            Box {
+                OutlinedButton(
+                    onClick = { serviceMenuExpanded = true },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     Text(
-                        text = stringResource(R.string.translation_settings_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface
+                        if (translationEngine == TranslationEngine.DEEPL) "DeepL" else stringResource(R.string.translation_engine_mozilla),
+                        modifier = Modifier.weight(1f)
                     )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = stringResource(R.string.translation_settings_subtitle),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
+                }
+                PostillaDropdownMenu(
+                    expanded = serviceMenuExpanded,
+                    onDismissRequest = { serviceMenuExpanded = false }
+                ) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.translation_engine_mozilla)) },
+                        onClick = { selectEngine(TranslationEngine.MOZILLA) },
+                        trailingIcon = {
+                            if (translationEngine == TranslationEngine.MOZILLA) Text("✓", color = MaterialTheme.colorScheme.primary)
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("DeepL") },
+                        onClick = { selectEngine(TranslationEngine.DEEPL) },
+                        trailingIcon = {
+                            if (translationEngine == TranslationEngine.DEEPL) Text("✓", color = MaterialTheme.colorScheme.primary)
+                        }
                     )
                 }
-                Spacer(Modifier.width(12.dp))
-                Text(
-                    text = if (sectionExpanded) "▲" else "▼",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
 
-            AnimatedVisibility(visible = sectionExpanded) {
-                Column {
-                    Spacer(Modifier.height(16.dp))
-            Text(
-                text = stringResource(R.string.translation_target_language),
-                style = MaterialTheme.typography.titleSmall
-            )
-            Spacer(Modifier.height(6.dp))
+            Text(stringResource(R.string.translation_target_language), style = MaterialTheme.typography.titleSmall)
             Box {
                 OutlinedButton(onClick = { targetMenuExpanded = true }) {
                     Text(LocaleRepository.getLanguageDisplayName(targetLanguage))
                     Spacer(Modifier.width(6.dp))
-                    Icon(
-                        imageVector = Icons.Filled.ArrowDropDown,
-                        contentDescription = null
-                    )
+                    Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
                 }
-                DropdownMenu(
+                PostillaDropdownMenu(
                     expanded = targetMenuExpanded,
                     onDismissRequest = { targetMenuExpanded = false }
                 ) {
@@ -141,182 +172,197 @@ fun TranslationSettingsSection(interfacePrefs: InterfacePreferences) {
                 }
             }
 
-            Spacer(Modifier.height(16.dp))
-            Text(
-                text = stringResource(R.string.translation_engine),
-                style = MaterialTheme.typography.titleSmall
-            )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable {
-                        translationEngine = TranslationEngine.ON_DEVICE
-                        interfacePrefs.setTranslationEngine(translationEngine)
-                        feedback = null
+            if (translationEngine == TranslationEngine.MOZILLA) {
+                Text(stringResource(R.string.translation_mozilla_privacy), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(R.string.translation_source_language), style = MaterialTheme.typography.titleSmall)
+                Box {
+                    OutlinedButton(onClick = { sourceMenuExpanded = true }) {
+                        Text(LocaleRepository.getLanguageDisplayName(sourceLanguage))
+                        Spacer(Modifier.width(6.dp))
+                        Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
                     }
-                    .padding(vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                RadioButton(
-                    selected = translationEngine == TranslationEngine.ON_DEVICE,
-                    onClick = {
-                        translationEngine = TranslationEngine.ON_DEVICE
-                        interfacePrefs.setTranslationEngine(translationEngine)
-                        feedback = null
+                    PostillaDropdownMenu(
+                        expanded = sourceMenuExpanded,
+                        onDismissRequest = { sourceMenuExpanded = false }
+                    ) {
+                        LocaleRepository.supportedLanguages.filter { it.code != "system" }.forEach { language ->
+                            DropdownMenuItem(
+                                text = { Text(language.displayName) },
+                                onClick = {
+                                    sourceLanguage = language.code
+                                    interfacePrefs.setTranslationSourceLanguage(language.code)
+                                    sourceMenuExpanded = false
+                                }
+                            )
+                        }
                     }
-                )
+                }
                 Text(
-                    text = stringResource(R.string.translation_engine_mlkit),
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable {
-                        translationEngine = TranslationEngine.DEEPL
-                        interfacePrefs.setTranslationEngine(translationEngine)
-                        feedback = null
-                    }
-                    .padding(vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                RadioButton(
-                    selected = translationEngine == TranslationEngine.DEEPL,
-                    onClick = {
-                        translationEngine = TranslationEngine.DEEPL
-                        interfacePrefs.setTranslationEngine(translationEngine)
-                        feedback = null
-                    }
-                )
-                Text(
-                    text = stringResource(R.string.translation_engine_deepl),
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            }
-
-            if (translationEngine == TranslationEngine.DEEPL) {
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = stringResource(R.string.translation_deepl_privacy),
+                    stringResource(R.string.translation_mozilla_source_hint),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Spacer(Modifier.height(10.dp))
 
-                if (keyStore == null) {
+                modelInfo?.let { info ->
+                    val size = formatTranslationBytes(if (info.installed) info.installedBytes else info.totalBytes)
                     Text(
-                        text = stringResource(R.string.translation_deepl_storage_error),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                } else {
-                    OutlinedTextField(
-                        value = apiKey,
-                        onValueChange = {
-                            apiKey = it
-                            feedback = null
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text(stringResource(R.string.translation_deepl_api_key)) },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                        visualTransformation = if (showApiKey) {
-                            VisualTransformation.None
+                        text = if (info.installed) {
+                            stringResource(R.string.translation_mozilla_model_installed, size)
                         } else {
-                            PasswordVisualTransformation()
+                            stringResource(R.string.translation_mozilla_model_missing, size)
                         },
-                        trailingIcon = {
-                            IconButton(onClick = { showApiKey = !showApiKey }) {
-                                Icon(
-                                    imageVector = if (showApiKey) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                                    contentDescription = stringResource(
-                                        if (showApiKey) R.string.translation_deepl_hide_key
-                                        else R.string.translation_deepl_show_key
-                                    )
-                                )
-                            }
-                        }
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Spacer(Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Button(
-                            onClick = {
-                                keyStore.saveApiKey(apiKey.trim())
-                                feedback = context.getString(R.string.translation_deepl_key_saved)
-                                feedbackIsError = false
-                            },
-                            enabled = apiKey.isNotBlank() && !isChecking
-                        ) {
-                            Text(stringResource(R.string.translation_deepl_save_key))
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                val key = apiKey.trim()
-                                if (key.isNotEmpty()) {
-                                    isChecking = true
-                                    feedback = context.getString(R.string.translation_deepl_testing)
+                }
+                modelError?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Button(
+                        onClick = {
+                            isBusy = true
+                            feedback = context.getString(R.string.translation_mozilla_model_downloading)
+                            feedbackIsError = false
+                            scope.launch {
+                                try {
+                                    modelInfo = translationRepository.prepareMozillaModels()
+                                    feedback = context.getString(R.string.translation_mozilla_model_ready)
                                     feedbackIsError = false
-                                    scope.launch {
-                                        try {
-                                            val usage = apiClient.getUsage(key)
-                                            keyStore.saveApiKey(key)
-                                            feedback = context.getString(
-                                                R.string.translation_deepl_usage,
-                                                usage.characterCount.toString(),
-                                                usage.characterLimit.toString()
-                                            )
-                                            feedbackIsError = false
-                                        } catch (e: Exception) {
-                                            feedback = e.message
-                                                ?: context.getString(R.string.translation_deepl_test_error)
-                                            feedbackIsError = true
-                                        } finally {
-                                            isChecking = false
-                                        }
-                                    }
+                                } catch (e: Exception) {
+                                    feedback = e.message ?: context.getString(R.string.translation_mozilla_model_error)
+                                    feedbackIsError = true
+                                } finally {
+                                    isBusy = false
                                 }
-                            },
-                            enabled = apiKey.isNotBlank() && !isChecking
-                        ) {
-                            Text(
-                                stringResource(
-                                    if (isChecking) R.string.translation_deepl_testing
-                                    else R.string.translation_deepl_test_key
+                            }
+                        },
+                        enabled = !isBusy && modelInfo?.supported == true && modelInfo?.installed != true
+                    ) { Text(stringResource(R.string.translation_mozilla_model_download)) }
+
+                    OutlinedButton(
+                        onClick = {
+                            isBusy = true
+                            scope.launch {
+                                try {
+                                    val freed = translationRepository.deleteMozillaModels()
+                                    modelInfo = translationRepository.getMozillaModelInfo()
+                                    feedback = context.getString(R.string.translation_mozilla_model_deleted, formatTranslationBytes(freed))
+                                    feedbackIsError = false
+                                } catch (e: Exception) {
+                                    feedback = e.message ?: context.getString(R.string.translation_mozilla_model_error)
+                                    feedbackIsError = true
+                                } finally {
+                                    isBusy = false
+                                }
+                            }
+                        },
+                        enabled = !isBusy && modelInfo?.installed == true
+                    ) { Text(stringResource(R.string.translation_mozilla_model_delete)) }
+                }
+            } else {
+                Text(
+                    stringResource(R.string.translation_deepl_privacy),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = deepLKey,
+                    onValueChange = { deepLKey = it; feedback = null },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text(stringResource(R.string.translation_deepl_api_key)) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    visualTransformation = if (showDeepLKey) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        IconButton(onClick = { showDeepLKey = !showDeepLKey }) {
+                            Icon(
+                                if (showDeepLKey) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                contentDescription = stringResource(
+                                    if (showDeepLKey) R.string.translation_hide_key else R.string.translation_show_key
                                 )
                             )
                         }
                     }
-                    TextButton(
+                )
+                TextButton(onClick = { runCatching { uriHandler.openUri(DEEPL_API_SIGNUP_URL) } }) {
+                    Text(stringResource(R.string.translation_where_get_deepl_key))
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Button(
                         onClick = {
-                            keyStore.clearApiKey()
-                            apiKey = ""
-                            feedback = context.getString(R.string.translation_deepl_key_removed)
-                            feedbackIsError = false
-                        },
-                        enabled = keyStore.getApiKey() != null && !isChecking
-                    ) {
-                        Text(stringResource(R.string.translation_deepl_remove_key))
-                    }
-                    feedback?.let { message ->
-                        Text(
-                            text = message,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (feedbackIsError) {
-                                MaterialTheme.colorScheme.error
-                            } else {
-                                MaterialTheme.colorScheme.primary
+                            runCatching {
+                                deepLKeyStore?.saveApiKey(deepLKey)
+                                    ?: error(context.getString(R.string.translation_storage_error))
+                            }.onSuccess {
+                                feedback = context.getString(R.string.translation_deepl_key_saved)
+                                feedbackIsError = false
+                            }.onFailure {
+                                feedback = it.message ?: context.getString(R.string.translation_save_error)
+                                feedbackIsError = true
                             }
-                        )
-                    }
+                        },
+                        enabled = !isBusy && deepLKey.isNotBlank()
+                    ) { Text(stringResource(R.string.translation_save_settings)) }
+
+                    OutlinedButton(
+                        onClick = {
+                            isBusy = true
+                            feedback = context.getString(R.string.translation_testing)
+                            feedbackIsError = false
+                            scope.launch {
+                                try {
+                                    val usage = deepLClient.getUsage(deepLKey.trim())
+                                    deepLKeyStore?.saveApiKey(deepLKey.trim())
+                                        ?: error(context.getString(R.string.translation_storage_error))
+                                    feedback = context.getString(
+                                        R.string.translation_deepl_usage,
+                                        usage.characterCount.toString(),
+                                        usage.characterLimit.toString()
+                                    )
+                                    feedbackIsError = false
+                                } catch (e: Exception) {
+                                    feedback = e.message ?: context.getString(R.string.translation_test_error)
+                                    feedbackIsError = true
+                                } finally {
+                                    isBusy = false
+                                }
+                            }
+                        },
+                        enabled = !isBusy && deepLKey.isNotBlank()
+                    ) { Text(stringResource(if (isBusy) R.string.translation_testing else R.string.translation_test_server)) }
                 }
-                }
+                TextButton(
+                    onClick = {
+                        deepLKeyStore?.clearApiKey()
+                        deepLKey = ""
+                        feedback = context.getString(R.string.translation_deepl_key_removed)
+                        feedbackIsError = false
+                    },
+                    enabled = deepLKeyStore?.getApiKey() != null && !isBusy
+                ) { Text(stringResource(R.string.translation_deepl_remove_key)) }
+            }
+
+            feedback?.let { message ->
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (feedbackIsError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                )
             }
         }
     }
 }
-}
+
+private fun formatTranslationBytes(bytes: Long): String =
+    if (bytes >= 1024L * 1024L) "%.1f MB".format(bytes / (1024.0 * 1024.0))
+    else "%.0f KB".format(bytes / 1024.0)

@@ -1,6 +1,11 @@
 package com.darkwisp.app.ui.screen
 
+import com.darkwisp.app.ui.component.PostillaSettingsTitle
+import androidx.compose.material.icons.outlined.WifiTethering
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.platform.LocalView
+import android.view.HapticFeedbackConstants
+import com.darkwisp.app.ui.component.horizontalSectionSwipe
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -9,8 +14,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -22,6 +27,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
@@ -73,12 +79,13 @@ fun RelayScreen(
     val localRelayConfig by viewModel.localRelay.collectAsState()
 
     val tabs = RelaySetType.entries
+    val swipeHapticView = LocalView.current
 
     Scaffold(
         contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.title_relays)) },
+                title = { PostillaSettingsTitle(stringResource(R.string.title_relays), Icons.Outlined.WifiTethering) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.cd_back))
@@ -94,6 +101,12 @@ fun RelayScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .horizontalSectionSwipe(
+                    selectedIndex = tabs.indexOf(selectedTab).coerceAtLeast(0),
+                    itemCount = tabs.size,
+                    onSelectionChanged = { index -> tabs.getOrNull(index)?.let(viewModel::selectTab) },
+                    onHaptic = { swipeHapticView.performHapticFeedback(HapticFeedbackConstants.TEXT_HANDLE_MOVE) }
+                )
         ) {
             ScrollableTabRow(
                 selectedTabIndex = tabs.indexOf(selectedTab),
@@ -108,7 +121,12 @@ fun RelayScreen(
                 }
             }
 
-            Column(modifier = Modifier.padding(16.dp)) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(16.dp)
+            ) {
                 if (selectedTab == RelaySetType.LOCAL) {
                     // Local tab: show URL input only when no relay is configured
                     if (localRelayConfig == null) {
@@ -153,37 +171,189 @@ fun RelayScreen(
 
                     Spacer(Modifier.height(8.dp))
 
-                    if (relayPool != null) {
-                        val buttonLabel = when (selectedTab) {
-                            RelaySetType.GENERAL -> stringResource(R.string.broadcast_nip65)
-                            RelaySetType.DM -> stringResource(R.string.broadcast_dm_relays)
-                            RelaySetType.SEARCH -> stringResource(R.string.broadcast_search_relays)
-                            RelaySetType.BLOCKED -> stringResource(R.string.broadcast_blocked_relays)
-                            RelaySetType.LOCAL -> "" // unreachable
+                    // Keep the URL editor fixed while everything from Broadcast onward
+                    // shares one vertical scroll area in both General and DM.
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .padding(bottom = 112.dp)
+                    ) {
+                        if (relayPool != null) {
+                            val buttonLabel = when (selectedTab) {
+                                RelaySetType.GENERAL -> stringResource(R.string.broadcast_nip65)
+                                RelaySetType.DM -> stringResource(R.string.broadcast_dm_relays)
+                                RelaySetType.SEARCH -> stringResource(R.string.broadcast_search_relays)
+                                RelaySetType.BLOCKED -> stringResource(R.string.broadcast_blocked_relays)
+                                RelaySetType.LOCAL -> "" // unreachable
+                            }
+                            val successMsg = stringResource(R.string.error_relay_broadcast)
+                            val failureMsg = stringResource(R.string.error_broadcast_failed)
+                            Button(
+                                onClick = {
+                                    val ok = viewModel.publishRelayList(relayPool, signer = signer)
+                                    val msg = if (ok) successMsg else failureMsg
+                                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(buttonLabel)
+                            }
                         }
-                        val successMsg = stringResource(R.string.error_relay_broadcast)
-                        val failureMsg = stringResource(R.string.error_broadcast_failed)
-                        Button(
-                            onClick = {
-                                val ok = viewModel.publishRelayList(relayPool, signer = signer)
-                                val msg = if (ok) successMsg else failureMsg
-                                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(buttonLabel)
+
+                        Spacer(Modifier.height(12.dp))
+
+                        // Selected relays are shown immediately below Broadcast, before any recommendations.
+                        when (selectedTab) {
+                            RelaySetType.GENERAL -> GeneralRelayList(relays, viewModel)
+                            RelaySetType.DM -> SimpleRelayList(dmRelays, viewModel)
+                            RelaySetType.SEARCH -> SimpleRelayList(searchRelays, viewModel)
+                            RelaySetType.BLOCKED -> SimpleRelayList(blockedRelays, viewModel)
+                            RelaySetType.LOCAL -> {} // handled above
+                        }
+
+                        Spacer(Modifier.height(12.dp))
+
+                        if (selectedTab == RelaySetType.SEARCH) {
+                            Spacer(Modifier.height(8.dp))
+                            OutlinedButton(
+                                onClick = {
+                                    val added = viewModel.addDefaultSearchRelays()
+                                    val message = if (added > 0) {
+                                        context.getString(R.string.default_search_relays_added, added)
+                                    } else {
+                                        context.getString(R.string.default_search_relays_already_present)
+                                    }
+                                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(stringResource(R.string.default_search_relays_button))
+                            }
+                        }
+
+
+                        if (selectedTab == RelaySetType.GENERAL) {
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                stringResource(R.string.relay_recommended_general_title),
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                            Text(
+                                stringResource(R.string.relay_recommended_general_description),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            RelayRecommendationRow(
+                                title = "nos.lol",
+                                url = "wss://nos.lol",
+                                description = stringResource(R.string.relay_recommended_general_public)
+                            )
+                            RelayRecommendationRow(
+                                title = "nostr.mom",
+                                url = "wss://nostr.mom",
+                                description = stringResource(R.string.relay_recommended_general_public)
+                            )
+                            RelayRecommendationRow(
+                                title = "Azzamo",
+                                url = "wss://nostr.azzamo.net",
+                                description = stringResource(R.string.relay_recommended_azzamo_general)
+                            )
+                            OutlinedButton(
+                                onClick = {
+                                    val added = viewModel.addRecommendedGeneralRelays()
+                                    val message = if (added > 0) {
+                                        context.getString(R.string.relay_recommended_added_count, added)
+                                    } else {
+                                        context.getString(R.string.relay_recommended_already_present)
+                                    }
+                                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(stringResource(R.string.relay_recommended_general_add))
+                            }
+                        }
+
+                        if (selectedTab == RelaySetType.DM) {
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                stringResource(R.string.relay_recommended_dm_title),
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                            Text(
+                                stringResource(R.string.relay_recommended_dm_description),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (dmRelays.size >= 3) {
+                                Text(
+                                    stringResource(R.string.relay_recommended_dm_limit_reached),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+                            Text(
+                                stringResource(R.string.relay_recommended_dm_free_section),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            RecommendedDmRelayRow(
+                                url = "wss://auth.nostr1.com",
+                                description = stringResource(R.string.relay_recommended_auth_free),
+                                isPaid = false,
+                                alreadyAdded = dmRelays.any { it.trimEnd('/').equals("wss://auth.nostr1.com", ignoreCase = true) },
+                                atCapacity = dmRelays.size >= 3,
+                                onAdd = { viewModel.addRecommendedDmRelay("wss://auth.nostr1.com") }
+                            )
+                            RecommendedDmRelayRow(
+                                url = "wss://inbox.azzamo.net",
+                                description = stringResource(R.string.relay_recommended_azzamo_dm),
+                                isPaid = false,
+                                alreadyAdded = dmRelays.any { it.trimEnd('/').equals("wss://inbox.azzamo.net", ignoreCase = true) },
+                                atCapacity = dmRelays.size >= 3,
+                                onAdd = { viewModel.addRecommendedDmRelay("wss://inbox.azzamo.net") }
+                            )
+                            OutlinedButton(
+                                onClick = {
+                                    val added = viewModel.addRecommendedDmRelays()
+                                    val message = if (added > 0) {
+                                        context.getString(R.string.relay_recommended_added_count, added)
+                                    } else {
+                                        context.getString(R.string.relay_recommended_already_present)
+                                    }
+                                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(stringResource(R.string.relay_recommended_dm_add_free))
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                stringResource(R.string.relay_recommended_dm_paid_section),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            RecommendedDmRelayRow(
+                                url = "wss://inbox.nostr.wine",
+                                description = stringResource(R.string.relay_recommended_paid_description),
+                                isPaid = true,
+                                alreadyAdded = dmRelays.any { it.trimEnd('/').equals("wss://inbox.nostr.wine", ignoreCase = true) },
+                                atCapacity = dmRelays.size >= 3,
+                                onAdd = { viewModel.addRecommendedDmRelay("wss://inbox.nostr.wine") }
+                            )
+                            RecommendedDmRelayRow(
+                                url = "wss://nostr.land",
+                                description = stringResource(R.string.relay_recommended_paid_description),
+                                isPaid = true,
+                                alreadyAdded = dmRelays.any { it.trimEnd('/').equals("wss://nostr.land", ignoreCase = true) },
+                                atCapacity = dmRelays.size >= 3,
+                                onAdd = { viewModel.addRecommendedDmRelay("wss://nostr.land") }
+                            )
                         }
                     }
 
-                    Spacer(Modifier.height(16.dp))
-
-                    when (selectedTab) {
-                        RelaySetType.GENERAL -> GeneralRelayList(relays, viewModel)
-                        RelaySetType.DM -> SimpleRelayList(dmRelays, viewModel)
-                        RelaySetType.SEARCH -> SimpleRelayList(searchRelays, viewModel)
-                        RelaySetType.BLOCKED -> SimpleRelayList(blockedRelays, viewModel)
-                        RelaySetType.LOCAL -> {} // handled above
-                    }
                 }
             }
         }
@@ -191,9 +361,80 @@ fun RelayScreen(
 }
 
 @Composable
+private fun RelayRecommendationRow(
+    title: String,
+    url: String,
+    description: String
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 5.dp)
+    ) {
+        Text(title, style = MaterialTheme.typography.bodyMedium)
+        Text(
+            url,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.primary
+        )
+        Text(
+            description,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun RecommendedDmRelayRow(
+    url: String,
+    description: String,
+    isPaid: Boolean,
+    alreadyAdded: Boolean,
+    atCapacity: Boolean,
+    onAdd: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                url,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Text(
+                description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                stringResource(
+                    if (isPaid) R.string.relay_recommended_dm_paid_badge
+                    else R.string.relay_recommended_dm_free_badge
+                ),
+                style = MaterialTheme.typography.labelSmall,
+                color = if (isPaid) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary
+            )
+        }
+        TextButton(onClick = onAdd, enabled = !alreadyAdded && !atCapacity) {
+            Text(
+                stringResource(
+                    if (alreadyAdded) R.string.relay_recommended_added
+                    else R.string.relay_recommended_add
+                )
+            )
+        }
+    }
+}
+
+@Composable
 private fun GeneralRelayList(relays: List<RelayConfig>, viewModel: RelayViewModel) {
-    LazyColumn {
-        items(items = relays.distinctBy { it.url }, key = { it.url }) { relay ->
+    Column {
+        relays.distinctBy { it.url }.forEach { relay ->
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
@@ -356,7 +597,7 @@ private fun LocalRelayTab(config: LocalRelayConfig?, viewModel: RelayViewModel) 
                     FilterChip(
                         selected = true,
                         onClick = { viewModel.updateLocalRelayKinds(config.kinds - kind) },
-                        label = { Text("Kind $kind") }
+                        label = { Text(stringResource(R.string.postilla_relay_custom_kind, kind)) }
                     )
                 }
             }
@@ -377,8 +618,8 @@ private fun LocalRelayTab(config: LocalRelayConfig?, viewModel: RelayViewModel) 
 
 @Composable
 private fun SimpleRelayList(urls: List<String>, viewModel: RelayViewModel) {
-    LazyColumn {
-        items(items = urls.distinct(), key = { it }) { url ->
+    Column {
+        urls.distinct().forEach { url ->
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier

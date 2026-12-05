@@ -1,5 +1,7 @@
 package com.darkwisp.app.ui.screen
 
+import com.darkwisp.app.ui.component.PostillaSettingsTitle
+import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -22,6 +24,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -44,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.res.stringResource
 import com.darkwisp.app.R
+import com.darkwisp.app.nostr.Blossom
 import com.darkwisp.app.relay.RelayPool
 import com.darkwisp.app.ui.component.NsecPasteGuard
 import com.darkwisp.app.viewmodel.BlossomServersViewModel
@@ -71,7 +75,7 @@ fun BlossomServersScreen(
         contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.blossom_title)) },
+                title = { PostillaSettingsTitle(stringResource(R.string.blossom_title), Icons.Outlined.Cloud) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
@@ -89,6 +93,7 @@ fun BlossomServersScreen(
                 .padding(padding)
                 .padding(16.dp)
                 .verticalScroll(rememberScrollState())
+                .padding(bottom = 112.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -159,7 +164,7 @@ fun BlossomServersScreen(
                     if (servers.size > 1) {
                         Icon(
                             Icons.Default.DragHandle,
-                            contentDescription = "Drag to reorder",
+                            contentDescription = stringResource(R.string.postilla_blossom_reorder),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier
                                 .padding(end = 8.dp)
@@ -212,7 +217,7 @@ fun BlossomServersScreen(
                         )
                         if (index == 0) {
                             Text(
-                                text = "Primary",
+                                text = stringResource(R.string.postilla_blossom_primary),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.primary
                             )
@@ -222,12 +227,84 @@ fun BlossomServersScreen(
                     IconButton(onClick = { viewModel.removeServer(url) }) {
                         Icon(
                             Icons.Default.Delete,
-                            contentDescription = "Remove",
+                            contentDescription = stringResource(R.string.postilla_blossom_remove),
                             tint = MaterialTheme.colorScheme.error
                         )
                     }
                 }
             }
+
+            Spacer(Modifier.height(20.dp))
+            Text(
+                text = stringResource(R.string.blossom_recommended_title),
+                style = MaterialTheme.typography.titleMedium
+            )
+            Text(
+                text = stringResource(R.string.blossom_recommended_description),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            val configuredServerKeys = servers.mapTo(mutableSetOf()) {
+                it.trim().trimEnd('/').lowercase()
+            }
+            val missingRecommendations = Blossom.RECOMMENDED_FREE_SERVERS.filterNot {
+                it.url.trim().trimEnd('/').lowercase() in configuredServerKeys
+            }
+
+            Blossom.RECOMMENDED_FREE_SERVERS.forEach { server ->
+                val alreadyAdded = server.url.trim().trimEnd('/').lowercase() in configuredServerKeys
+                Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                    Text(server.name, style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        server.url,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = stringResource(
+                            if (server.url == Blossom.BLOSSOM_BAND_SERVER) {
+                                R.string.blossom_band_free_details
+                            } else {
+                                R.string.blossom_azzamo_free_details
+                            }
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    TextButton(
+                        onClick = { viewModel.addRecommendedServer(server.url) },
+                        enabled = !alreadyAdded
+                    ) {
+                        Text(
+                            stringResource(
+                                if (alreadyAdded) R.string.relay_recommended_added
+                                else R.string.blossom_add_recommended
+                            )
+                        )
+                    }
+                }
+            }
+
+            if (missingRecommendations.isNotEmpty()) {
+                Button(
+                    onClick = { viewModel.addRecommendedServers() },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(stringResource(R.string.blossom_add_all_recommended))
+                }
+            } else {
+                Text(
+                    text = stringResource(R.string.blossom_recommended_all_added),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            Text(
+                text = stringResource(R.string.blossom_recommended_broadcast_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

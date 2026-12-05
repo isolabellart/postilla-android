@@ -1,5 +1,10 @@
 package com.darkwisp.app.viewmodel
 
+import com.darkwisp.app.nostr.Nip71
+import com.darkwisp.app.nostr.Nip17
+import com.darkwisp.app.nostr.StoryViewReceipt
+import com.darkwisp.app.nostr.hexToByteArray
+
 import android.app.Application
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
@@ -9,11 +14,11 @@ import com.darkwisp.app.nostr.LocalSigner
 import com.darkwisp.app.nostr.NostrEvent
 import com.darkwisp.app.nostr.NostrSigner
 import com.darkwisp.app.util.AnonNameGenerator
-import com.darkwisp.app.relay.HttpClientFactory
 import com.darkwisp.app.relay.Relay
 import com.darkwisp.app.relay.RelayLifecycleManager
 import com.darkwisp.app.relay.OutboxRouter
 import com.darkwisp.app.relay.RelayConfig
+import com.darkwisp.app.relay.HttpClientFactory
 import com.darkwisp.app.relay.RelayHealthTracker
 import com.darkwisp.app.relay.RelayPool
 import com.darkwisp.app.relay.RelayScoreBoard
@@ -39,6 +44,7 @@ import com.darkwisp.app.repo.DeletedEventsRepository
 import com.darkwisp.app.repo.LiveStreamRepository
 import com.darkwisp.app.repo.MuteRepository
 import com.darkwisp.app.repo.NotificationRepository
+import com.darkwisp.app.repo.NotificationServiceController
 import com.darkwisp.app.repo.PinRepository
 import com.darkwisp.app.repo.ProfileRepository
 import com.darkwisp.app.repo.NwcRepository
@@ -93,18 +99,12 @@ enum class TrendingMetric(val slug: String, val label: String) {
     ZAPS("zaps", "Zaps")
 }
 
-enum class TrendingTimeframe(val slug: String, val label: String) {
-    TODAY("today", "Today"),
-    WEEK("7d", "7d"),
-    MONTH("30d", "30d"),
-    YEAR("1y", "1y"),
-    ALL("all", "All")
+enum class TrendingTimeframe(val slug: String, val label: String, val hours: Int) {
+    TODAY("24h", "24h", 24),
+    LAST_48_HOURS("48h", "48h", 48)
 }
 
-const val TRENDING_USERS_RELAY_URL = "wss://feeds.nostrarchives.com/users/upandcoming"
-
-fun buildTrendingRelayUrl(metric: TrendingMetric, timeframe: TrendingTimeframe): String =
-    "wss://feeds.nostrarchives.com/notes/trending/${metric.slug}/${timeframe.slug}"
+const val TRENDING_USERS_SOURCE_LABEL = "Authors of recent trending notes"
 
 sealed interface RelayFeedStatus {
     data object Idle : RelayFeedStatus
@@ -237,6 +237,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         it.deletedEventsRepo = deletedEventsRepo
         it.eventPersistence = eventPersistence
         it.keyRepo = keyRepo
+        it.eventBroadcastHandler = { event -> relayPool.broadcastEvent(event) }
     }
     val contactRepo = ContactRepository(app, pubkeyHex).also {
         eventRepo.contactRepo = it
@@ -253,6 +254,10 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     val relaySetRepo = RelaySetRepository(app, pubkeyHex)
     val pinRepo = PinRepository(app, pubkeyHex)
     val blossomRepo = BlossomRepository(app, pubkeyHex)
+    val storyRepo = com.darkwisp.app.repo.StoryRepository(app, pubkeyHex, muteRepo, deletedEventsRepo).also {
+        eventRepo.storyRepo = it
+        it.setStoryViewReceiptSender { authorPubkey, storyIds -> sendStoryViewReceipt(authorPubkey, storyIds) }
+    }
     val interestRepo = InterestRepository(app, pubkeyHex, deletedEventsRepo)
     val relayInfoRepo = RelayInfoRepository()
     val relayScoreBoard = RelayScoreBoard(app, relayListRepo, contactRepo, pubkeyHex)
@@ -307,6 +312,58 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
             notifRepo.spamClassifier = nspamClassifier
         }
     }
+    private suspend fun sendStoryViewReceipt(authorPubkey: String, storyIds: List<String>): Boolean {
+        val myPubkey = getUserPubkey() ?: return false
+        if (myPubkey == authorPubkey || storyRepo.currentUserPubkey != myPubkey ||
+            !interfacePrefs.isStoryViewReceiptsEnabled()) return false
+        val tags = StoryViewReceipt.buildTags(storyIds, authorPubkey) ?: return false
+        val deliveryRelays = com.darkwisp.app.repo.DmRelayLookup.fetch(
+            pubkey = authorPubkey,
+            relayPool = relayPool,
+            dmRepo = dmRepo,
+            forceRefresh = true
+        )
+        if (deliveryRelays.isEmpty()) return false
+        val currentSigner = signer?.takeIf { it.pubkeyHex == myPubkey }
+        val giftWrap = if (currentSigner != null) {
+            Nip17.createGiftWrapRemote(
+                signer = currentSigner,
+                recipientPubkeyHex = authorPubkey,
+                message = "",
+                replyTags = tags,
+                rumorKind = StoryViewReceipt.KIND
+            )
+        } else {
+            val keypair = keyRepo.getKeypair() ?: return false
+            if (keypair.pubkey.toHex() != myPubkey) return false
+            Nip17.createGiftWrap(
+                senderPrivkey = keypair.privkey,
+                senderPubkey = keypair.pubkey,
+                recipientPubkey = authorPubkey.hexToByteArray(),
+                message = "",
+                replyTags = tags,
+                rumorKind = StoryViewReceipt.KIND
+            )
+        }
+        var sentRelays = emptySet<String>()
+        val outcome = relayPool.publishWithConfirmation(giftWrap.id, timeoutMs = 12_000L) {
+            val accepted = mutableSetOf<String>()
+            deliveryRelays.forEach { url ->
+                relayPool.markDmDeliveryTarget(url)
+                try {
+                    if (relayPool.sendToRelayOrEphemeral(url, ClientMessage.event(giftWrap), skipBadCheck = true)) {
+                        accepted.add(url)
+                    }
+                } catch (error: Exception) {
+                    Log.w("StoryViews", "Receipt relay send failed: ${url.take(48)}", error)
+                }
+            }
+            sentRelays = accepted
+            accepted.size
+        }
+        return outcome.confirmed && sentRelays.isNotEmpty()
+    }
+
     val customEmojiRepo = CustomEmojiRepository(app, pubkeyHex)
     val translationRepo = TranslationRepository(app)
     val zapPrefs = ZapPreferences(app, pubkeyHex)
@@ -354,7 +411,10 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         getFeedSubId = { feedSub.feedSubId },
         getRelayFeedSubId = { feedSub.relayFeedSubId },
         getIsTrendingFeed = { feedSub.feedType.value == FeedType.TRENDING },
-        onRelayFeedEventReceived = { feedSub.onRelayFeedEventReceived() }
+        onRelayFeedEventReceived = { feedSub.onRelayFeedEventReceived() },
+        isNip04Enabled = { interfacePrefs.isLegacyDmEnabled() },
+        storyRepo = storyRepo,
+        appContext = app
     )
 
     val socialActions: SocialActionManager = SocialActionManager(
@@ -377,42 +437,19 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         listRepo, bookmarkRepo, bookmarkSetRepo, relaySetRepo, pinRepo, blossomRepo, deletedEventsRepo, interestRepo, customEmojiRepo,
         relayListRepo, relayScoreBoard, relayHintStore, healthTracker, keyRepo,
         extendedNetworkRepo, metadataFetcher, profileRepo, relayInfoRepo, nip05Repo,
-        nwcRepo, sparkRepo, walletModeRepo, dmRepo, liveStreamRepo, zapPrefs, lifecycleManager, eventRouter, feedSub,
+        nwcRepo, sparkRepo, walletModeRepo, dmRepo, liveStreamRepo, storyRepo, zapPrefs, lifecycleManager, eventRouter, feedSub,
         accountScope, processingDispatcher,
         getUserPubkey = { getUserPubkey() },
         registerAuthSigner = { registerAuthSigner() },
         fetchEmojiSets = { listCrud.fetchEmojiSets() },
-        getSigner = { signer }
+        getSigner = { signer },
+        isNip04Enabled = { interfacePrefs.isLegacyDmEnabled() },
+        onDmRelaysChanged = { userPubkey, urls -> NotificationServiceController.updateDmRelays(app, userPubkey, urls) }
     )
 
-    // -- Global online count from nostrarchives live-metrics --
-    private val _globalOnlineCount = MutableStateFlow<Int?>(null)
-    val globalOnlineCount: StateFlow<Int?> = _globalOnlineCount
-    private var liveMetricsSocket: okhttp3.WebSocket? = null
+    // The global Nostr online counter has no verified free replacement; Postilla retains the user's own network count.
 
-    init {
-        viewModelScope.launch(Dispatchers.IO) {
-            connectLiveMetrics()
-        }
-    }
-
-    private fun connectLiveMetrics() {
-        val client = HttpClientFactory.createRelayClient()
-        val req = okhttp3.Request.Builder()
-            .url("wss://api.nostrarchives.com/v1/ws/live-metrics")
-            .build()
-        liveMetricsSocket = client.newWebSocket(req, object : okhttp3.WebSocketListener() {
-            override fun onMessage(webSocket: okhttp3.WebSocket, text: String) {
-                try {
-                    val obj = kotlinx.serialization.json.Json.parseToJsonElement(text)
-                        as? kotlinx.serialization.json.JsonObject ?: return
-                    val online = obj["online"]?.jsonPrimitive?.intOrNull ?: return
-                    _globalOnlineCount.value = online
-                } catch (_: Exception) {}
-            }
-        })
-    }
-
+    // -- Exposed state --
     // -- Exposed state --
     private val combinedFeedSources = combine(
         feedSub.feedType, eventRepo.feed, eventRepo.replyFeed, eventRepo.relayFeed
@@ -426,12 +463,15 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         val (type, main, replyAndRelay) = sources
         val (replies, relay) = replyAndRelay
         if (switching) emptyList()
-        else when (type) {
-            FeedType.RELAY, FeedType.TRENDING -> relay
-            // Conversations contains replies/comments only; unrelated content
-            // filters are hidden in this mode and must not transform the list.
-            FeedType.WITH_REPLIES -> replies
-            else -> main
+        else {
+            val selected = when (type) {
+                FeedType.RELAY, FeedType.TRENDING -> relay
+                // Conversations contains replies/comments only; unrelated content
+                // filters are hidden in this mode and must not transform the list.
+                FeedType.WITH_REPLIES -> replies
+                else -> main
+            }
+            Nip71.onlyLatestAddressableVideoRevisions(selected)
         }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
@@ -938,12 +978,71 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         return paymentTargetRepo.getTargets(pubkey) ?: emptyList()
     }
 
+    val storyGroups: StateFlow<List<com.darkwisp.app.repo.StoryAuthorGroup>> = storyRepo.storyGroups
+    val trackedOwnStories: StateFlow<List<com.darkwisp.app.repo.TrackedOwnStory>> = storyRepo.trackedOwnStories
+
+    fun markStorySeen(storyId: String) = storyRepo.markSeen(storyId)
+
+    fun refreshStories() {
+        storyRepo.purgeExpired()
+        feedSub.subscribeStories()
+    }
+
+    fun subscribeAuthorStories(pubkey: String) = feedSub.subscribeAuthorStories(pubkey)
+
+    fun setStoryKeepOverride(storyId: String, keep: Boolean?) = storyRepo.setKeepOverride(storyId, keep)
+
+    suspend fun publishStory(
+        rawBytes: ByteArray,
+        sourceMime: String,
+        isVideo: Boolean,
+        dim: String?,
+        durationSeconds: Double?,
+        caption: String,
+        title: String? = null,
+        contentWarning: String? = null,
+        overlays: List<com.darkwisp.app.nostr.StoryTextOverlay> = emptyList(),
+        link: com.darkwisp.app.nostr.StoryPostLink? = null,
+        keepStory: Boolean = false
+    ): Result<com.darkwisp.app.nostr.StoryItem> {
+        val activeSigner = signer ?: return Result.failure(IllegalStateException("Sign in to post a story"))
+        return storyRepo.publishStory(
+            rawBytes = rawBytes,
+            sourceMime = sourceMime,
+            isVideo = isVideo,
+            dim = dim,
+            durationSeconds = durationSeconds,
+            caption = caption,
+            title = title,
+            contentWarning = contentWarning,
+            overlays = overlays,
+            link = link,
+            keepStory = keepStory,
+            signer = activeSigner,
+            relayPool = relayPool,
+            outboxRouter = outboxRouter,
+            blossomRepo = blossomRepo
+        )
+    }
+
+    suspend fun deleteStoryNow(storyId: String): Result<Boolean> =
+        storyRepo.deleteStoryNow(storyId, signer, relayPool, outboxRouter, blossomRepo)
+
+    suspend fun runExpiredStoriesCleanup(): Boolean =
+        storyRepo.runExpiredCleanup(
+            askSigner = true,
+            activeSigner = signer,
+            keyRepo = keyRepo,
+            relayPool = relayPool,
+            outboxRouter = outboxRouter,
+            blossomRepo = blossomRepo
+        )
+
     override fun onCleared() {
         super.onCleared()
         nwcRepo.disconnect()
         sparkRepo.disconnect()
         relayPool.disconnectAll()
-        liveMetricsSocket?.close(1000, null)
         notifRepo.shutdown()
         eventRepo.shutdown()
         // viewModelScope is already cancelled here, so drain writers on a detached IO scope.

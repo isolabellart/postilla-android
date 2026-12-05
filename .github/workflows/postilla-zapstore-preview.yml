@@ -1,0 +1,83 @@
+name: Postilla Zapstore screenshot preview
+
+on:
+  push:
+    branches:
+      - "staging/postilla-2.0.17-release-prep-20261205"
+    paths:
+      - "scripts/zapstore/prepare_preview.py"
+      - "fastlane/metadata/android/en-US/images/phoneScreenshots/*.jpg"
+      - ".github/workflows/postilla-zapstore-preview.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: postilla-zapstore-preview-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  preview:
+    name: Generate and preserve unpublished Zapstore gallery preview
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out the staging branch
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install pinned image-processing dependency
+        run: python -m pip install --disable-pip-version-check "Pillow==10.4.0"
+
+      - name: Generate eight promotional screenshots and contact sheet
+        run: python scripts/zapstore/prepare_preview.py
+
+      - name: Verify the preview set
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(find fastlane/metadata/android/en-US/images/zapstore -maxdepth 1 -type f -name '*.jpg' | wc -l)" -eq 8
+          test -s build/zapstore-preview/gallery-contact-sheet.jpg
+          python - <<'PY'
+          from pathlib import Path
+          from PIL import Image
+          files = sorted(Path("fastlane/metadata/android/en-US/images/zapstore").glob("*.jpg"))
+          assert len(files) == 8, f"Expected 8 gallery images, found {len(files)}"
+          for path in files:
+              with Image.open(path) as image:
+                  assert image.size == (1080, 2400), f"{path}: unexpected size {image.size}"
+          print("Eight 1080x2400 promotional screenshots verified.")
+          PY
+
+      - name: Upload the unpublished gallery preview
+        uses: actions/upload-artifact@v4
+        with:
+          name: postilla-zapstore-gallery-preview
+          path: |
+            build/zapstore-preview/*
+            fastlane/metadata/android/en-US/images/zapstore/*.jpg
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Commit preview images to the staging branch only
+        shell: bash
+        env:
+          GIT_AUTHOR_NAME: isolabellart
+          GIT_AUTHOR_EMAIL: 21236725+isolabellart@users.noreply.github.com
+          GIT_COMMITTER_NAME: isolabellart
+          GIT_COMMITTER_EMAIL: 21236725+isolabellart@users.noreply.github.com
+        run: |
+          set -euo pipefail
+          git add fastlane/metadata/android/en-US/images/zapstore/*.jpg
+          if git diff --cached --quiet; then
+            echo "Promotional screenshots are already current."
+            exit 0
+          fi
+          git commit -m "docs(zapstore): prepare unpublished screenshot gallery"
+          git push origin "HEAD:$GITHUB_REF_NAME"

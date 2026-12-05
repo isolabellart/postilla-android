@@ -40,7 +40,6 @@ import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -145,7 +144,7 @@ fun ZapDialog(
     canPrivateZap: Boolean = false,
     /**
      * Lock the zap to DIP-03 private mode (private + anon toggles hidden, isPrivate held true).
-     * Used when zapping a NIP-17 private reply — falling back to a public zap would attach an
+     * Used for private-message targets (NIP-04 kind 4 or NIP-17 kind 14) — falling back to a public zap would attach an
      * e-tag pointing at the rumor id on public relays.
      */
     forcePrivate: Boolean = false,
@@ -514,6 +513,15 @@ fun ZapDialog(
                 modifier = Modifier.fillMaxWidth()
             )
 
+            if (forcePrivate && !canPrivateZap) {
+                Text(
+                    stringResource(R.string.zap_private_not_available),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp)
+                )
+            }
+
             // ── 6. Privacy dropdown ─────────────────────────────────
             if (!forcePrivate) {
                 Box(modifier = Modifier.fillMaxWidth()) {
@@ -559,7 +567,7 @@ fun ZapDialog(
                             )
                         }
                     }
-                    DropdownMenu(
+                    PostillaDropdownMenu(
                         expanded = privacyMenuExpanded,
                         onDismissRequest = { privacyMenuExpanded = false }
                     ) {
@@ -735,7 +743,7 @@ fun ZapDialog(
                             onZap(effectiveAmount * 1000, effectiveMessage.ifEmpty { message }, isAnonymous, isPrivate)
                         }
                     },
-                    enabled = effectiveAmount > 0 && !overHardCap,
+                    enabled = effectiveAmount > 0 && !overHardCap && (!forcePrivate || canPrivateZap),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp),

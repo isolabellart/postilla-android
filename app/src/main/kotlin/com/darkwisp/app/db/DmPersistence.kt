@@ -162,7 +162,8 @@ class DmPersistence {
             emojiMapJson = json.encodeToString(MapSerializer(String.serializer(), String.serializer()), msg.emojiMap),
             encryptedFileMetadataJson = fileJson,
             debugGiftWrapJson = msg.debugGiftWrapJson,
-            debugRumorJson = msg.debugRumorJson
+            debugRumorJson = msg.debugRumorJson,
+            protocol = msg.protocol.name
         )
     }
 
@@ -199,7 +200,9 @@ class DmPersistence {
                 emojiMap = emojiMap,
                 encryptedFileMetadata = fileMeta,
                 debugGiftWrapJson = debugGiftWrapJson,
-                debugRumorJson = debugRumorJson
+                debugRumorJson = debugRumorJson,
+                protocol = runCatching { com.darkwisp.app.nostr.DmProtocol.valueOf(protocol) }
+                    .getOrDefault(com.darkwisp.app.nostr.DmProtocol.NIP17)
             )
         } catch (e: Exception) {
             Log.w("DmPersistence", "Failed to deserialize DM $giftWrapId: ${e.message}")

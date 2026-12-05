@@ -1,6 +1,9 @@
 package com.darkwisp.app.ui.screen
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.ui.platform.LocalView
+import android.view.HapticFeedbackConstants
+import com.darkwisp.app.ui.component.horizontalSectionSwipe
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.clip
@@ -47,6 +50,10 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.PlaylistAdd
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.CurrencyBitcoin
 import androidx.compose.material.icons.outlined.Storefront
 import com.darkwisp.app.nostr.Nip30
@@ -55,7 +62,7 @@ import com.darkwisp.app.ui.component.PaymentTargetSheet
 import com.darkwisp.app.ui.component.RichContent
 import com.darkwisp.app.ui.component.parseImetaTags
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
+import com.darkwisp.app.ui.component.PostillaDropdownMenu as DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Surface
@@ -72,6 +79,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -80,7 +88,10 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
@@ -98,12 +109,14 @@ import com.darkwisp.app.nostr.FollowSet
 import com.darkwisp.app.nostr.Nip02
 import com.darkwisp.app.nostr.Nip69
 import com.darkwisp.app.nostr.NipA3
+import com.darkwisp.app.nostr.Nip71
 import com.darkwisp.app.nostr.NostrEvent
 import com.darkwisp.app.nostr.ProfileData
 import com.darkwisp.app.nostr.toNpub
 import com.darkwisp.app.relay.RelayConfig
 import com.darkwisp.app.relay.RelayPool
 import com.darkwisp.app.repo.ContactRepository
+import com.darkwisp.app.repo.BlossomRepository
 import com.darkwisp.app.repo.EventRepository
 import com.darkwisp.app.repo.Nip05Repository
 import com.darkwisp.app.repo.Nip05Status
@@ -121,7 +134,6 @@ import com.darkwisp.app.ui.component.ProfileQrSheet
 import com.darkwisp.app.ui.component.ProfilePicture
 import com.darkwisp.app.ui.component.RichContent
 import com.darkwisp.app.ui.component.ZapDialog
-import com.darkwisp.app.viewmodel.ProfileSortMode
 import com.darkwisp.app.viewmodel.UserProfileViewModel
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -130,6 +142,9 @@ import android.widget.Toast
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 private sealed class ProfileZapStatus {
     object Idle : ProfileZapStatus()
@@ -186,6 +201,7 @@ fun UserProfileScreen(
     onSendDm: (() -> Unit)? = null,
     onZapProfile: ((amountMsats: Long, message: String, isAnonymous: Boolean) -> Unit)? = null,
     signer: com.darkwisp.app.nostr.NostrSigner? = null,
+    blossomRepository: BlossomRepository? = null,
     translationRepo: TranslationRepository? = null,
     onArticleClick: ((Int, String, String) -> Unit)? = null,
     onPollVote: (String, List<String>) -> Unit = { _, _ -> },
@@ -202,14 +218,23 @@ fun UserProfileScreen(
     onRemoveEmojiSet: ((String, String) -> Unit)? = null,
     isEmojiSetAdded: ((String, String) -> Boolean)? = null,
     onOpenStorefront: (() -> Unit)? = null,
-    onMarketplaceListingClick: ((NostrEvent) -> Unit)? = null
+    onMarketplaceListingClick: ((NostrEvent) -> Unit)? = null,
+    onCurationClick: ((String, String, List<String>) -> Unit)? = null,
+    storyRepo: com.darkwisp.app.repo.StoryRepository? = null,
+    onReactStory: ((NostrEvent, String) -> Unit)? = null,
+    onQuickReplyStory: (suspend (String, String) -> Result<Unit>)? = null,
+    onDeleteStory: (suspend (String) -> Result<Boolean>)? = null,
+    onToggleKeepStory: ((String, Boolean?) -> Unit)? = null,
+    onShareAsStory: ((NostrEvent) -> Unit)? = null
 ) {
     val resolvedEmojisState = rememberUpdatedState(resolvedEmojis)
     val unicodeEmojisState = rememberUpdatedState(unicodeEmojis)
-    val invoiceNoteActions = remember(onPayInvoice, onGroupRoom, onLiveStreamClick, fetchGroupPreview, onAddEmojiSet, onOpenEmojiLibrary, onMarketplaceListingClick) {
-        if (onPayInvoice != null || onGroupRoom != null || fetchGroupPreview != null || onAddEmojiSet != null || onLiveStreamClick != null || onOpenEmojiLibrary != null || onMarketplaceListingClick != null) {
+    val invoiceNoteActions = remember(onPayInvoice, onGroupRoom, onLiveStreamClick, fetchGroupPreview, onAddEmojiSet, onOpenEmojiLibrary, onMarketplaceListingClick, onCurationClick) {
+        if (onPayInvoice != null || onGroupRoom != null || fetchGroupPreview != null || onAddEmojiSet != null || onLiveStreamClick != null || onOpenEmojiLibrary != null || onMarketplaceListingClick != null || onCurationClick != null) {
             com.darkwisp.app.ui.component.NoteActions(
             onMarketplaceListingClick = onMarketplaceListingClick,
+            onArticleClick = onArticleClick,
+            onCurationClick = onCurationClick,
             onPayInvoice = onPayInvoice,
             onGroupRoom = onGroupRoom,
             onLiveStreamClick = onLiveStreamClick,
@@ -253,6 +278,76 @@ fun UserProfileScreen(
     var paymentTargetSheetTarget by remember { mutableStateOf<NipA3.PaymentTarget?>(null) }
     paymentTargetSheetTarget?.let { target ->
         PaymentTargetSheet(target = target) { paymentTargetSheetTarget = null }
+    }
+
+    val storyGroups by (storyRepo?.storyGroups
+        ?: remember { kotlinx.coroutines.flow.MutableStateFlow<List<com.darkwisp.app.repo.StoryAuthorGroup>>(emptyList()) })
+        .collectAsState()
+    val authorStoryGroup = remember(storyGroups, profilePubkey) {
+        storyGroups.firstOrNull { it.pubkey == profilePubkey }
+    }
+    var showAuthorStoryViewer by remember { mutableStateOf(false) }
+    val storyReplyPrefix = stringResource(R.string.story_reply_prefix)
+    val storyReferenceScope = rememberCoroutineScope()
+    val storyContext = LocalContext.current
+    if (showAuthorStoryViewer && authorStoryGroup != null && storyRepo != null && eventRepo != null) {
+        com.darkwisp.app.ui.component.StoryViewerDialog(
+            groups = listOf(authorStoryGroup),
+            initialAuthorPubkey = profilePubkey,
+            currentUserPubkey = userPubkey,
+            eventRepo = eventRepo,
+            onMarkSeen = { storyId -> storyRepo.markSeen(storyId) },
+            onReact = { storyEvent, emoji -> onReactStory?.invoke(storyEvent, emoji) },
+            onQuickReply = { authorPk, storyId, text ->
+                val nevent = runCatching {
+                    com.darkwisp.app.nostr.Nip19.neventEncode(
+                        eventId = storyId.hexToByteArray(),
+                        author = authorPk.hexToByteArray()
+                    )
+                }.getOrNull()
+                val message = if (nevent != null) storyReplyPrefix.format(nevent) + "\n" + text else text
+                onQuickReplyStory?.invoke(authorPk, message)
+                    ?: Result.failure(IllegalStateException("NIP-17 story replies are unavailable"))
+            },
+            onZap = { storyEvent -> zapTargetEvent = storyEvent },
+            onOpenProfile = { pk ->
+                showAuthorStoryViewer = false
+                if (pk != profilePubkey) onNavigateToProfile?.invoke(pk)
+            },
+            onOpenQuotedEvent = { eventId, relayHint ->
+                showAuthorStoryViewer = false
+                val repository = eventRepo
+                if (repository == null || repository.getEvent(eventId) != null) {
+                    onQuotedNoteClick?.invoke(eventId)
+                } else {
+                    repository.requestQuotedEvent(
+                        eventId = eventId,
+                        relayHints = listOfNotNull(relayHint)
+                    )
+                    storyReferenceScope.launch {
+                        val resolved = withTimeoutOrNull(12_000L) {
+                            repository.observeEvent(eventId).first { it != null }
+                        }
+                        if (resolved != null) {
+                            onQuotedNoteClick?.invoke(eventId)
+                        } else {
+                            Toast.makeText(
+                                storyContext,
+                                storyContext.getString(R.string.story_original_unavailable),
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    }
+                }
+            },
+            onDeleteStory = { storyId ->
+                onDeleteStory?.invoke(storyId) ?: Result.success(false)
+            },
+            onToggleKeep = { storyId, keep ->
+                onToggleKeepStory?.invoke(storyId, keep)
+            },
+            onDismiss = { showAuthorStoryViewer = false }
+        )
     }
 
     var showProfileZapDialog by remember { mutableStateOf(false) }
@@ -335,7 +430,7 @@ fun UserProfileScreen(
         is ProfileZapStatus.InProgress -> {
             AlertDialog(
                 onDismissRequest = {},
-                title = { Text("Sending zap...") },
+                title = { Text(stringResource(R.string.postilla_profile_sending_zap)) },
                 text = { CircularProgressIndicator() },
                 confirmButton = {}
             )
@@ -343,8 +438,8 @@ fun UserProfileScreen(
         is ProfileZapStatus.Success -> {
             AlertDialog(
                 onDismissRequest = { profileZapStatus = ProfileZapStatus.Idle },
-                title = { Text("\u26A1 Zap sent!") },
-                text = { Text("${s.sats} sats sent") },
+                title = { Text(stringResource(R.string.postilla_profile_zap_sent)) },
+                text = { Text(stringResource(R.string.postilla_profile_sats_sent, s.sats)) },
                 confirmButton = {
                     TextButton(onClick = { profileZapStatus = ProfileZapStatus.Idle }) { Text(stringResource(R.string.btn_ok)) }
                 }
@@ -423,19 +518,14 @@ fun UserProfileScreen(
         )
     }
 
-    val notesSortMode by viewModel.notesSortMode.collectAsState()
-    val repliesSortMode by viewModel.repliesSortMode.collectAsState()
-    val sortedNotes by viewModel.sortedNotes.collectAsState()
-    val sortedNotesLoading by viewModel.sortedNotesLoading.collectAsState()
-    val sortedReplies by viewModel.sortedReplies.collectAsState()
-    val sortedRepliesLoading by viewModel.sortedRepliesLoading.collectAsState()
     val followers by viewModel.followers.collectAsState()
     val followersLoading by viewModel.followersLoading.collectAsState()
     val groups by viewModel.groups.collectAsState()
     val groupsLoading by viewModel.groupsLoading.collectAsState()
 
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
-    var showSortDropdown by remember { mutableStateOf(false) }
+    val swipeHapticView = LocalView.current
+    var galleryFilter by rememberSaveable { mutableIntStateOf(0) }
 
     if (selectedTab == 5) {
         LaunchedEffect(Unit) { viewModel.loadFollowers() }
@@ -444,6 +534,7 @@ fun UserProfileScreen(
     var blockedContentRevealed by remember { mutableStateOf(false) }
     var fullScreenMediaImageUrl by remember { mutableStateOf<String?>(null) }
     var fullScreenMediaVideoUrl by remember { mutableStateOf<String?>(null) }
+    var videoBeingEdited by remember { mutableStateOf<NostrEvent?>(null) }
     val tabTitles = listOf(
         stringResource(R.string.profile_tab_notes),
         stringResource(R.string.profile_tab_replies),
@@ -467,6 +558,101 @@ fun UserProfileScreen(
             videoUrl = fullScreenMediaVideoUrl!!,
             onDismiss = { fullScreenMediaVideoUrl = null }
         )
+    }
+
+    videoBeingEdited?.let { event ->
+        val activeSigner = signer
+        val activeEventRepository = eventRepo
+        val activeBlossomRepository = blossomRepository
+        if (activeSigner != null && activeEventRepository != null && activeBlossomRepository != null) {
+            VideoEditorDialog(
+                event = event,
+                signer = activeSigner,
+                relayPool = relayPool,
+                eventRepository = activeEventRepository,
+                blossomRepository = activeBlossomRepository,
+                onDismiss = { videoBeingEdited = null },
+                onSaved = { updated ->
+                    viewModel.updateAddressableVideo(updated)
+                    videoBeingEdited = null
+                }
+            )
+        } else {
+            LaunchedEffect(event.id) { videoBeingEdited = null }
+        }
+    }
+
+    // Keep list state at the destination level and restore the opened event
+    // by stable ID if the profile feed is refreshed or reordered while a thread is open.
+    val listState = rememberLazyListState()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val lifecycleState by lifecycleOwner.lifecycle.currentStateFlow.collectAsState()
+    var pendingOpenedNoteId by rememberSaveable(profilePubkey) { mutableStateOf<String?>(null) }
+    var pendingOpenedNoteIndex by rememberSaveable(profilePubkey) { mutableIntStateOf(0) }
+    var pendingOpenedNoteOffset by rememberSaveable(profilePubkey) { mutableIntStateOf(0) }
+    var pendingOpenedNoteTab by rememberSaveable(profilePubkey) { mutableIntStateOf(0) }
+    var pendingOpenedNotePinned by rememberSaveable(profilePubkey) { mutableStateOf(false) }
+    var profileWasPausedForNote by rememberSaveable(profilePubkey) { mutableStateOf(false) }
+
+    val handleProfileNoteClick: (NostrEvent) -> Unit = { event ->
+        val visibleItem = listState.layoutInfo.visibleItemsInfo.firstOrNull {
+            it.key == event.id || it.key == ("pinned-" + event.id)
+        }
+        pendingOpenedNoteId = event.id
+        pendingOpenedNoteIndex = visibleItem?.index ?: listState.firstVisibleItemIndex
+        pendingOpenedNoteOffset = visibleItem?.offset ?: -listState.firstVisibleItemScrollOffset
+        pendingOpenedNoteTab = selectedTab
+        pendingOpenedNotePinned = visibleItem?.key == ("pinned-" + event.id)
+        profileWasPausedForNote = false
+        onNoteClick(event)
+    }
+
+    LaunchedEffect(lifecycleState, pendingOpenedNoteId) {
+        if (pendingOpenedNoteId != null && !lifecycleState.isAtLeast(Lifecycle.State.RESUMED)) {
+            profileWasPausedForNote = true
+        }
+    }
+
+    LaunchedEffect(
+        lifecycleState,
+        profileWasPausedForNote,
+        pendingOpenedNoteId,
+        rootNotes,
+        pinnedIds
+    ) {
+        val eventId = pendingOpenedNoteId ?: return@LaunchedEffect
+        if (!profileWasPausedForNote || !lifecycleState.isAtLeast(Lifecycle.State.RESUMED)) {
+            return@LaunchedEffect
+        }
+
+        withFrameNanos { }
+        val pinnedEventsForRestore = pinnedIds
+            .mapNotNull { id -> eventRepo?.getEvent(id) }
+            .distinctBy { it.id }
+            .sortedByDescending { it.created_at }
+        val targetIndex = if (pendingOpenedNoteTab == 0) {
+            if (pendingOpenedNotePinned) {
+                val pinnedIndex = pinnedEventsForRestore.indexOfFirst { it.id == eventId }
+                if (pinnedIndex >= 0) 4 + pinnedIndex else pendingOpenedNoteIndex
+            } else {
+                val noteIndex = rootNotes.indexOfFirst { it.id == eventId }
+                if (noteIndex >= 0) {
+                    val pinnedPrefix = if (pinnedEventsForRestore.isNotEmpty()) 1 + pinnedEventsForRestore.size else 0
+                    3 + pinnedPrefix + noteIndex
+                } else {
+                    pendingOpenedNoteIndex
+                }
+            }
+        } else {
+            pendingOpenedNoteIndex
+        }
+
+        listState.scrollToItem(
+            index = targetIndex.coerceAtLeast(0),
+            scrollOffset = -pendingOpenedNoteOffset
+        )
+        pendingOpenedNoteId = null
+        profileWasPausedForNote = false
     }
 
     Scaffold(
@@ -504,7 +690,8 @@ fun UserProfileScreen(
                         onDismissRequest = { menuExpanded = false }
                     ) {
                         DropdownMenuItem(
-                            text = { Text("Share Profile") },
+                            text = { Text(stringResource(R.string.postilla_profile_share)) },
+                            leadingIcon = { Icon(Icons.Outlined.Share, contentDescription = null) },
                             onClick = {
                                 menuExpanded = false
                                 try {
@@ -518,20 +705,22 @@ fun UserProfileScreen(
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text("Copy npub") },
+                            text = { Text(stringResource(R.string.postilla_profile_copy_npub)) },
+                            leadingIcon = { Icon(Icons.Outlined.ContentCopy, contentDescription = null) },
                             onClick = {
                                 menuExpanded = false
                                 try {
                                     val npub = profilePubkey.toNpub()
                                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                     clipboard.setPrimaryClip(ClipData.newPlainText("npub", npub))
-                                    Toast.makeText(context, "npub copied", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, context.getString(R.string.postilla_profile_npub_copied), Toast.LENGTH_SHORT).show()
                                 } catch (_: Exception) {}
                             }
                         )
                         if (!isOwnProfile) {
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.profile_add_to_list)) },
+                                leadingIcon = { Icon(Icons.Outlined.PlaylistAdd, contentDescription = null) },
                                 onClick = {
                                     menuExpanded = false
                                     showAddToListDialog = true
@@ -540,6 +729,7 @@ fun UserProfileScreen(
                             if (isBlocked) {
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.profile_unblock)) },
+                                    leadingIcon = { Icon(Icons.Default.PersonRemove, contentDescription = null) },
                                     onClick = {
                                         menuExpanded = false
                                         onUnblockUser?.invoke()
@@ -548,6 +738,7 @@ fun UserProfileScreen(
                             } else {
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.profile_block)) },
+                                    leadingIcon = { Icon(Icons.Default.Block, contentDescription = null) },
                                     onClick = {
                                         menuExpanded = false
                                         onBlockUser?.invoke()
@@ -582,7 +773,6 @@ fun UserProfileScreen(
                 .distinctBy { it.url }
         }
 
-        val listState = rememberLazyListState()
         var pendingRepostScrollRestore by remember {
             mutableStateOf<Triple<String, Int, Int>?>(null)
         }
@@ -590,7 +780,7 @@ fun UserProfileScreen(
             // Reposting an old note moves its row to the top of this profile.
             // Remember the numeric viewport position so the row being moved does
             // not drag the user's scroll position along with it.
-            if (isOwnProfile && selectedTab == 0 && notesSortMode == ProfileSortMode.RECENCY) {
+            if (isOwnProfile && selectedTab == 0) {
                 pendingRepostScrollRestore = Triple(
                     repostedEvent.id,
                     listState.firstVisibleItemIndex,
@@ -599,11 +789,10 @@ fun UserProfileScreen(
             }
             onRepost(repostedEvent)
         }
-        LaunchedEffect(rootNotes, pendingRepostScrollRestore, selectedTab, notesSortMode) {
+        LaunchedEffect(rootNotes, pendingRepostScrollRestore, selectedTab) {
             val pending = pendingRepostScrollRestore ?: return@LaunchedEffect
             if (isOwnProfile &&
                 selectedTab == 0 &&
-                notesSortMode == ProfileSortMode.RECENCY &&
                 rootNotes.firstOrNull()?.id == pending.first
             ) {
                 withFrameNanos { }
@@ -639,9 +828,16 @@ fun UserProfileScreen(
 
         LazyColumn(
             state = listState,
+            contentPadding = PaddingValues(bottom = 112.dp),
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .horizontalSectionSwipe(
+                    selectedIndex = selectedTab,
+                    itemCount = tabTitles.size,
+                    onSelectionChanged = { selectedTab = it },
+                    onHaptic = { swipeHapticView.performHapticFeedback(HapticFeedbackConstants.TEXT_HANDLE_MOVE) }
+                )
         ) {
             item {
                 @Suppress("UNUSED_EXPRESSION")
@@ -669,7 +865,10 @@ fun UserProfileScreen(
                     onUnmuteUser = onUnblockUser,
                     paymentTargets = paymentTargets,
                     onPaymentTargetClick = { paymentTargetSheetTarget = it },
-                    onOpenStorefront = onOpenStorefront
+                    onOpenStorefront = onOpenStorefront,
+                    hasActiveStory = authorStoryGroup != null,
+                    hasUnseenStory = authorStoryGroup?.hasUnseen == true,
+                    onOpenStory = if (authorStoryGroup != null) { { showAuthorStoryViewer = true } } else null
                 )
             }
 
@@ -688,54 +887,6 @@ fun UserProfileScreen(
                             onClick = { selectedTab = index },
                             text = { Text(title) }
                         )
-                    }
-                }
-            }
-
-            if (selectedTab == 0 || selectedTab == 1) {
-                item {
-                    val currentSortMode = if (selectedTab == 0) notesSortMode else repliesSortMode
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(MaterialTheme.colorScheme.background)
-                            .padding(vertical = 6.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Box {
-                            Surface(
-                                onClick = { showSortDropdown = true },
-                                shape = RoundedCornerShape(20.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(stringResource(currentSortMode.labelResId), style = MaterialTheme.typography.labelLarge)
-                                    Spacer(Modifier.width(2.dp))
-                                    Icon(Icons.Default.ArrowDropDown, contentDescription = "Sort", modifier = Modifier.size(16.dp))
-                                }
-                            }
-                            DropdownMenu(
-                                expanded = showSortDropdown,
-                                onDismissRequest = { showSortDropdown = false }
-                            ) {
-                                ProfileSortMode.entries.forEach { mode ->
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(mode.labelResId)) },
-                                        onClick = {
-                                            showSortDropdown = false
-                                            if (selectedTab == 0) viewModel.setNotesSortMode(mode)
-                                            else viewModel.setRepliesSortMode(mode)
-                                        },
-                                        trailingIcon = if (currentSortMode == mode) {{
-                                            Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-                                        }} else null
-                                    )
-                                }
-                            }
-                        }
                     }
                 }
             }
@@ -783,8 +934,9 @@ fun UserProfileScreen(
                                 event = event,
                                 profile = eventProfile,
                                 onReply = { onReply(event) },
+                                onShareAsStory = onShareAsStory?.let { share -> { share(event) } },
                                 onNavigateToProfile = onNavigateToProfile,
-                                onNoteClick = { onNoteClick(event) },
+                                onNoteClick = { handleProfileNoteClick(event) },
                                 onQuotedNoteClick = onQuotedNoteClick,
                                 onReact = { emoji -> onReact(event, emoji) },
                                 onRepost = { onRepost(event) },
@@ -814,16 +966,8 @@ fun UserProfileScreen(
                         }
                     }
 
-                    val displayNotes = if (notesSortMode == ProfileSortMode.RECENCY) rootNotes else sortedNotes
-                    if (notesSortMode != ProfileSortMode.RECENCY && sortedNotes.isEmpty() && sortedNotesLoading) {
-                        item {
-                            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth().padding(32.dp)) {
-                                CircularProgressIndicator()
-                            }
-                        }
-                    } else if (notesSortMode != ProfileSortMode.RECENCY && sortedNotes.isEmpty() && !sortedNotesLoading) {
-                        item { FeedCrawlingMessage() }
-                    } else if (displayNotes.isEmpty() && pinnedEvents.isEmpty()) {
+                    val displayNotes = rootNotes
+                    if (displayNotes.isEmpty() && pinnedEvents.isEmpty()) {
                         item { EmptyTabContent(stringResource(R.string.profile_no_notes)) }
                     } else {
                         items(items = displayNotes, key = { it.id }) { event ->
@@ -881,61 +1025,112 @@ fun UserProfileScreen(
                             val rootUserZapPollVote = remember(pollVoteVersion, event.id) {
                                 if (event.kind == 6969) eventRepo?.getUserZapPollVote(event.id) else null
                             }
-                            PostCard(
-                                event = event,
-                                profile = if (repostPubkey != null) eventRepo?.getProfileData(event.pubkey) else profile,
-                                onReply = { onReply(event) },
-                                onNavigateToProfile = onNavigateToProfile,
-                                onNoteClick = { onNoteClick(event) },
-                                onQuotedNoteClick = onQuotedNoteClick,
-                                onReact = { emoji -> onReact(event, emoji) },
-                                onRepost = { handleProfileRepost(event) },
-                                onQuote = { onQuote(event) },
-                                userReactionEmojis = userEmojis,
-                                hasUserReposted = hasUserReposted,
-                                onZap = { zapTargetEvent = event },
-                                onZapLongPress = { onZapInstant?.invoke(event) ?: run { zapTargetEvent = event } },
-                                hasUserZapped = hasUserZapped,
-                                likeCount = likeCount,
-                                replyCount = replyCount,
-                                repostCount = repostCount,
-                                zapSats = zapSats,
-                                isZapAnimating = event.id in zapAnimatingIds,
-                                isZapInProgress = event.id in zapInProgressIds,
-                                eventRepo = eventRepo,
-                                repostPubkeys = profileRepostPubkeys,
-                                reactionDetails = reactionDetails,
-                                zapDetails = zapDetails,
-                                reactionEmojiUrls = eventReactionEmojiUrls,
-                                relayIcons = relayIcons,
-                                onNavigateToProfileFromDetails = onNavigateToProfile,
-                                onFollowAuthor = { onToggleFollow?.invoke(event.pubkey) },
-                                onBlockAuthor = { onBlockUser?.invoke() },
-                                isFollowingAuthor = contactRepo.isFollowing(event.pubkey),
-                                isOwnEvent = event.pubkey == userPubkey,
-                                nip05Repo = nip05Repo,
-                                onAddToList = { onAddNoteToList(event.id) },
-                                isInList = event.id in listedIds,
-                                onPin = { onTogglePin(event.id) },
-                                isPinned = event.id in pinnedIds,
-                                onDelete = { onDeleteEvent(event.id, event.kind) },
-                                translationState = rootTranslationState,
-                                onTranslate = { translationRepo?.translate(event.id, event.content) },
-                                pollVoteCounts = rootPollVoteCounts,
-                                pollTotalVotes = rootPollTotalVotes,
-                                userPollVotes = rootUserPollVotes,
-                                onPollVote = { optionIds -> onPollVote(event.id, optionIds) },
-                                zapPollSatsCounts = rootZapPollSatsCounts,
-                                zapPollTotalSats = rootZapPollTotalSats,
-                                userZapPollVote = rootUserZapPollVote,
-                                onZapPollVote = { idx -> onZapPollVote(event.id, idx) },
-                                resolvedEmojis = resolvedEmojis,
-                                unicodeEmojis = unicodeEmojis,
-                                onOpenEmojiLibrary = onOpenEmojiLibrary,
-                                noteActions = invoiceNoteActions
-                            )
+                            if (isGalleryEvent(event)) {
+                                GalleryCard(
+                                    event = event,
+                                    profile = if (repostPubkey != null) eventRepo?.getProfileData(event.pubkey) else profile,
+                                    onReply = { onReply(event) },
+                                    onShareAsStory = onShareAsStory?.let { share -> { share(event) } },
+                                    onProfileClick = { onNavigateToProfile?.invoke(event.pubkey) },
+                                    onNavigateToProfile = onNavigateToProfile,
+                                    onNoteClick = { handleProfileNoteClick(event) },
+                                    onReact = { emoji -> onReact(event, emoji) },
+                                    userReactionEmojis = userEmojis,
+                                    onRepost = { handleProfileRepost(event) },
+                                    onQuote = { onQuote(event) },
+                                    hasUserReposted = hasUserReposted,
+                                    repostCount = repostCount,
+                                    onZap = { zapTargetEvent = event },
+                                    hasUserZapped = hasUserZapped,
+                                    likeCount = likeCount,
+                                    replyCount = replyCount,
+                                    zapSats = zapSats,
+                                    isZapAnimating = event.id in zapAnimatingIds,
+                                    isZapInProgress = event.id in zapInProgressIds,
+                                    eventRepo = eventRepo,
+                                    relayIcons = relayIcons,
+                                    repostPubkeys = profileRepostPubkeys,
+                                    reactionDetails = reactionDetails,
+                                    zapDetails = zapDetails,
+                                    repostDetails = profileRepostPubkeys,
+                                    reactionEmojiUrls = eventReactionEmojiUrls,
+                                    onNavigateToProfileFromDetails = onNavigateToProfile,
+                                    onFollowAuthor = { onToggleFollow?.invoke(event.pubkey) },
+                                    onBlockAuthor = { onBlockUser?.invoke() },
+                                    isFollowingAuthor = contactRepo.isFollowing(event.pubkey),
+                                    isOwnEvent = event.pubkey == userPubkey,
+                                    nip05Repo = nip05Repo,
+                                    onQuotedNoteClick = onQuotedNoteClick,
+                                    noteActions = invoiceNoteActions,
+                                    onAddToList = { onAddNoteToList(event.id) },
+                                    isInList = event.id in listedIds,
+                                    onPin = { onTogglePin(event.id) },
+                                    isPinned = event.id in pinnedIds,
+                                    onDelete = { onDeleteEvent(event.id, event.kind) },
+                                    onEditVideo = { if (isOwnProfile && Nip71.isAddressableVideo(event)) videoBeingEdited = event },
+                                    allowVideoAutoplay = false,
+                                    resolvedEmojis = resolvedEmojis,
+                                    unicodeEmojis = unicodeEmojis,
+                                    onOpenEmojiLibrary = onOpenEmojiLibrary
+                                )
+                            } else {
+                                PostCard(
+                                    event = event,
+                                    profile = if (repostPubkey != null) eventRepo?.getProfileData(event.pubkey) else profile,
+                                    onReply = { onReply(event) },
+                                    onShareAsStory = onShareAsStory?.let { share -> { share(event) } },
+                                    onNavigateToProfile = onNavigateToProfile,
+                                    onNoteClick = { handleProfileNoteClick(event) },
+                                    onQuotedNoteClick = onQuotedNoteClick,
+                                    onReact = { emoji -> onReact(event, emoji) },
+                                    onRepost = { handleProfileRepost(event) },
+                                    onQuote = { onQuote(event) },
+                                    userReactionEmojis = userEmojis,
+                                    hasUserReposted = hasUserReposted,
+                                    onZap = { zapTargetEvent = event },
+                                    onZapLongPress = { onZapInstant?.invoke(event) ?: run { zapTargetEvent = event } },
+                                    hasUserZapped = hasUserZapped,
+                                    likeCount = likeCount,
+                                    replyCount = replyCount,
+                                    repostCount = repostCount,
+                                    zapSats = zapSats,
+                                    isZapAnimating = event.id in zapAnimatingIds,
+                                    isZapInProgress = event.id in zapInProgressIds,
+                                    eventRepo = eventRepo,
+                                    repostPubkeys = profileRepostPubkeys,
+                                    reactionDetails = reactionDetails,
+                                    zapDetails = zapDetails,
+                                    reactionEmojiUrls = eventReactionEmojiUrls,
+                                    relayIcons = relayIcons,
+                                    onNavigateToProfileFromDetails = onNavigateToProfile,
+                                    onFollowAuthor = { onToggleFollow?.invoke(event.pubkey) },
+                                    onBlockAuthor = { onBlockUser?.invoke() },
+                                    isFollowingAuthor = contactRepo.isFollowing(event.pubkey),
+                                    isOwnEvent = event.pubkey == userPubkey,
+                                    nip05Repo = nip05Repo,
+                                    onAddToList = { onAddNoteToList(event.id) },
+                                    isInList = event.id in listedIds,
+                                    onPin = { onTogglePin(event.id) },
+                                    isPinned = event.id in pinnedIds,
+                                    onDelete = { onDeleteEvent(event.id, event.kind) },
+                                    translationState = rootTranslationState,
+                                    onTranslate = { translationRepo?.translate(event.id, event.content) },
+                                    pollVoteCounts = rootPollVoteCounts,
+                                    pollTotalVotes = rootPollTotalVotes,
+                                    userPollVotes = rootUserPollVotes,
+                                    onPollVote = { optionIds -> onPollVote(event.id, optionIds) },
+                                    zapPollSatsCounts = rootZapPollSatsCounts,
+                                    zapPollTotalSats = rootZapPollTotalSats,
+                                    userZapPollVote = rootUserZapPollVote,
+                                    onZapPollVote = { idx -> onZapPollVote(event.id, idx) },
+                                    resolvedEmojis = resolvedEmojis,
+                                    unicodeEmojis = unicodeEmojis,
+                                    onOpenEmojiLibrary = onOpenEmojiLibrary,
+                                    noteActions = invoiceNoteActions
+                                )
+                            }
                         }
-                        if (rootNotes.isNotEmpty() && notesSortMode == ProfileSortMode.RECENCY) {
+                        if (rootNotes.isNotEmpty()) {
                             item {
                                 LoadMoreButton(onClick = { viewModel.loadMoreNotes() })
                             }
@@ -943,11 +1138,30 @@ fun UserProfileScreen(
                     }
                 }
                 2 -> {
-                    // Gallery tab — 2-column grid of gallery posts
-                    if (galleryPosts.isEmpty()) {
-                        item { EmptyTabContent(stringResource(R.string.profile_no_gallery)) }
+                    val filteredGalleryPosts = when (galleryFilter) {
+                        1 -> galleryPosts.filterNot { Nip71.isVideoKind(it.kind) }
+                        2 -> galleryPosts.filter { Nip71.isVideoKind(it.kind) }
+                        else -> galleryPosts
+                    }
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            FilterChip(selected = galleryFilter == 0, onClick = { galleryFilter = 0 }, label = { Text(stringResource(R.string.profile_gallery_all)) })
+                            FilterChip(selected = galleryFilter == 1, onClick = { galleryFilter = 1 }, label = { Text(stringResource(R.string.profile_gallery_photos)) })
+                            FilterChip(selected = galleryFilter == 2, onClick = { galleryFilter = 2 }, label = { Text(stringResource(R.string.profile_gallery_videos)) })
+                        }
+                    }
+                    if (filteredGalleryPosts.isEmpty()) {
+                        item {
+                            EmptyTabContent(
+                                if (galleryPosts.isEmpty()) stringResource(R.string.profile_no_gallery)
+                                else stringResource(R.string.profile_gallery_empty_filter)
+                            )
+                        }
                     } else {
-                        items(items = galleryPosts.chunked(2), key = { row -> row.first().id }) { row ->
+                        items(items = filteredGalleryPosts.chunked(2), key = { row -> row.first().id }) { row ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -956,9 +1170,13 @@ fun UserProfileScreen(
                             ) {
                                 for (event in row) {
                                     val firstMedia = remember(event.id) {
-                                        val img = com.darkwisp.app.nostr.Nip68.parseImetaEntries(event).firstOrNull()
-                                        val vid = com.darkwisp.app.nostr.Nip71.parseVideoMeta(event).firstOrNull()
-                                        Triple(img?.url ?: vid?.thumbnailUrl, vid != null && img == null, event)
+                                        if (Nip71.isVideoKind(event.kind)) {
+                                            val video = Nip71.parseVideoMeta(event).firstOrNull()
+                                            Triple(video?.thumbnailUrl?.takeIf { it.isNotBlank() }, video != null, event)
+                                        } else {
+                                            val image = com.darkwisp.app.nostr.Nip68.parseImetaEntries(event).firstOrNull()
+                                            Triple(image?.url?.takeIf { it.isNotBlank() }, false, event)
+                                        }
                                     }
                                     Box(
                                         modifier = Modifier
@@ -966,7 +1184,7 @@ fun UserProfileScreen(
                                             .aspectRatio(1f)
                                             .padding(1.dp)
                                             .clip(RoundedCornerShape(4.dp))
-                                            .clickable { onNoteClick(event) }
+                                            .clickable { handleProfileNoteClick(event) }
                                     ) {
                                         if (firstMedia.first != null) {
                                             coil3.compose.AsyncImage(
@@ -994,10 +1212,19 @@ fun UserProfileScreen(
                                             ) {
                                                 Icon(
                                                     Icons.Default.PlayArrow,
-                                                    contentDescription = "Video",
+                                                    contentDescription = stringResource(R.string.postilla_video),
                                                     tint = Color.White,
                                                     modifier = Modifier.size(20.dp)
                                                 )
+                                            }
+                                        }
+                                        if (isOwnProfile && Nip71.isAddressableVideo(event)) {
+                                            IconButton(
+                                                onClick = { videoBeingEdited = event },
+                                                modifier = Modifier.align(Alignment.TopEnd).padding(6.dp)
+                                                    .clip(CircleShape).background(Color.Black.copy(alpha = 0.65f)).size(34.dp)
+                                            ) {
+                                                Icon(Icons.Outlined.Edit, contentDescription = stringResource(R.string.video_edit_action), tint = Color.White, modifier = Modifier.size(18.dp))
                                             }
                                         }
                                     }
@@ -1013,16 +1240,8 @@ fun UserProfileScreen(
                 1 -> if (isBlocked && !blockedContentRevealed) {
                     item { BlockedContentOverlay(onReveal = { blockedContentRevealed = true }) }
                 } else {
-                    val displayReplies = if (repliesSortMode == ProfileSortMode.RECENCY) replies else sortedReplies
-                    if (repliesSortMode != ProfileSortMode.RECENCY && sortedReplies.isEmpty() && sortedRepliesLoading) {
-                        item {
-                            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth().padding(32.dp)) {
-                                CircularProgressIndicator()
-                            }
-                        }
-                    } else if (repliesSortMode != ProfileSortMode.RECENCY && sortedReplies.isEmpty() && !sortedRepliesLoading) {
-                        item { FeedCrawlingMessage() }
-                    } else if (displayReplies.isEmpty()) {
+                    val displayReplies = replies
+                    if (displayReplies.isEmpty()) {
                         item { EmptyTabContent(stringResource(R.string.profile_no_replies)) }
                     } else {
                         items(items = displayReplies, key = { it.id }) { event ->
@@ -1070,8 +1289,9 @@ fun UserProfileScreen(
                                 event = event,
                                 profile = profile,
                                 onReply = { onReply(event) },
+                                onShareAsStory = onShareAsStory?.let { share -> { share(event) } },
                                 onNavigateToProfile = onNavigateToProfile,
-                                onNoteClick = { onNoteClick(event) },
+                                onNoteClick = { handleProfileNoteClick(event) },
                                 onQuotedNoteClick = onQuotedNoteClick,
                                 onReact = { emoji -> onReact(event, emoji) },
                                 onRepost = { onRepost(event) },
@@ -1119,10 +1339,8 @@ fun UserProfileScreen(
                                 noteActions = invoiceNoteActions
                             )
                         }
-                        if (repliesSortMode == ProfileSortMode.RECENCY) {
-                            item {
-                                LoadMoreButton(onClick = { viewModel.loadMoreReplies() })
-                            }
+                        item {
+                            LoadMoreButton(onClick = { viewModel.loadMoreReplies() })
                         }
                     }
                 }
@@ -1257,7 +1475,10 @@ private fun ProfileHeader(
     onUnmuteUser: (() -> Unit)? = null,
     paymentTargets: List<NipA3.PaymentTarget> = emptyList(),
     onPaymentTargetClick: (NipA3.PaymentTarget) -> Unit = {},
-    onOpenStorefront: (() -> Unit)? = null
+    onOpenStorefront: (() -> Unit)? = null,
+    hasActiveStory: Boolean = false,
+    hasUnseenStory: Boolean = false,
+    onOpenStory: (() -> Unit)? = null
 ) {
     var fullScreenImageUrl by remember { mutableStateOf<String?>(null) }
 
@@ -1285,7 +1506,7 @@ private fun ProfileHeader(
             profile?.banner?.let { bannerUrl ->
                 AsyncImage(
                     model = bannerUrl,
-                    contentDescription = "Banner",
+                    contentDescription = stringResource(R.string.cd_banner),
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .fillMaxSize()
@@ -1299,13 +1520,25 @@ private fun ProfileHeader(
             color = MaterialTheme.colorScheme.surface,
             shadowElevation = 4.dp
         ) {
-            ProfilePicture(
-                url = profile?.picture,
-                modifier = Modifier.padding(4.dp),
-                size = 68,
-                showBlockedBadge = isBlocked,
-                onClick = profile?.picture?.let { url -> { fullScreenImageUrl = url } }
-            )
+            if (hasActiveStory && onOpenStory != null) {
+                Box(modifier = Modifier.padding(2.dp)) {
+                    com.darkwisp.app.ui.component.StoryRingAvatar(
+                        imageUrl = profile?.picture,
+                        size = 66.dp,
+                        hasStories = true,
+                        hasUnseen = hasUnseenStory,
+                        onClick = onOpenStory
+                    )
+                }
+            } else {
+                ProfilePicture(
+                    url = profile?.picture,
+                    modifier = Modifier.padding(4.dp),
+                    size = 68,
+                    showBlockedBadge = isBlocked,
+                    onClick = profile?.picture?.let { url -> { fullScreenImageUrl = url } }
+                )
+            }
         }
     }
 
@@ -1377,7 +1610,7 @@ private fun ProfileHeader(
                     ) {
                         Icon(
                             imageVector = if (isFollowing) Icons.Default.PersonRemove else Icons.Default.PersonAdd,
-                            contentDescription = if (isFollowing) "Unfollow" else "Follow",
+                            contentDescription = stringResource(if (isFollowing) R.string.btn_unfollow else R.string.btn_follow),
                             tint = if (isFollowing) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onPrimary,
                             modifier = Modifier.padding(9.dp)
                         )
@@ -1681,7 +1914,7 @@ private fun ProfileHeader(
                     )
                     Spacer(Modifier.width(3.dp))
                     Text(
-                        text = "Following",
+                        text = stringResource(R.string.postilla_profile_following),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1697,7 +1930,7 @@ private fun ProfileHeader(
                     )
                     Spacer(Modifier.width(3.dp))
                     Text(
-                        text = "Followers in your network",
+                        text = stringResource(R.string.postilla_followers_network),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1728,7 +1961,7 @@ private fun ProfileHeader(
                 Spacer(Modifier.width(8.dp))
                 if (othersCount > 0) {
                     Text(
-                        text = "+$othersCount others in your network",
+                        text = stringResource(R.string.postilla_network_others, othersCount),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1902,7 +2135,7 @@ private fun AddToListDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add to List") },
+        title = { Text(stringResource(R.string.postilla_profile_add_to_list)) },
         text = {
             Column {
                 if (ownLists.isEmpty()) {
@@ -1962,7 +2195,7 @@ private fun AddToListDialog(
                     androidx.compose.material3.OutlinedTextField(
                         value = newListName,
                         onValueChange = { newListName = it },
-                        placeholder = { Text("New list name") },
+                        placeholder = { Text(stringResource(R.string.postilla_list_name_hint)) },
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
@@ -1977,7 +2210,7 @@ private fun AddToListDialog(
                         },
                         enabled = newListName.isNotBlank()
                     ) {
-                        Text("Create")
+                        Text(stringResource(R.string.postilla_list_create))
                     }
                 }
                 Row(
@@ -2006,7 +2239,7 @@ private fun AddToListDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Done") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.done)) }
         },
         dismissButton = {}
     )
@@ -2021,7 +2254,7 @@ private fun LoadMoreButton(onClick: () -> Unit) {
             .padding(vertical = 16.dp)
     ) {
         OutlinedButton(onClick = onClick) {
-            Text("Load More")
+            Text(stringResource(R.string.postilla_profile_load_more))
         }
     }
 }
@@ -2136,7 +2369,7 @@ private fun MediaGridRow(
                     ) {
                         Icon(
                             imageVector = Icons.Default.PlayArrow,
-                            contentDescription = "Play video",
+                            contentDescription = stringResource(R.string.cd_play_video),
                             tint = Color.White,
                             modifier = Modifier.size(36.dp)
                         )
@@ -2174,13 +2407,13 @@ private fun BlockedContentOverlay(onReveal: () -> Unit) {
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "This user is blocked",
+                text = stringResource(R.string.postilla_profile_blocked_notice),
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onErrorContainer
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "Tap to reveal content",
+                text = stringResource(R.string.postilla_profile_reveal_content),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.7f)
             )
@@ -2234,7 +2467,7 @@ private fun ProfileArticleCard(
                         modifier = Modifier.padding(end = 8.dp)
                     ) {
                         Text(
-                            text = "ARTICLE",
+                            text = stringResource(R.string.article_draft_label).uppercase(),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)

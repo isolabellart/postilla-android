@@ -6,6 +6,8 @@ import android.util.LruCache
 import com.darkwisp.app.db.DmPersistence
 import com.darkwisp.app.nostr.DmConversation
 import com.darkwisp.app.nostr.DmMessage
+import com.darkwisp.app.nostr.DmProtocol
+import com.darkwisp.app.nostr.NostrSigner
 import com.darkwisp.app.nostr.DmReaction
 import com.darkwisp.app.nostr.DmZap
 import com.darkwisp.app.nostr.NostrEvent
@@ -35,6 +37,16 @@ class DmRepository(
          */
         fun conversationKey(participants: List<String>): String =
             participants.toSortedSet().joinToString(",")
+
+        private const val NIP04_KEY_PREFIX = "nip04|"
+        private fun storageKey(conversationKey: String, protocol: DmProtocol): String =
+            if (protocol == DmProtocol.NIP04) NIP04_KEY_PREFIX + conversationKey else conversationKey
+
+        private fun protocolForStorageKey(storageKey: String): DmProtocol =
+            if (storageKey.startsWith(NIP04_KEY_PREFIX)) DmProtocol.NIP04 else DmProtocol.NIP17
+
+        private fun conversationKeyFromStorageKey(storageKey: String): String =
+            storageKey.removePrefix(NIP04_KEY_PREFIX)
     }
 
     private var myPubkey: String? = pubkeyHex
@@ -62,7 +74,9 @@ class DmRepository(
 
     // Pending gift wraps for remote signer mode (stored raw, decrypted on demand)
     data class PendingGiftWrap(val event: NostrEvent, val relayUrl: String)
+    data class PendingLegacyDm(val event: NostrEvent, val relayUrl: String)
     private val pendingGiftWraps = mutableListOf<PendingGiftWrap>()
+    private val pendingLegacyDms = mutableListOf<PendingLegacyDm>()
     private val pendingLock = Any()
 
     private val _conversationList = MutableStateFlow<List<DmConversation>>(emptyList())
@@ -115,7 +129,8 @@ class DmRepository(
         var newestSeen = 0L
         synchronized(lock) {
             if (generation != accountGeneration || owner != myPubkey) return
-            for ((convKey, msg) in loaded) {
+            for ((persistedConversationKey, msg) in loaded) {
+                val convKey = storageKey(persistedConversationKey, msg.protocol)
                 if (seenGiftWraps.containsKey(msg.giftWrapId)) continue
                 seenGiftWraps[msg.giftWrapId] = msg.id
                 if (msg.rumorId.isNotEmpty()) {
@@ -157,7 +172,8 @@ class DmRepository(
                     timestamp = msg.createdAt,
                     dmContent = msg.content,
                     dmPeerPubkey = peerPubkey,
-                    dmRumorId = msg.rumorId.ifEmpty { null }
+                    dmRumorId = msg.rumorId.ifEmpty { null },
+                    dmProtocol = msg.protocol
                 ))
             }
         } else {
@@ -210,11 +226,12 @@ class DmRepository(
 
     fun addMessage(msg: DmMessage, convKey: String) {
         var isNewIncoming = false
+        val keyedConversation = storageKey(convKey, msg.protocol)
         synchronized(lock) {
             val existingMsgId = seenGiftWraps.get(msg.giftWrapId)
             if (existingMsgId != null) {
                 if (msg.relayUrls.isNotEmpty()) {
-                    mergeRelayUrlsLocked(convKey, existingMsgId, msg.relayUrls)
+                    mergeRelayUrlsLocked(keyedConversation, existingMsgId, msg.relayUrls)
                 }
                 return
             }
@@ -237,7 +254,8 @@ class DmRepository(
                         timestamp = msg.createdAt,
                         dmContent = msg.content,
                         dmPeerPubkey = peerPubkey,
-                        dmRumorId = msg.rumorId.ifEmpty { null }
+                        dmRumorId = msg.rumorId.ifEmpty { null },
+                        dmProtocol = msg.protocol
                     ))
                     val sorted = dmNotifItems.sortedByDescending { it.timestamp }
                     _dmNotifications.value = if (sorted.size > 200) sorted.take(200) else sorted
@@ -248,13 +266,13 @@ class DmRepository(
             }
 
             if (msg.participants.isNotEmpty()) {
-                conversationParticipants[convKey] = msg.participants
+                conversationParticipants[keyedConversation] = msg.participants
             }
             if (msg.rumorId.isNotEmpty()) {
-                rumorIdIndex[msg.rumorId] = Pair(convKey, msg.id)
+                rumorIdIndex[msg.rumorId] = Pair(keyedConversation, msg.id)
             }
-            val messages = conversations.get(convKey) ?: mutableListOf<DmMessage>().also {
-                conversations.put(convKey, it)
+            val messages = conversations.get(keyedConversation) ?: mutableListOf<DmMessage>().also {
+                conversations.put(keyedConversation, it)
             }
             messages.add(msg)
             messages.sortBy { it.createdAt }
@@ -369,10 +387,11 @@ class DmRepository(
      * Pre-create an empty conversation entry (for group DMs initiated locally before
      * any message has been sent/received).
      */
-    fun initConversation(convKey: String, participants: List<String>) {
+    fun initConversation(convKey: String, participants: List<String>, protocol: DmProtocol = DmProtocol.NIP17) {
+        val keyedConversation = storageKey(convKey, protocol)
         synchronized(lock) {
-            conversations.getOrPut(convKey) { mutableListOf() }
-            conversationParticipants[convKey] = participants
+            conversations.getOrPut(keyedConversation) { mutableListOf() }
+            conversationParticipants[keyedConversation] = participants
         }
         updateConversationList()
     }
@@ -384,9 +403,9 @@ class DmRepository(
         }
     }
 
-    fun getConversation(convKey: String): List<DmMessage> {
+    fun getConversation(convKey: String, protocol: DmProtocol = DmProtocol.NIP17): List<DmMessage> {
         return synchronized(lock) {
-            conversations.get(convKey)?.toList() ?: emptyList()
+            conversations.get(storageKey(convKey, protocol))?.toList() ?: emptyList()
         }
     }
 
@@ -430,7 +449,7 @@ class DmRepository(
     fun purgeUser(pubkey: String) {
         synchronized(lock) {
             // Remove all conversations that include this pubkey
-            val keysToRemove = conversations.keys.filter { key -> key.split(",").contains(pubkey) }
+            val keysToRemove = conversations.keys.filter { key -> conversationKeyFromStorageKey(key).split(",").contains(pubkey) }
             keysToRemove.forEach { convKey ->
                 conversations.remove(convKey)?.forEach { msg ->
                     seenGiftWraps.remove(msg.giftWrapId)
@@ -463,15 +482,79 @@ class DmRepository(
             // Dedup by event id
             if (pendingGiftWraps.any { it.event.id == event.id }) return
             pendingGiftWraps.add(PendingGiftWrap(event, relayUrl))
-            _pendingDecryptCount.value = pendingGiftWraps.size
+            _pendingDecryptCount.value = pendingGiftWraps.size + pendingLegacyDms.size
         }
+    }
+
+    /** Queue an encrypted legacy kind-4 event for remote-signer decryption when Chat is opened. */
+    fun addPendingLegacyDm(event: NostrEvent, relayUrl: String) {
+        if (seenGiftWraps.containsKey(event.id)) return
+        synchronized(pendingLock) {
+            if (pendingLegacyDms.any { it.event.id == event.id }) return
+            pendingLegacyDms.add(PendingLegacyDm(event, relayUrl))
+            _pendingDecryptCount.value = pendingGiftWraps.size + pendingLegacyDms.size
+        }
+    }
+
+    /** Decrypt one pending kind-4 event through NIP-55; failed decryptions stay queued for a later retry. */
+    suspend fun decryptNextPendingLegacyDm(signer: NostrSigner, muteRepository: MuteRepository? = null): Boolean {
+        val pending = synchronized(pendingLock) {
+            val next = pendingLegacyDms.removeFirstOrNull()
+            _pendingDecryptCount.value = pendingGiftWraps.size + pendingLegacyDms.size
+            next
+        } ?: return false
+
+        val owner = myPubkey
+        if (owner == null) {
+            synchronized(pendingLock) {
+                pendingLegacyDms.add(0, pending)
+                _pendingDecryptCount.value = pendingGiftWraps.size + pendingLegacyDms.size
+            }
+            return false
+        }
+        try {
+            val event = pending.event
+            val taggedPeer = event.tags.firstOrNull { it.size >= 2 && it[0] == "p" }?.get(1)
+            val peerPubkey = com.darkwisp.app.nostr.Nip04DmRouting.peerPubkey(owner, event.pubkey, taggedPeer)
+                ?: return true
+            if (muteRepository?.isBlocked(peerPubkey) == true) return true
+
+            // NIP-55 decrypt uses the other party's pubkey in both directions:
+            // sender for incoming events, recipient for events authored by this account.
+            val plaintext = signer.nip04Decrypt(event.content, peerPubkey)
+            val (displayText, encryptedMedia) = com.darkwisp.app.nostr.EncryptedMedia.decodeNip04Content(plaintext)
+            val msg = DmMessage(
+                id = event.id,
+                senderPubkey = event.pubkey,
+                content = displayText,
+                createdAt = event.created_at,
+                giftWrapId = event.id,
+                relayUrls = if (pending.relayUrl.isNotEmpty()) setOf(pending.relayUrl) else emptySet(),
+                participants = listOf(peerPubkey),
+                encryptedFileMetadata = encryptedMedia,
+                protocol = DmProtocol.NIP04
+            )
+            addMessage(msg, conversationKey(listOf(peerPubkey, owner)))
+        } catch (error: Exception) {
+            // Keep the encrypted event for a later retry (e.g. signer approval/cancellation).
+            // Returning false stops the current drain loop instead of retrying forever.
+            synchronized(pendingLock) {
+                if (pendingLegacyDms.none { it.event.id == pending.event.id }) {
+                    pendingLegacyDms.add(0, pending)
+                }
+                _pendingDecryptCount.value = pendingGiftWraps.size + pendingLegacyDms.size
+            }
+            android.util.Log.w("DmRepository", "NIP-04 decrypt failed for ${pending.event.id.take(12)}: ${error.message}")
+            return false
+        }
+        return true
     }
 
     /** Pop a single pending gift wrap for decryption. Returns null when empty. */
     fun takeNextPendingGiftWrap(): PendingGiftWrap? {
         return synchronized(pendingLock) {
             val wrap = pendingGiftWraps.removeFirstOrNull()
-            _pendingDecryptCount.value = pendingGiftWraps.size
+            _pendingDecryptCount.value = pendingGiftWraps.size + pendingLegacyDms.size
             wrap
         }
     }
@@ -480,7 +563,7 @@ class DmRepository(
         return synchronized(pendingLock) {
             val copy = pendingGiftWraps.toList()
             pendingGiftWraps.clear()
-            _pendingDecryptCount.value = 0
+            _pendingDecryptCount.value = pendingLegacyDms.size
             copy
         }
     }
@@ -513,6 +596,7 @@ class DmRepository(
         }
         synchronized(pendingLock) {
             pendingGiftWraps.clear()
+            pendingLegacyDms.clear()
             _pendingDecryptCount.value = 0
         }
         _conversationList.value = emptyList()
@@ -533,10 +617,11 @@ class DmRepository(
                     ?: messages.firstOrNull()?.participants
                     ?: emptyList()
                 DmConversation(
-                    conversationKey = convKey,
+                    conversationKey = conversationKeyFromStorageKey(convKey),
                     participants = participants,
                     messages = messages.toList(),
-                    lastMessageAt = messages.maxOfOrNull { it.createdAt } ?: 0
+                    lastMessageAt = messages.maxOfOrNull { it.createdAt } ?: 0,
+                    protocol = protocolForStorageKey(convKey)
                 )
             }
         }.sortedByDescending { it.lastMessageAt }

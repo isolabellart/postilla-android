@@ -1,5 +1,6 @@
 package com.darkwisp.app.viewmodel
 
+import android.content.Context
 import android.util.Log
 import com.darkwisp.app.nostr.Blossom
 import com.darkwisp.app.nostr.DmMessage
@@ -9,6 +10,10 @@ import com.darkwisp.app.nostr.DmZap
 import com.darkwisp.app.nostr.Nip09
 import com.darkwisp.app.nostr.Nip10
 import com.darkwisp.app.nostr.Nip17
+import com.darkwisp.app.nostr.Nip04
+import com.darkwisp.app.nostr.Nip04DmRouting
+import com.darkwisp.app.nostr.DmProtocol
+import com.darkwisp.app.nostr.wipe
 import com.darkwisp.app.nostr.Nip22
 import com.darkwisp.app.nostr.Nip53
 import com.darkwisp.app.nostr.Nip30
@@ -18,6 +23,7 @@ import com.darkwisp.app.nostr.Nip88
 import com.darkwisp.app.nostr.Nip65
 import com.darkwisp.app.nostr.NipA3
 import com.darkwisp.app.nostr.NostrEvent
+import com.darkwisp.app.nostr.Stories
 import com.darkwisp.app.nostr.NostrSigner
 import com.darkwisp.app.nostr.toHex
 import com.darkwisp.app.relay.RelayConfig
@@ -37,6 +43,7 @@ import com.darkwisp.app.repo.ListRepository
 import com.darkwisp.app.repo.MetadataFetcher
 import com.darkwisp.app.repo.MuteRepository
 import com.darkwisp.app.repo.NotificationRepository
+import com.darkwisp.app.repo.NotificationServiceController
 import com.darkwisp.app.repo.PaymentTargetRepository
 import com.darkwisp.app.repo.PinRepository
 import com.darkwisp.app.repo.DiagnosticLogger
@@ -81,7 +88,10 @@ class EventRouter(
     private val getFeedSubId: () -> String,
     private val getRelayFeedSubId: () -> String,
     private val getIsTrendingFeed: () -> Boolean,
-    private val onRelayFeedEventReceived: () -> Unit
+    private val onRelayFeedEventReceived: () -> Unit,
+    private val isNip04Enabled: () -> Boolean = { true },
+    private val storyRepo: com.darkwisp.app.repo.StoryRepository? = null,
+    private val appContext: Context? = null
 ) {
     /**
      * IDs of the user's own recent events used to build the notif-replies-etag subscription.
@@ -115,7 +125,10 @@ class EventRouter(
             Log.d("GALLERY", "[EventRouter] received kind=${event.kind} id=${event.id.take(12)} pubkey=${event.pubkey.take(8)} sub=$subscriptionId relay=$relayUrl")
         }
         if (subscriptionId == "dms") {
-            if (event.kind == 1059) processGiftWrap(event, relayUrl)
+            when (event.kind) {
+                1059 -> processGiftWrap(event, relayUrl)
+                4 -> if (isNip04Enabled()) processLegacyDm(event, relayUrl)
+            }
             return
         }
         if (subscriptionId == "notif") {
@@ -393,6 +406,7 @@ class EventRouter(
                     val urls = Nip51.parseRelaySet(event)
                     keyRepo.saveDmRelays(urls)
                     relayPool.updateDmRelays(urls)
+                    appContext?.let { NotificationServiceController.updateDmRelays(it, myPubkey, urls) }
                 }
             }
             if (event.kind == NipA3.KIND) {
@@ -545,13 +559,12 @@ class EventRouter(
                     }
                 }
                 if (event.kind == 6 && event.content.isNotBlank()) {
-                    try {
-                        val inner = NostrEvent.fromJson(event.content)
+                    NostrEvent.parseVerifiedOrNull(event.content)?.let { inner ->
                         if (eventRepo.getProfileData(inner.pubkey) == null) {
                             metadataFetcher.addToPendingProfiles(inner.pubkey)
                         }
                         metadataFetcher.fetchQuotedEvents(inner)
-                    } catch (_: Exception) {}
+                    }
                 }
             } else if (isFeedSub) {
                 if (event.kind in intArrayOf(20, 21, 22)) {
@@ -566,21 +579,23 @@ class EventRouter(
                     }
                 }
                 if (event.kind == 6 && event.content.isNotBlank()) {
-                    try {
-                        val inner = NostrEvent.fromJson(event.content)
+                    NostrEvent.parseVerifiedOrNull(event.content)?.let { inner ->
                         if (eventRepo.getProfileData(inner.pubkey) == null) {
                             metadataFetcher.addToPendingProfiles(inner.pubkey)
                         }
                         metadataFetcher.fetchQuotedEvents(inner)
-                    } catch (_: Exception) {}
+                    }
                 }
             } else {
                 // Engagement events from screen-owned subscriptions must pass through
                 // addEvent(), not cacheEvent(). cacheEvent marks IDs as seen without
                 // applying reaction/deletion side effects; the screen collector may
                 // then lose a race to that dedup marker and show stale Marketplace counts.
-                if (event.kind == 5 || event.kind == 7) {
+                if (event.kind == 5 || event.kind == 7 || com.darkwisp.app.nostr.Stories.isStoryEvent(event)) {
                     eventRepo.addEvent(event)
+                    if (com.darkwisp.app.nostr.Stories.isStoryEvent(event) && eventRepo.getProfileData(event.pubkey) == null) {
+                        metadataFetcher.addToPendingProfiles(event.pubkey)
+                    }
                 } else {
                     eventRepo.cacheEvent(event)
                 }
@@ -605,6 +620,40 @@ class EventRouter(
         )
     }
 
+    @OptIn(kotlin.ExperimentalStdlibApi::class)
+    private suspend fun processLegacyDm(event: NostrEvent, relayUrl: String) {
+        val myPubkey = getUserPubkey() ?: return
+        val taggedPeer = event.tags.firstOrNull { it.size >= 2 && it[0] == "p" }?.get(1)
+        val peerPubkey = Nip04DmRouting.peerPubkey(myPubkey, event.pubkey, taggedPeer) ?: return
+        if (muteRepo.isBlocked(peerPubkey)) return
+
+        if (keyRepo.getSigningMode() == SigningMode.REMOTE) {
+            dmRepo.addPendingLegacyDm(event, relayUrl)
+            return
+        }
+        val plaintext = try {
+            val keypair = keyRepo.getKeypair() ?: return
+            val sharedSecret = Nip04.computeSharedSecret(keypair.privkey, peerPubkey.hexToByteArray())
+            try { Nip04.decrypt(event.content, sharedSecret) } finally { sharedSecret.wipe() }
+        } catch (error: Exception) {
+            Log.w("EventRouter", "Failed to decrypt NIP-04 event ${event.id.take(12)}: ${error.message}")
+            return
+        }
+        val (displayText, encryptedMedia) = EncryptedMedia.decodeNip04Content(plaintext)
+        val msg = DmMessage(
+            id = event.id,
+            senderPubkey = event.pubkey,
+            content = displayText,
+            createdAt = event.created_at,
+            giftWrapId = event.id,
+            relayUrls = if (relayUrl.isNotEmpty()) setOf(relayUrl) else emptySet(),
+            participants = listOf(peerPubkey),
+            encryptedFileMetadata = encryptedMedia,
+            protocol = DmProtocol.NIP04
+        )
+        dmRepo.addMessage(msg, DmRepository.conversationKey(listOf(peerPubkey, myPubkey)))
+    }
+
     private fun processGiftWrap(event: NostrEvent, relayUrl: String) {
         dmRepo.updateLatestGiftWrapTimestamp(event.created_at)
         // Remote signer mode: store raw gift wraps, decrypt later when user views DMs
@@ -622,6 +671,11 @@ class EventRouter(
             Log.w("EventRouter", "Failed to unwrap gift wrap ${event.id}: ${e.message}")
             null
         } ?: return
+
+        if (rumor.kind == Stories.KIND_STORY_VIEW_RECEIPT) {
+            if (!muteRepo.isBlocked(rumor.pubkey)) storyRepo?.ingestStoryView(rumor)
+            return
+        }
 
         // Private reaction (kind 7 rumor). The "k" tag carries the kind of the message
         // being reacted to: k=1 → reaction on a NIP-17 private reply, route through the

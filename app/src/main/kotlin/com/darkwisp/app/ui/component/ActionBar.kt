@@ -74,6 +74,7 @@ fun ActionBar(
     userReactionEmojis: Set<String> = emptySet(),
     onRepost: () -> Unit = {},
     onQuote: () -> Unit = {},
+    onShareAsStory: (() -> Unit)? = null,
     hasUserReposted: Boolean = false,
     onZap: () -> Unit = {},
     onZapLongPress: (() -> Unit)? = null,
@@ -201,6 +202,12 @@ fun ActionBar(
                         onQuote = {
                             onQuote()
                             showRepostMenu = false
+                        },
+                        onShareAsStory = onShareAsStory?.let { share ->
+                            {
+                                share()
+                                showRepostMenu = false
+                            }
                         },
                         onDismiss = { showRepostMenu = false }
                     )
@@ -411,6 +418,7 @@ private fun RepostPopup(
     hasUserReposted: Boolean,
     onRepost: () -> Unit,
     onQuote: () -> Unit,
+    onShareAsStory: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     Popup(
@@ -434,6 +442,11 @@ private fun RepostPopup(
                 }
                 TextButton(onClick = onQuote) {
                     Text(stringResource(R.string.title_quote))
+                }
+                if (onShareAsStory != null) {
+                    TextButton(onClick = onShareAsStory) {
+                        Text(stringResource(R.string.story_share_as))
+                    }
                 }
             }
         }

@@ -6,7 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.DropdownMenu
+import com.darkwisp.app.ui.component.PostillaDropdownMenu as DropdownMenu
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -30,6 +30,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.CurrencyBitcoin
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -179,7 +180,7 @@ fun MarketplaceEditorScreen(
         }
     ) { padding ->
         Column(
-            modifier = Modifier.fillMaxSize().padding(padding),
+            modifier = Modifier.fillMaxSize().padding(padding).padding(bottom = 88.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Column(
@@ -188,7 +189,7 @@ fun MarketplaceEditorScreen(
             ) {
                 androidx.compose.foundation.lazy.LazyColumn(
                     modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(top = 8.dp, bottom = 12.dp),
+                    contentPadding = PaddingValues(top = 8.dp, bottom = 112.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     item {
@@ -255,6 +256,7 @@ fun MarketplaceEditorScreen(
                                     MARKETPLACE_CURRENCY_CODES.forEach { code ->
                                         DropdownMenuItem(
                                             text = { Text(code) },
+                                            leadingIcon = { Icon(Icons.Outlined.CurrencyBitcoin, contentDescription = null) },
                                             onClick = {
                                                 currency = code
                                                 currencyMenuExpanded = false

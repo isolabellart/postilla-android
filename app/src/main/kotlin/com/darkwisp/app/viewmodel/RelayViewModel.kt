@@ -49,6 +49,40 @@ class RelayViewModel(app: Application) : AndroidViewModel(app) {
         _newRelayUrl.value = value
     }
 
+    fun addDefaultSearchRelays(): Int {
+        val current = searchRelays.value
+        val additions = RelayConfig.DEFAULT_SEARCH_RELAYS.filterNot(current::contains)
+        if (additions.isEmpty()) return 0
+        keyRepo.saveSearchRelays(RelayConfig.mergeDefaultSearchRelays(current))
+        return additions.size
+    }
+
+    fun addRecommendedGeneralRelays(): Int {
+        val current = relays.value
+        val updated = RelayConfig.mergeRecommendedGeneralRelays(current)
+        val added = updated.size - current.size
+        if (added > 0) keyRepo.saveRelays(updated)
+        return added
+    }
+
+    /** Adds only the free NIP-17 inbox suggestions; paid options remain opt-in one by one. */
+    fun addRecommendedDmRelays(): Int {
+        val current = dmRelays.value
+        val updated = RelayConfig.mergeRecommendedDmRelays(current)
+        val added = updated.size - current.size
+        if (added > 0) keyRepo.saveDmRelays(updated)
+        return added
+    }
+
+    fun addRecommendedDmRelay(url: String): Boolean {
+        val normalized = url.trimEnd('/').lowercase()
+        if (!RelayConfig.isValidUrl(url) || dmRelays.value.size >= 3 ||
+            dmRelays.value.any { it.trimEnd('/').lowercase() == normalized }
+        ) return false
+        keyRepo.saveDmRelays(dmRelays.value + url)
+        return true
+    }
+
     fun addRelay(): Boolean {
         val url = _newRelayUrl.value.trim().trimEnd('/')
         if (url.isBlank()) return false

@@ -8,8 +8,12 @@ import com.darkwisp.app.nostr.Keys
 import com.darkwisp.app.nostr.Nip57
 import com.darkwisp.app.nostr.NostrSigner
 import com.darkwisp.app.nostr.NostrClientTag
+import com.darkwisp.app.nostr.hexToByteArray
+import java.security.MessageDigest
 import com.darkwisp.app.relay.RelayPool
 import okhttp3.OkHttpClient
+
+
 
 class ZapSender(
     private val keyRepo: KeyRepository,

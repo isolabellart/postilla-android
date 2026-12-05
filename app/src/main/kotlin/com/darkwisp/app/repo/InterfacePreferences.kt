@@ -2,17 +2,30 @@ package com.darkwisp.app.repo
 
 import android.content.Context
 import android.content.res.Resources
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 
 class InterfacePreferences(context: Context) {
     enum class TranslationEngine(val key: String) {
-        ON_DEVICE("on_device"),
+        MOZILLA("mozilla"),
         DEEPL("deepl");
 
         companion object {
             fun fromKey(key: String?): TranslationEngine =
-                values().firstOrNull { it.key == key } ?: ON_DEVICE
+                if (key == DEEPL.key) DEEPL else MOZILLA
         }
     }
+    enum class HomeMediaStripMode(val key: String) {
+        STORIES("stories"),
+        LIVE_STREAMS("live_streams"),
+        NONE("none");
+
+        companion object {
+            fun fromKey(key: String?): HomeMediaStripMode =
+                values().firstOrNull { it.key == key } ?: STORIES
+        }
+    }
+
     enum class MediaLayoutStyle(val key: String) {
         GALLERY("gallery"),
         STACK("stack");
@@ -41,6 +54,15 @@ class InterfacePreferences(context: Context) {
     }
 
     private val prefs = context.getSharedPreferences("wisp_settings", Context.MODE_PRIVATE)
+    private val _legacyDmEnabled = MutableStateFlow(prefs.getBoolean(KEY_LEGACY_DM_ENABLED, true))
+    val legacyDmEnabled: StateFlow<Boolean> = _legacyDmEnabled
+
+    fun isLegacyDmEnabled(): Boolean = prefs.getBoolean(KEY_LEGACY_DM_ENABLED, true)
+
+    fun setLegacyDmEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_LEGACY_DM_ENABLED, enabled).apply()
+        _legacyDmEnabled.value = enabled
+    }
 
     fun getAccentColor(): Int = prefs.getInt("accent_color", 0xFFFF9800.toInt())
     fun setAccentColor(colorInt: Int) = prefs.edit().putInt("accent_color", colorInt).apply()
@@ -91,6 +113,13 @@ class InterfacePreferences(context: Context) {
     fun setTranslationTargetLanguage(language: String) =
         prefs.edit().putString("translation_target_language", language).apply()
 
+    /** Mozilla/Bergamot needs an explicit source language; DeepL detects it automatically. */
+    fun getTranslationSourceLanguage(): String =
+        prefs.getString("translation_source_language", "en")?.takeIf { it.isNotBlank() && it != "system" } ?: "en"
+
+    fun setTranslationSourceLanguage(language: String) =
+        prefs.edit().putString("translation_source_language", language).apply()
+
     fun getResolvedTranslationTargetLanguage(): String {
         val selected = getTranslationTargetLanguage()
         if (selected != "system") return selected
@@ -110,8 +139,46 @@ class InterfacePreferences(context: Context) {
     fun isZapBoltIcon(): Boolean = prefs.getBoolean("zap_bolt_icon", false)
     fun setZapBoltIcon(enabled: Boolean) = prefs.edit().putBoolean("zap_bolt_icon", enabled).apply()
 
-    fun isLiveStreamsHidden(): Boolean = prefs.getBoolean("live_streams_hidden", false)
-    fun setLiveStreamsHidden(hidden: Boolean) = prefs.edit().putBoolean("live_streams_hidden", hidden).apply()
+    /** Preserve the previous home-strip selection when upgrading older installs. */
+    fun isStoriesHidden(): Boolean = prefs.getBoolean(
+        KEY_STORIES_HIDDEN,
+        getHomeMediaStripMode() != HomeMediaStripMode.STORIES
+    )
+
+    fun setStoriesHidden(hidden: Boolean) {
+        val edit = prefs.edit().putBoolean(KEY_STORIES_HIDDEN, hidden)
+        if (!hidden) edit.putBoolean(KEY_LIVE_STREAMS_HIDDEN, true)
+        edit.apply()
+    }
+
+    fun isLiveStreamsHidden(): Boolean = prefs.getBoolean(
+        KEY_LIVE_STREAMS_HIDDEN,
+        getHomeMediaStripMode() != HomeMediaStripMode.LIVE_STREAMS
+    )
+
+    fun setLiveStreamsHidden(hidden: Boolean) {
+        val edit = prefs.edit().putBoolean(KEY_LIVE_STREAMS_HIDDEN, hidden)
+        if (!hidden) edit.putBoolean(KEY_STORIES_HIDDEN, true)
+        edit.apply()
+    }
+
+    /** Missing preference means Stories: show the feature on first upgrade. */
+    fun getHomeMediaStripMode(): HomeMediaStripMode =
+        HomeMediaStripMode.fromKey(prefs.getString(KEY_HOME_MEDIA_STRIP_MODE, null))
+    fun setHomeMediaStripMode(mode: HomeMediaStripMode) =
+        prefs.edit().putString(KEY_HOME_MEDIA_STRIP_MODE, mode.key).apply()
+
+
+    fun isStoryViewReceiptsEnabled(): Boolean = prefs.getBoolean("story_view_receipts_enabled", true)
+    fun setStoryViewReceiptsEnabled(enabled: Boolean) =
+        prefs.edit().putBoolean("story_view_receipts_enabled", enabled).apply()
+
+    fun isAutoDeleteExpiredStories(): Boolean = prefs.getBoolean("delete_expired_stories", true)
+    fun setAutoDeleteExpiredStories(enabled: Boolean) =
+        prefs.edit().putBoolean("delete_expired_stories", enabled).apply()
+
+    fun isFeedChromeAutoHideEnabled(): Boolean = prefs.getBoolean("feed_chrome_auto_hide", false)
+    fun setFeedChromeAutoHideEnabled(enabled: Boolean) = prefs.edit().putBoolean("feed_chrome_auto_hide", enabled).apply()
 
     fun isPostUndoTimerEnabled(): Boolean = prefs.getBoolean("post_undo_timer_enabled", true)
     fun setPostUndoTimerEnabled(enabled: Boolean) = prefs.edit().putBoolean("post_undo_timer_enabled", enabled).apply()
@@ -202,6 +269,10 @@ class InterfacePreferences(context: Context) {
          */
         const val KEY_NOTIFICATION_FEED_STYLE = "notification_feed_style"
         const val KEY_DRAWER_ON_RIGHT = "drawer_on_right"
+        const val KEY_HOME_MEDIA_STRIP_MODE = "home_media_strip_mode"
+        const val KEY_STORIES_HIDDEN = "stories_hidden"
+        const val KEY_LIVE_STREAMS_HIDDEN = "live_streams_hidden"
+        private const val KEY_LEGACY_DM_ENABLED = "legacy_dm_enabled"
     }
 
     /** Reset all interface preferences to defaults (called on full logout). */
@@ -215,6 +286,10 @@ class InterfacePreferences(context: Context) {
             .remove("dark_theme")
             .remove("balance_hidden")
             .remove("live_streams_hidden")
+            .remove("stories_hidden")
+            .remove(KEY_HOME_MEDIA_STRIP_MODE)
+            .remove("delete_expired_stories")
+            .remove("story_view_receipts_enabled")
             .remove("post_undo_timer_enabled")
             .remove("post_undo_timer_seconds")
             .remove("post_undo_timer_for_replies")
@@ -223,6 +298,8 @@ class InterfacePreferences(context: Context) {
             .remove("translation_engine")
             .remove(KEY_NOTIFICATION_FEED_STYLE)
             .remove(KEY_DRAWER_ON_RIGHT)
+            .remove(KEY_LEGACY_DM_ENABLED)
             .apply()
+        _legacyDmEnabled.value = true
     }
 }

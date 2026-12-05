@@ -2,6 +2,17 @@ package com.darkwisp.app.ui.screen
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import com.darkwisp.app.ui.component.horizontalSectionSwipe
+import com.darkwisp.app.ui.component.PostillaNavigationTab
+import android.view.HapticFeedbackConstants
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -22,10 +33,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.GroupAdd
+import androidx.compose.material.icons.outlined.Forum
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.MailOutline
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
+import com.darkwisp.app.ui.component.PostillaDropdownMenu as DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -38,8 +52,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -61,6 +73,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.darkwisp.app.R
 import com.darkwisp.app.nostr.DmConversation
+import com.darkwisp.app.nostr.DmProtocol
+import com.darkwisp.app.repo.InterfacePreferences
 import com.darkwisp.app.nostr.NostrSigner
 import com.darkwisp.app.repo.EventRepository
 import com.darkwisp.app.repo.GroupRoom
@@ -77,47 +91,73 @@ import java.util.Locale
 @Composable
 fun DmListScreen(
     viewModel: DmListViewModel,
-    groupListViewModel: GroupListViewModel,
     eventRepo: EventRepository,
     userPubkey: String? = null,
-    signer: NostrSigner? = null,
     onBack: (() -> Unit)? = null,
     onConversation: (DmConversation) -> Unit,
     onNewGroupDm: () -> Unit = {},
-    onGroupRoom: (relayUrl: String, groupId: String) -> Unit = { _, _ -> }
+    legacyDmEnabled: Boolean = true,
+    onNewLegacyDm: () -> Unit = {}
 ) {
     val conversations by viewModel.conversationList.collectAsState()
-    val groups by groupListViewModel.groups.collectAsState()
 
-    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
-    var showJoinDialog by remember { mutableStateOf(false) }
-    var showCreateDialog by remember { mutableStateOf(false) }
-    var showDiscoverSheet by remember { mutableStateOf(false) }
-    var showFabMenu by remember { mutableStateOf(false) }
-    var joinError by remember { mutableStateOf<GroupListViewModel.JoinError?>(null) }
-    var adminError by remember { mutableStateOf<GroupListViewModel.AdminError?>(null) }
-
-    // Collect one-shot join rejections from the relay and surface them as a dialog.
-    LaunchedEffect(groupListViewModel) {
-        groupListViewModel.joinErrors.collect { joinError = it }
+    val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
+    val swipeHapticView = LocalView.current
+    val hiddenPrefs = remember(context) { context.getSharedPreferences("wisp_settings", android.content.Context.MODE_PRIVATE) }
+    val hiddenPrefKey = "hidden_dm_conversations_${userPubkey ?: "default"}"
+    var hiddenConversationKeys by remember(userPubkey) { mutableStateOf(emptySet<String>()) }
+    var showHiddenChats by rememberSaveable { mutableStateOf(false) }
+    var selectedConversationKeys by remember { mutableStateOf(emptySet<String>()) }
+    var searchVisible by rememberSaveable { mutableStateOf(false) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var showChatMenu by remember { mutableStateOf(false) }
+    LaunchedEffect(userPubkey) {
+        hiddenConversationKeys = hiddenPrefs.getStringSet(hiddenPrefKey, emptySet())?.toSet() ?: emptySet()
+        selectedConversationKeys = emptySet()
+        showHiddenChats = false
     }
-    // Admin-action rejections (create group / invite / edit / kick / leave / delete) that
-    // would otherwise fail silently. A shared dialog tells the admin what the relay said.
-    LaunchedEffect(groupListViewModel) {
-        groupListViewModel.adminErrors.collect { adminError = it }
-    }
-    // Ensure the public Postilla community is present for the active account.
-    LaunchedEffect(userPubkey, signer) {
-        if (!userPubkey.isNullOrBlank()) {
-            groupListViewModel.ensureDefaultCommunityGroup(signer)
-        }
+    fun persistHidden(next: Set<String>) {
+        hiddenConversationKeys = next
+        hiddenPrefs.edit().putStringSet(hiddenPrefKey, next).apply()
+        selectedConversationKeys = emptySet()
     }
 
+    var selectedTab by rememberSaveable { mutableStateOf("private") }
+    LaunchedEffect(legacyDmEnabled) {
+        if (!legacyDmEnabled && selectedTab == "classic") selectedTab = "private"
+    }
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.title_chat)) },
+                title = {
+                    if (searchVisible) {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            singleLine = true,
+                            placeholder = { Text(stringResource(R.string.dm_search_hint)) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    } else {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                Icons.Outlined.Forum,
+                                contentDescription = null,
+                                modifier = Modifier.size(24.dp),
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                stringResource(R.string.title_chat),
+                                style = MaterialTheme.typography.titleLarge
+                            )
+                        }
+                    }
+                },
                 navigationIcon = {
                     if (onBack != null) {
                         IconButton(onClick = onBack) {
@@ -125,44 +165,64 @@ fun DmListScreen(
                         }
                     }
                 },
+                actions = {
+                    if (selectedConversationKeys.isNotEmpty()) {
+                        TextButton(onClick = {
+                            val next = if (showHiddenChats) hiddenConversationKeys - selectedConversationKeys
+                                else hiddenConversationKeys + selectedConversationKeys
+                            persistHidden(next)
+                        }) {
+                            Text(stringResource(if (showHiddenChats) R.string.dm_restore_selected else R.string.dm_hide_selected))
+                        }
+                    }
+                    IconButton(onClick = {
+                        searchVisible = !searchVisible
+                        if (!searchVisible) searchQuery = ""
+                    }) {
+                        Icon(Icons.Outlined.Search, contentDescription = stringResource(R.string.dm_search_hint))
+                    }
+                    Box {
+                        IconButton(onClick = { showChatMenu = true }) {
+                            Icon(Icons.Outlined.MoreVert, contentDescription = stringResource(R.string.dm_chat_menu))
+                        }
+                        DropdownMenu(expanded = showChatMenu, onDismissRequest = { showChatMenu = false }) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.dm_mark_all_read)) },
+                                                                leadingIcon = { Icon(Icons.Outlined.MailOutline, contentDescription = null) },
+onClick = { showChatMenu = false; viewModel.markDmsRead() }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(if (showHiddenChats) R.string.dm_hide_hidden else R.string.dm_show_hidden)) },
+                                                                leadingIcon = { Icon(Icons.Outlined.Lock, contentDescription = null) },
+onClick = {
+                                    showChatMenu = false
+                                    showHiddenChats = !showHiddenChats
+                                    selectedConversationKeys = emptySet()
+                                }
+                            )
+                        }
+                    }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
+                    containerColor = MaterialTheme.colorScheme.surface
                 )
             )
         },
         floatingActionButton = {
-            Box {
-                FloatingActionButton(
-                    onClick = {
-                        if (selectedTab == 0) onNewGroupDm()
-                        else showFabMenu = true
-                    },
-                    containerColor = MaterialTheme.colorScheme.primary
+            when (selectedTab) {
+                "private" -> FloatingActionButton(
+                    onClick = onNewGroupDm,
+                    modifier = Modifier.padding(bottom = 88.dp),
+                    containerColor = MaterialTheme.colorScheme.primary,
                 ) {
-                    if (selectedTab == 0) {
-                        Icon(Icons.Outlined.GroupAdd, contentDescription = stringResource(R.string.cd_new_group_dm))
-                    } else {
-                        Icon(Icons.Outlined.Add, contentDescription = stringResource(R.string.cd_group_actions))
-                    }
+                    Icon(Icons.Outlined.GroupAdd, contentDescription = stringResource(R.string.cd_new_group_dm))
                 }
-                if (selectedTab == 1) {
-                    DropdownMenu(
-                        expanded = showFabMenu,
-                        onDismissRequest = { showFabMenu = false }
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.action_discover_groups)) },
-                            onClick = { showFabMenu = false; showDiscoverSheet = true }
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.action_join_group)) },
-                            onClick = { showFabMenu = false; showJoinDialog = true }
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.action_create_group)) },
-                            onClick = { showFabMenu = false; showCreateDialog = true }
-                        )
-                    }
+                "classic" -> FloatingActionButton(
+                    onClick = onNewLegacyDm,
+                    modifier = Modifier.padding(bottom = 88.dp),
+                    containerColor = MaterialTheme.colorScheme.primary,
+                ) {
+                    Icon(Icons.Outlined.MailOutline, contentDescription = stringResource(R.string.action_new_legacy_dm))
                 }
             }
         }
@@ -171,145 +231,101 @@ fun DmListScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .horizontalSectionSwipe(
+                    selectedIndex = if (selectedTab == "classic") 1 else 0,
+                    itemCount = if (legacyDmEnabled) 2 else 1,
+                    onSelectionChanged = { index ->
+                        selectedTab = if (index == 1) "classic" else "private"
+                    },
+                    onHaptic = {
+                        swipeHapticView.performHapticFeedback(HapticFeedbackConstants.TEXT_HANDLE_MOVE)
+                    }
+                )
         ) {
-            TabRow(selectedTabIndex = selectedTab) {
-                Tab(
-                    selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
-                    text = { Text(stringResource(R.string.tab_direct_messages)) }
-                )
-                Tab(
-                    selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
-                    text = { Text(stringResource(R.string.tab_chat_rooms)) }
-                )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                PostillaNavigationTab(
+                    label = stringResource(R.string.tab_dm_private),
+                    selected = selectedTab == "private",
+                    modifier = Modifier.weight(1f),
+                    onClick = { selectedTab = "private" }
+                ) {
+                    Icon(
+                        Icons.Outlined.Lock,
+                        contentDescription = null,
+                        modifier = Modifier.size(22.dp),
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
+                if (legacyDmEnabled) {
+                    PostillaNavigationTab(
+                        label = stringResource(R.string.tab_dm_classic),
+                        selected = selectedTab == "classic",
+                        modifier = Modifier.weight(1f),
+                        onClick = { selectedTab = "classic" }
+                    ) {
+                        Icon(
+                            Icons.Outlined.MailOutline,
+                            contentDescription = null,
+                            modifier = Modifier.size(22.dp),
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
             }
 
-            val unreadGroups by groupListViewModel.unreadGroups.collectAsState()
-            val notifiedGroups by groupListViewModel.notifiedGroups.collectAsState()
-
             when (selectedTab) {
-                0 -> DmListContent(conversations, eventRepo, onConversation)
-                1 -> GroupListContent(
-                    groups = groups,
-                    eventRepo = eventRepo,
-                    onGroupRoom = onGroupRoom,
-                    unreadGroups = unreadGroups,
-                    notifiedGroups = notifiedGroups,
-                    onToggleNotify = { relayUrl, groupId, enabled ->
-                        groupListViewModel.setGroupNotified(relayUrl, groupId, enabled)
+                "private" -> DmListContent(
+                    conversations.filter { it.protocol == DmProtocol.NIP17 }, eventRepo, onConversation,
+                    hiddenConversationKeys, showHiddenChats, searchQuery, selectedConversationKeys,
+                    onToggleSelection = { key ->
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        selectedConversationKeys = if (key in selectedConversationKeys) selectedConversationKeys - key else selectedConversationKeys + key
+                    }
+                )
+                "classic" -> DmListContent(
+                    conversations.filter { it.protocol == DmProtocol.NIP04 }, eventRepo, onConversation,
+                    hiddenConversationKeys, showHiddenChats, searchQuery, selectedConversationKeys,
+                    onToggleSelection = { key ->
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        selectedConversationKeys = if (key in selectedConversationKeys) selectedConversationKeys - key else selectedConversationKeys + key
                     }
                 )
             }
         }
     }
 
-    if (showJoinDialog) {
-        JoinGroupDialog(
-            onDismiss = { showJoinDialog = false },
-            onJoin = { relayUrl, groupId, inviteCode ->
-                showJoinDialog = false
-                groupListViewModel.joinGroup(relayUrl, groupId, signer, inviteCode)
-            }
-        )
-    }
 
-    if (showCreateDialog) {
-        CreateGroupDialog(
-            onDismiss = { showCreateDialog = false },
-            onCreate = { relayUrl, name, isPrivate, isClosed, isRestricted, isHidden ->
-                showCreateDialog = false
-                groupListViewModel.createGroup(relayUrl, name, signer,
-                    isPrivate = isPrivate,
-                    isClosed = isClosed,
-                    isRestricted = isRestricted,
-                    isHidden = isHidden)
-            }
-        )
-    }
-
-    if (showDiscoverSheet) {
-        DiscoverGroupsSheet(
-            groupListViewModel = groupListViewModel,
-            eventRepo = eventRepo,
-            onDismiss = { showDiscoverSheet = false },
-            onJoin = { relayUrl, groupId ->
-                showDiscoverSheet = false
-                groupListViewModel.joinGroup(relayUrl, groupId, signer)
-            }
-        )
-    }
-
-    joinError?.let { err ->
-        AlertDialog(
-            onDismissRequest = { joinError = null },
-            title = { Text(stringResource(R.string.title_join_rejected)) },
-            text = {
-                Column {
-                    Text(
-                        stringResource(R.string.msg_join_rejected_body),
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    if (err.message.isNotBlank()) {
-                        Spacer(Modifier.height(12.dp))
-                        Text(
-                            text = "Relay said: ${err.message}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { joinError = null }) {
-                    Text(stringResource(R.string.btn_ok))
-                }
-            }
-        )
-    }
-
-    adminError?.let { err ->
-        AlertDialog(
-            onDismissRequest = { adminError = null },
-            title = { Text("Action failed") },
-            text = {
-                Column {
-                    Text(
-                        "The relay rejected this action.",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = "Step: ${err.action}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    if (err.message.isNotBlank()) {
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = "Relay said: ${err.message}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { adminError = null }) {
-                    Text(stringResource(R.string.btn_ok))
-                }
-            }
-        )
-    }
 }
 
 @Composable
 private fun DmListContent(
     conversations: List<DmConversation>,
     eventRepo: EventRepository,
-    onConversation: (DmConversation) -> Unit
+    onConversation: (DmConversation) -> Unit,
+    hiddenKeys: Set<String>,
+    showHidden: Boolean,
+    searchQuery: String,
+    selectedKeys: Set<String>,
+    onToggleSelection: (String) -> Unit
 ) {
-    if (conversations.isEmpty()) {
+    val visibleConversations = conversations.filter { convo ->
+        val key = "${convo.protocol.key}:${convo.conversationKey}"
+        (if (showHidden) key in hiddenKeys else key !in hiddenKeys) &&
+            (searchQuery.isBlank() ||
+                convo.conversationKey.contains(searchQuery, ignoreCase = true) ||
+                convo.participants.any { pk ->
+                    pk.contains(searchQuery, ignoreCase = true) ||
+                        (eventRepo.getProfileData(pk)?.displayString?.contains(searchQuery, ignoreCase = true) == true)
+                } ||
+                convo.messages.lastOrNull()?.content?.contains(searchQuery, ignoreCase = true) == true)
+    }
+    if (visibleConversations.isEmpty()) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -329,12 +345,15 @@ private fun DmListContent(
             )
         }
     } else {
-        LazyColumn(modifier = Modifier.fillMaxSize()) {
-            items(items = conversations, key = { it.conversationKey }, contentType = { "conversation" }) { convo ->
+        LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 112.dp)) {
+            items(items = visibleConversations, key = { "${it.protocol.key}:${it.conversationKey}" }, contentType = { "conversation" }) { convo ->
+                val key = "${convo.protocol.key}:${convo.conversationKey}"
                 ConversationRow(
                     convo = convo,
                     eventRepo = eventRepo,
-                    onClick = { onConversation(convo) }
+                    selected = key in selectedKeys,
+                    onLongClick = { onToggleSelection(key) },
+                    onClick = { if (selectedKeys.isNotEmpty()) onToggleSelection(key) else onConversation(convo) }
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline, thickness = 0.5.dp)
             }
@@ -371,7 +390,7 @@ private fun GroupListContent(
             )
         }
     } else {
-        LazyColumn(modifier = Modifier.fillMaxSize()) {
+        LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 112.dp)) {
             items(items = groups, key = { "${it.relayUrl}|${it.groupId}" }) { room ->
                 val key = "${room.relayUrl}|${room.groupId}"
                 GroupRoomRow(
@@ -620,9 +639,12 @@ private fun GroupFlagSwitch(
 }
 
 @Composable
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 private fun ConversationRow(
     convo: DmConversation,
     eventRepo: EventRepository,
+    selected: Boolean = false,
+    onLongClick: () -> Unit = {},
     onClick: () -> Unit
 ) {
     val lastMsg = convo.messages.lastOrNull()
@@ -631,7 +653,8 @@ private fun ConversationRow(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onClick() }
+            .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.background)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
         if (convo.isGroup) {

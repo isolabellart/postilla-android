@@ -2,6 +2,7 @@ package com.darkwisp.app.relay
 
 import android.content.Context
 import android.util.Log
+import com.darkwisp.app.repo.DiagnosticLogger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -28,8 +29,11 @@ class RelayLifecycleManager(
 ) {
     private var connectivityJob: Job? = null
     private var reconnectJob: Job? = null
+    private var watchdogJob: Job? = null
     @Volatile private var started = false
+    @Volatile private var networkAvailable = false
     @Volatile private var lastReconnectMs = 0L
+    @Volatile private var lastWatchdogRecoveryMs = 0L
     @Volatile private var lastReconnectForce = false
 
     /** Suppress network-change reconnects until this time (prevents double reconnect after resume). */
@@ -41,6 +45,13 @@ class RelayLifecycleManager(
         private const val DEBOUNCE_MS = 5_000L
         /** How long after a resume to suppress network-change-triggered reconnects. */
         private const val RESUME_SUPPRESSION_MS = 10_000L
+        /** Poll only while foregrounded and Android reports an available internet network. */
+        private const val WATCHDOG_INTERVAL_MS = 5_000L
+        /** Give normal WebSocket retries time to work before intervening. */
+        private const val ZERO_RELAY_GRACE_MS = 25_000L
+        /** Avoid recycling a pool more than once per minute. */
+        private const val WATCHDOG_RECOVERY_COOLDOWN_MS = 60_000L
+        private const val STALLED_RELAY_MS = 30_000L
     }
 
     /**
@@ -57,6 +68,7 @@ class RelayLifecycleManager(
             ConnectivityFlow.observe(context).collect { status ->
                 when (status) {
                     is ConnectivityStatus.Active -> {
+                        networkAvailable = true
                         if (initialEmission) {
                             // Record initial network state without triggering reconnect —
                             // initRelays() already handles initial relay connections.
@@ -83,10 +95,59 @@ class RelayLifecycleManager(
                         }
                     }
                     is ConnectivityStatus.Off -> {
+                        networkAvailable = false
                         Log.d(TAG, "Network lost")
                         lastNetworkId = null
                         initialEmission = false
                     }
+                }
+            }
+        }
+
+        // A foreground watchdog repairs relay objects that stopped retrying.
+        // It never overrides an active retry or the deliberate five-minute cooldown.
+        watchdogJob = scope.launch {
+            var zeroRelaysSinceMs = 0L
+            while (started) {
+                kotlinx.coroutines.delay(WATCHDOG_INTERVAL_MS)
+                if (!started) break
+                val now = System.currentTimeMillis()
+                if (!relayPool.appIsActive || !networkAvailable || relayPool.torSwitchInProgress) {
+                    zeroRelaysSinceMs = 0L
+                    continue
+                }
+                val managed = relayPool.getManagedRelayCount()
+                val managedConnected = relayPool.getManagedConnectedCount()
+                if (managed == 0 || managedConnected > 0) {
+                    zeroRelaysSinceMs = 0L
+                    continue
+                }
+                if (zeroRelaysSinceMs == 0L) zeroRelaysSinceMs = now
+                val shouldRecover = RelayRecoveryPolicy.shouldRunZeroRelayWatchdog(
+                    networkAvailable = networkAvailable,
+                    appIsActive = relayPool.appIsActive,
+                    torSwitchInProgress = relayPool.torSwitchInProgress,
+                    isReconnecting = relayPool.isReconnecting,
+                    reconnectJobActive = reconnectJob?.isActive == true,
+                    managedRelayCount = managed,
+                    connectedRelayCount = managedConnected,
+                    zeroRelayDurationMs = now - zeroRelaysSinceMs,
+                    minimumZeroDurationMs = ZERO_RELAY_GRACE_MS,
+                    elapsedSinceReconnectMs = now - lastReconnectMs,
+                    reconnectQuietPeriodMs = ZERO_RELAY_GRACE_MS,
+                    elapsedSinceRecoveryMs = now - lastWatchdogRecoveryMs,
+                    recoveryCooldownMs = WATCHDOG_RECOVERY_COOLDOWN_MS
+                )
+                if (!shouldRecover) continue
+
+                lastWatchdogRecoveryMs = now
+                val recovered = relayPool.recoverStalledConnections(staleAfterMs = STALLED_RELAY_MS)
+                Log.w(TAG, "Zero-relay watchdog: managed=$managed managedConnected=$managedConnected totalConnected=${relayPool.connectedCount.value} recovered=$recovered")
+                if (DiagnosticLogger.isEnabled) {
+                    DiagnosticLogger.log(
+                        "WATCHDOG",
+                        "network=available managed=$managed managedConnected=$managedConnected totalConnected=${relayPool.connectedCount.value} recovered=$recovered zeroForMs=${now - zeroRelaysSinceMs}"
+                    )
                 }
             }
         }
@@ -183,17 +244,21 @@ class RelayLifecycleManager(
         started = false
         connectivityJob?.cancel()
         reconnectJob?.cancel()
+        watchdogJob?.cancel()
+        networkAvailable = false
         relayPool.appIsActive = false
         lastReconnectMs = 0L
+        lastWatchdogRecoveryMs = 0L
         lastReconnectForce = false
         resumeReconnectUntilMs = 0L
     }
 
     suspend fun stopAndJoin() {
-        val jobs = listOfNotNull(connectivityJob, reconnectJob)
+        val jobs = listOfNotNull(connectivityJob, reconnectJob, watchdogJob)
         stop()
         jobs.joinAll()
         connectivityJob = null
         reconnectJob = null
+        watchdogJob = null
     }
 }

@@ -35,20 +35,76 @@ data class RelayConfig(
             RelayConfig("wss://relay.nos.social", read = true, write = false)
         )
 
-        /** Default DM relays applied when a user has no DM relay set (kind 10050). */
+        /** Free DM inbox relay from the Nostr relay setup guide. */
         val DEFAULT_DM_RELAYS = listOf(
             "wss://auth.nostr1.com"
         )
 
-        /** Fallback indexer relays used when the user hasn't configured search relays (kind 10007). */
-        val DEFAULT_INDEXER_RELAYS = listOf(
-            "wss://indexer.coracle.social",
-            "wss://relay.nos.social",
-            "wss://nos.lol",
-            "wss://indexer.nostrarchives.com",
-            "wss://relay.damus.io",
-            "wss://relay.primal.net"
+        /**
+         * Suggested general-purpose relays, drawn from Amethyst's bootstrap set and
+         * the provider's explicitly free Azzamo relay. Existing per-relay flags are
+         * never overwritten when these are added.
+         */
+        val RECOMMENDED_GENERAL_RELAYS = listOf(
+            RelayConfig("wss://nos.lol", read = true, write = true),
+            RelayConfig("wss://nostr.mom", read = true, write = true),
+            RelayConfig("wss://nostr.azzamo.net", read = true, write = true)
         )
+
+        /** Free NIP-17 inbox options. Azzamo's free inbox is rate-limited and temporary. */
+        val RECOMMENDED_DM_FREE_RELAYS = DEFAULT_DM_RELAYS + listOf(
+            "wss://inbox.azzamo.net"
+        )
+
+        /** Optional paid DM inbox alternatives; never included in the free add-all action. */
+        val RECOMMENDED_DM_PAID_RELAYS = listOf(
+            "wss://inbox.nostr.wine",
+            "wss://nostr.land"
+        )
+
+        fun mergeRecommendedGeneralRelays(existing: List<RelayConfig>): List<RelayConfig> {
+            val existingUrls = existing.mapTo(mutableSetOf()) { it.url.trimEnd('/').lowercase() }
+            return existing + RECOMMENDED_GENERAL_RELAYS.filterNot {
+                it.url.trimEnd('/').lowercase() in existingUrls
+            }
+        }
+
+        fun mergeRecommendedDmRelays(existing: List<String>): List<String> {
+            val known = existing.mapTo(mutableSetOf()) { it.trimEnd('/').lowercase() }
+            val additions = RECOMMENDED_DM_FREE_RELAYS.filter {
+                known.add(it.trimEnd('/').lowercase())
+            }
+            val availableSlots = (3 - existing.size).coerceAtLeast(0)
+            return existing + additions.take(availableSlots)
+        }
+
+        // Default search set shown in Relay > Search. nostr.wine is the public
+        // read endpoint used here; this does not add the separate paid filter.nostr.wine.
+        val DEFAULT_SEARCH_RELAYS = listOf(
+            "wss://nostr.wine",
+            "wss://relay.noswhere.com",
+            "wss://search.nos.today",
+            "wss://antiprimal.net",
+            "wss://relay.ditto.pub",
+            "wss://search.brainstorm.world",
+            "wss://scores.brainstorm.world"
+        )
+
+        /** Preserve custom relay order and append each missing default exactly once. */
+        fun mergeDefaultSearchRelays(existing: List<String>): List<String> =
+            (existing + DEFAULT_SEARCH_RELAYS).distinct()
+
+        val DEFAULT_INDEXER_RELAYS = listOf(
+            "wss://purplepag.es",
+            "wss://indexer.coracle.social",
+            "wss://user.kindpag.es",
+            "wss://directory.yabu.me",
+            "wss://profiles.nostr1.com",
+            "wss://search.brainstorm.world"
+        )
+
+        const val DITTO_RELAY_URL = "wss://relay.ditto.pub"
+        const val DITTO_STATS_PUBKEY = "5f68e85ee174102ca8978eef302129f081f03456c884185d5ec1c1224ab633ea"
 
         private val IP_HOST_REGEX = Regex("^\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}$")
 
@@ -73,8 +129,7 @@ data class RelayConfig(
                 "127\\.0\\.0\\.1|" +
                 "10\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}|" +
                 "192\\.168\\.\\d{1,3}\\.\\d{1,3}|" +
-                "172\\.(1[6-9]|2\\d|3[01])\\.\\d{1,3}\\.\\d{1,3}|" +
-                "[\\w.-]+:\\d+" +    // any host with explicit port
+                "172\\.(1[6-9]|2\\d|3[01])\\.\\d{1,3}\\.\\d{1,3}" +
             ")(:\\d+)?(/.*)?$"
         )
 

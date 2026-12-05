@@ -1,5 +1,7 @@
 package com.darkwisp.app.ui.screen
 
+import com.darkwisp.app.ui.component.PostillaSettingsTitle
+import androidx.compose.material.icons.outlined.Hub
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Canvas
@@ -138,7 +140,7 @@ fun SocialGraphScreen(
         contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.drawer_social_graph)) },
+                title = { PostillaSettingsTitle(stringResource(R.string.drawer_social_graph), Icons.Outlined.Hub) },
                 navigationIcon = {
                     IconButton(onClick = onBack, enabled = !isComputing) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -261,7 +263,8 @@ private fun ProgressColumn(
         modifier = Modifier
             .fillMaxSize()
             .padding(padding)
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = 16.dp)
+            .padding(bottom = 96.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         content()
@@ -307,7 +310,7 @@ private fun GraphContent(
     )
 
     val configuration = LocalConfiguration.current
-    val sheetMaxHeight = (configuration.screenHeightDp * 0.7f).dp
+    val sheetMaxHeight = (configuration.screenHeightDp * 0.82f).dp
 
     BottomSheetScaffold(
         scaffoldState = scaffoldState,
@@ -363,7 +366,7 @@ private fun GraphContent(
                 // Top accounts list
                 LazyColumn(
                     modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(top = 4.dp, bottom = 16.dp)
+                    contentPadding = PaddingValues(top = 4.dp, bottom = 144.dp)
                 ) {
                     itemsIndexed(topAccounts) { index, account ->
                         TopAccountRow(
@@ -399,6 +402,7 @@ private fun GraphContent(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .padding(bottom = 96.dp)
         )
     }
 

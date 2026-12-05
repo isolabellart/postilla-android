@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.darkwisp.app.nostr.DmConversation
 import com.darkwisp.app.nostr.DmMessage
+import com.darkwisp.app.nostr.DmProtocol
 import com.darkwisp.app.nostr.DmReaction
 import com.darkwisp.app.nostr.EncryptedMedia
 import com.darkwisp.app.nostr.Nip17
@@ -12,6 +13,7 @@ import com.darkwisp.app.nostr.NostrEvent
 import com.darkwisp.app.nostr.NostrSigner
 import com.darkwisp.app.nostr.toHex
 import com.darkwisp.app.repo.DmRepository
+import com.darkwisp.app.repo.InterfacePreferences
 import com.darkwisp.app.repo.EventRepository
 import com.darkwisp.app.repo.KeyRepository
 import com.darkwisp.app.repo.NotificationRepository
@@ -36,22 +38,29 @@ class DmListViewModel(app: Application) : AndroidViewModel(app) {
     private var muteRepo: MuteRepository? = null
     private var eventRepo: EventRepository? = null
     private var notifRepo: NotificationRepository? = null
+    private var storyRepo: com.darkwisp.app.repo.StoryRepository? = null
 
     fun init(
         dmRepository: DmRepository,
         muteRepository: MuteRepository? = null,
         eventRepository: EventRepository? = null,
-        notificationRepository: NotificationRepository? = null
+        notificationRepository: NotificationRepository? = null,
+        storyRepository: com.darkwisp.app.repo.StoryRepository? = null
     ) {
         dmRepo = dmRepository
         muteRepo = muteRepository
         eventRepo = eventRepository
         notifRepo = notificationRepository
+        storyRepo = storyRepository
     }
 
     /** Route a non-DM rumor (kind 1 private reply, or a kind 7 reaction on one) out of the
      *  DM pipeline. Returns true when the rumor was consumed. */
     private fun routePrivateRumor(rumor: Nip17.Rumor, myPubkey: String): Boolean {
+        if (rumor.kind == com.darkwisp.app.nostr.Stories.KIND_STORY_VIEW_RECEIPT) {
+            if (muteRepo?.isBlocked(rumor.pubkey) != true) storyRepo?.ingestStoryView(rumor)
+            return true
+        }
         val isPrivateReplyReaction = PrivateRumorHandler.isPrivateReplyReaction(rumor)
         if (rumor.kind != 1 && !isPrivateReplyReaction) return false
         val eRepo = eventRepo ?: return true   // can't materialise without repos — drop, don't misfile as DM
@@ -145,6 +154,17 @@ class DmListViewModel(app: Application) : AndroidViewModel(app) {
         _selectedContacts.value = emptySet()
     }
 
+    fun toggleSingleContact(pubkey: String) {
+        _selectedContacts.value = if (_selectedContacts.value == setOf(pubkey)) emptySet() else setOf(pubkey)
+    }
+
+    fun createLegacyConversation(peerPubkey: String, myPubkey: String): String {
+        val repo = dmRepo ?: return ""
+        val conversationKey = DmRepository.conversationKey(listOf(peerPubkey, myPubkey))
+        repo.initConversation(conversationKey, listOf(peerPubkey), DmProtocol.NIP04)
+        return peerPubkey
+    }
+
     /**
      * Pre-create a group conversation and return the conversationKey for navigation.
      * [myPubkey] is the local user's pubkey included in the key computation.
@@ -215,6 +235,9 @@ class DmListViewModel(app: Application) : AndroidViewModel(app) {
                     } catch (_: Exception) {
                         // Individual wrap failed, continue with the rest
                     }
+                }
+                while (InterfacePreferences(getApplication()).isLegacyDmEnabled() && repo.decryptNextPendingLegacyDm(signer, muteRepo)) {
+                    // NIP-04 events are decrypted into the same account-scoped conversation repository.
                 }
             } finally {
                 repo.markDecryptingEnd()

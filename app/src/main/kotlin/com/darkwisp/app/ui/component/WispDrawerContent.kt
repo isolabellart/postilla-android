@@ -9,7 +9,6 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
@@ -60,6 +59,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.NavigationDrawerItem
@@ -84,6 +84,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -136,8 +137,8 @@ fun WispDrawerContent(
     onFeed: () -> Unit,
     onSearch: () -> Unit,
     onMessages: () -> Unit,
-    onMarketplace: () -> Unit = {},
     onMarketplaceWatchlist: () -> Unit = {},
+    onCommunities: () -> Unit = {},
     marketplaceWatchlistExists: Boolean = false,
     marketplaceWatchlistCount: Int = 0,
     marketplaceWatchlistAlertCount: Int = 0,
@@ -154,6 +155,7 @@ fun WispDrawerContent(
     onConsole: () -> Unit = {},
     onRelayHealth: () -> Unit = {},
     onRelaySettings: () -> Unit,
+    onSettings: () -> Unit = {},
     onInterfaceSettings: () -> Unit = {},
     onLogout: () -> Unit,
     torState: TorManager.State = TorManager.State.Off,
@@ -173,7 +175,10 @@ fun WispDrawerContent(
     walletConfigured: Boolean = false,
     walletBalanceMsats: Long? = null,
     isWatchOnly: Boolean = false,
+    settingsExpanded: Boolean = false,
+    onSettingsExpandedChange: (Boolean) -> Unit = {},
 ) {
+    val uriHandler = LocalUriHandler.current
     ModalDrawerSheet(
         drawerContainerColor = MaterialTheme.colorScheme.surface,
         windowInsets = androidx.compose.foundation.layout.WindowInsets(0)
@@ -185,17 +190,6 @@ fun WispDrawerContent(
             .statusBarsPadding()
             .verticalScroll(scrollState)
         ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            PostillaBrandMark(size = 32.dp)
-            Spacer(Modifier.width(10.dp))
-            PostillaWordmark(fontSize = 22.sp)
-        }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         var showProfileQr by remember { mutableStateOf(false) }
         var showAccountSwitcher by remember { mutableStateOf(false) }
 
@@ -586,13 +580,6 @@ fun WispDrawerContent(
                 modifier = Modifier.height(48.dp).padding(horizontal = 12.dp)
             )
         }
-        NavigationDrawerItem(
-            icon = { PostillaDrawerIcon(Icons.Outlined.Storefront) },
-            label = { Text(stringResource(R.string.marketplace_title)) },
-            selected = false,
-            onClick = onMarketplace,
-            modifier = Modifier.height(48.dp).padding(horizontal = 12.dp)
-        )
         // Wallet lives in the mini-wallet widget near the top of the
         // drawer now.
         if (marketplaceWatchlistExists) {
@@ -627,6 +614,13 @@ fun WispDrawerContent(
                 modifier = Modifier.height(48.dp).padding(horizontal = 12.dp)
             )
         }
+        NavigationDrawerItem(
+            icon = { PostillaDrawerIcon(Icons.Outlined.People) },
+            label = { Text("Communities") },
+            selected = false,
+            onClick = onCommunities,
+            modifier = Modifier.height(48.dp).padding(horizontal = 12.dp)
+        )
         NavigationDrawerItem(
             icon = { PostillaDrawerIcon(Icons.Outlined.FormatListBulleted) },
             label = { Text(stringResource(R.string.drawer_lists)) },
@@ -679,7 +673,6 @@ fun WispDrawerContent(
             onClick = onToggleTor,
             modifier = Modifier.height(48.dp).padding(horizontal = 12.dp)
         )
-        var settingsExpanded by remember { mutableStateOf(false) }
         LaunchedEffect(settingsExpanded) {
             if (settingsExpanded) {
                 delay(300) // wait for AnimatedVisibility expansion
@@ -689,15 +682,9 @@ fun WispDrawerContent(
         NavigationDrawerItem(
             icon = { PostillaDrawerIcon(Icons.Outlined.Settings) },
             label = { Text(stringResource(R.string.drawer_settings)) },
-            badge = {
-                Icon(
-                    if (settingsExpanded) Icons.Outlined.KeyboardArrowDown
-                    else Icons.Outlined.KeyboardArrowRight,
-                    contentDescription = null
-                )
-            },
+            badge = {},
             selected = false,
-            onClick = { settingsExpanded = !settingsExpanded },
+            onClick = onSettings,
             modifier = Modifier.height(48.dp).padding(horizontal = 12.dp)
         )
         AnimatedVisibility(visible = settingsExpanded) {
@@ -777,6 +764,15 @@ fun WispDrawerContent(
                     label = { Text(stringResource(R.string.drawer_console)) },
                     selected = false,
                     onClick = onConsole,
+                    modifier = Modifier.height(48.dp).padding(start = 36.dp, end = 12.dp)
+                )
+                NavigationDrawerItem(
+                    icon = { PostillaDrawerIcon(Icons.Outlined.Shield) },
+                    label = { Text(stringResource(R.string.drawer_privacy_security)) },
+                    selected = false,
+                    onClick = {
+                        uriHandler.openUri("https://github.com/isolabellart/postilla-android/blob/staging/postilla-indexer-migration-20261121/docs/PRIVACY.md")
+                    },
                     modifier = Modifier.height(48.dp).padding(start = 36.dp, end = 12.dp)
                 )
             }

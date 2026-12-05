@@ -16,6 +16,10 @@ interface NostrSigner {
     suspend fun signEvent(kind: Int, content: String, tags: List<List<String>> = emptyList(), createdAt: Long = System.currentTimeMillis() / 1000): NostrEvent
     suspend fun nip44Encrypt(plaintext: String, peerPubkeyHex: String): String
     suspend fun nip44Decrypt(ciphertext: String, peerPubkeyHex: String): String
+    suspend fun nip04Encrypt(plaintext: String, peerPubkeyHex: String): String
+    suspend fun nip04Decrypt(ciphertext: String, peerPubkeyHex: String): String
+    /** Quartz signer key derivation. Remote signers must fail closed unless they explicitly support it. */
+    suspend fun deriveKey(nonceHex: String): String
 }
 
 /**
@@ -46,6 +50,23 @@ class LocalSigner(
     override suspend fun nip44Decrypt(ciphertext: String, peerPubkeyHex: String): String {
         val convKey = Nip44.getConversationKey(privkey, peerPubkeyHex.hexToByteArray())
         return Nip44.decrypt(ciphertext, convKey)
+    }
+
+    override suspend fun nip04Encrypt(plaintext: String, peerPubkeyHex: String): String {
+        val sharedSecret = Nip04.computeSharedSecret(privkey, peerPubkeyHex.hexToByteArray())
+        return try { Nip04.encrypt(plaintext, sharedSecret) } finally { sharedSecret.wipe() }
+    }
+
+    override suspend fun nip04Decrypt(ciphertext: String, peerPubkeyHex: String): String {
+        val sharedSecret = Nip04.computeSharedSecret(privkey, peerPubkeyHex.hexToByteArray())
+        return try { Nip04.decrypt(ciphertext, sharedSecret) } finally { sharedSecret.wipe() }
+    }
+
+    /** Matches Quartz NostrSignerSync.deriveKey exactly (HKDF extract + SHA-256). */
+    override suspend fun deriveKey(nonceHex: String): String {
+        val derived = com.vitorpamplona.quartz.experimental.decoupling.EncryptionKeyDerivation
+            .derivePrivateKey(privkey, nonceHex.hexToByteArray())
+        return try { derived.toHex() } finally { derived.wipe() }
     }
 }
 
@@ -110,6 +131,27 @@ class RemoteSigner(
         return tryContentResolver("NIP44_DECRYPT", ciphertext, peerPubkeyHex)
             ?: nip44ViaIntent("nip44_decrypt", ciphertext, peerPubkeyHex)
     }
+
+    /**
+     * Silent NIP-44 decryption for background services. Returns null when the
+     * signer has not granted ContentResolver access; deliberately never opens UI.
+     */
+    suspend fun nip44DecryptSilently(ciphertext: String, peerPubkeyHex: String): String? =
+        tryContentResolver("NIP44_DECRYPT", ciphertext, peerPubkeyHex)
+
+    override suspend fun nip04Encrypt(plaintext: String, peerPubkeyHex: String): String {
+        return tryContentResolver("NIP04_ENCRYPT", plaintext, peerPubkeyHex)
+            ?: nip44ViaIntent("nip04_encrypt", plaintext, peerPubkeyHex)
+    }
+
+    override suspend fun nip04Decrypt(ciphertext: String, peerPubkeyHex: String): String {
+        return tryContentResolver("NIP04_DECRYPT", ciphertext, peerPubkeyHex)
+            ?: nip44ViaIntent("nip04_decrypt", ciphertext, peerPubkeyHex)
+    }
+
+    /** NIP-55 does not define Quartz's derive_key operation; never approximate it with NIP-44. */
+    override suspend fun deriveKey(nonceHex: String): String =
+        throw UnsupportedOperationException("The connected NIP-55 signer does not expose Quartz derive_key")
 
     // --- ContentResolver (silent mode) ---
 
@@ -195,7 +237,12 @@ class RemoteSigner(
         data: String,
         peerPubkeyHex: String
     ): String {
-        val crMethod = if (type == "nip44_encrypt") "NIP44_ENCRYPT" else "NIP44_DECRYPT"
+        val crMethod = when (type) {
+            "nip44_encrypt" -> "NIP44_ENCRYPT"
+            "nip04_encrypt" -> "NIP04_ENCRYPT"
+            "nip04_decrypt" -> "NIP04_DECRYPT"
+            else -> "NIP44_DECRYPT"
+        }
         val intent = buildSignerIntent("nostrsigner:$data", type) {
             putExtra("pubkey", peerPubkeyHex)
         }

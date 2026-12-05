@@ -6,6 +6,7 @@
 /build
 /app/build
 /app/release
+/app/libs/foxlet-v0.5.0.aar
 /captures
 .externalNativeBuild
 .cxx

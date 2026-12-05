@@ -22,22 +22,38 @@ import com.darkwisp.app.repo.ListRepository
 import com.darkwisp.app.repo.MetadataFetcher
 import com.darkwisp.app.repo.NotificationRepository
 import com.darkwisp.app.repo.ProfileRepository
+import com.darkwisp.app.repo.DittoTrendingQuery
+import com.darkwisp.app.repo.DittoTrendingSort
 import com.darkwisp.app.nostr.Nip57
 import com.darkwisp.app.nostr.Nip69
 import com.darkwisp.app.nostr.Nip88
 import com.darkwisp.app.nostr.Nip22
+import com.darkwisp.app.nostr.Nip23
+import com.darkwisp.app.nostr.Nip99
 import com.darkwisp.app.nostr.RelaySet
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.CoroutineContext
 
-enum class FeedContentFilter { ALL, TEXT_ONLY, GALLERY_ONLY, POLLS_ONLY }
+enum class FeedContentFilter(val postKinds: List<Int>?) {
+    ALL(null),
+    TEXT_ONLY(listOf(1, 6)),
+    ARTICLES_ONLY(listOf(Nip23.KIND_LONG_FORM)),
+    GALLERY_ONLY(listOf(20, 21, 22, 34235, 34236)),
+    POLLS_ONLY(listOf(Nip88.KIND_POLL, Nip69.KIND_ZAP_POLL)),
+    MARKETPLACE_ONLY(listOf(Nip99.KIND_LISTING, Nip99.KIND_LEGACY_PRODUCT)),
+    STORIES_ONLY(emptyList()),
+    LIVE_STREAMS_ONLY(emptyList())
+  }
 
 /**
  * Manages feed subscription lifecycle, feed type switching, engagement subscriptions,
@@ -65,7 +81,7 @@ class FeedSubscriptionManager(
     private val prefs: SharedPreferences
 ) {
     companion object {
-        val FEED_KINDS = listOf(1, 6, 1068, 6969, 30023, 30402, 20, 21, 22)
+        val FEED_KINDS = listOf(1, 6, 1068, 6969, 30023, 30402, Nip99.KIND_LEGACY_PRODUCT, 20, 21, 22, 34235, 34236)
         // How many of a poll's advertised relays to reach past the persistent
         // pool. iOS uses 3 and gets complete tallies; the votes land on the
         // first few relays a poll lists, not the long tail.
@@ -125,13 +141,10 @@ class FeedSubscriptionManager(
     fun setFeedContentFilter(filter: FeedContentFilter) {
         invalidateDisplayedFeed()
         _feedContentFilter.value = filter
-        // Client-side filter: rebuild the filtered feed view
-        when (filter) {
-            FeedContentFilter.ALL -> eventRepo.setKindFilter(null)
-            FeedContentFilter.TEXT_ONLY -> eventRepo.setKindFilter(setOf(1, 6, 30023))
-            FeedContentFilter.GALLERY_ONLY -> eventRepo.setKindFilter(setOf(20, 21, 22))
-            FeedContentFilter.POLLS_ONLY -> eventRepo.setKindFilter(setOf(Nip88.KIND_POLL, Nip69.KIND_ZAP_POLL))
-        }
+        // Client-side filter: rebuild the filtered feed view. Section-only filters
+        // deliberately use an empty kind set because Stories and live streams are
+        // rendered from their dedicated repositories, not from the note feed.
+        eventRepo.setKindFilter(filter.postKinds?.toSet())
     }
 
     private val _relayFeedStatus = MutableStateFlow<RelayFeedStatus>(RelayFeedStatus.Idle)
@@ -153,6 +166,8 @@ class FeedSubscriptionManager(
     private var feedGeneration = 0
     var feedSubId = "feed"
         private set
+    private var storiesGeneration = 0
+    private var storiesSubId = "stories"
     private var relayFeedGeneration = 0
     var relayFeedSubId = "relay-feed"
         private set
@@ -182,10 +197,8 @@ class FeedSubscriptionManager(
     fun markLoadingComplete() { _loadingScreenComplete.value = true }
 
     /** Resolve indexer relays: user's search relays (kind 10007) with default fallback. */
-    private fun getIndexerRelays(): List<String> {
-        val userSearchRelays = keyRepo.getSearchRelays()
-        return userSearchRelays.ifEmpty { RelayConfig.DEFAULT_INDEXER_RELAYS }
-    }
+    private fun getIndexerRelays(): List<String> =
+        (keyRepo.getSearchRelays() + RelayConfig.DEFAULT_INDEXER_RELAYS).distinct()
 
     /** Blocked + bad relay URLs combined for outbox routing exclusion. */
     private fun getExcludedRelayUrls(): Set<String> =
@@ -311,6 +324,7 @@ class FeedSubscriptionManager(
 
     fun subscribeFeed() {
         resubscribeFeed()
+        subscribeStories()
         if (_feedType.value == FeedType.RELAY) {
             eventRepo.clearRelayFeed()
             subscribeRelayFeed()
@@ -518,6 +532,8 @@ class FeedSubscriptionManager(
     fun loadMore() {
         if (isLoadingMore) return
         if (_feedType.value == FeedType.TRENDING || _feedType.value == FeedType.WITH_REPLIES) return // reply feed is capped at 500 events per subscription
+        val loadMoreKinds = _feedContentFilter.value.postKinds ?: FEED_KINDS
+        if (loadMoreKinds.isEmpty()) return // Stories and live streams have their own subscriptions.
         isLoadingMore = true
 
         val indexerRelays = getIndexerRelays()
@@ -533,13 +549,7 @@ class FeedSubscriptionManager(
                     listOfNotNull(pubkeyHex) + firstDegree
                 }
                 if (allAuthors.isEmpty()) { isLoadingMore = false; return }
-                // Use content-specific kinds when a filter is active
-                val loadMoreKinds = when (_feedContentFilter.value) {
-                    FeedContentFilter.GALLERY_ONLY -> listOf(20, 21, 22)
-                    FeedContentFilter.TEXT_ONLY -> listOf(1, 6, 30023)
-                    FeedContentFilter.POLLS_ONLY -> listOf(Nip88.KIND_POLL, Nip69.KIND_ZAP_POLL)
-                    FeedContentFilter.ALL -> FEED_KINDS
-                }
+                // Keep pagination aligned with the selected content category.
                 val templateFilter = Filter(kinds = loadMoreKinds, until = oldest - 1, limit = 50)
                 outboxRouter.subscribeByAuthors(
                     "loadmore", allAuthors, templateFilter,
@@ -550,7 +560,7 @@ class FeedSubscriptionManager(
                 val oldest = eventRepo.getOldestRelayFeedTimestamp() ?: run { isLoadingMore = false; return }
                 val relaySet = _selectedRelaySet.value
                 if (relaySet != null) {
-                    val filter = Filter(kinds = FEED_KINDS, until = oldest - 1, limit = 50)
+                    val filter = Filter(kinds = loadMoreKinds, until = oldest - 1, limit = 50)
                     val msg = ClientMessage.req("relay-loadmore", filter)
                     for (setUrl in relaySet.relays) {
                         relayPool.sendToRelayOrEphemeral(setUrl, msg, skipBadCheck = true)
@@ -558,7 +568,7 @@ class FeedSubscriptionManager(
                 } else {
                     val url = _selectedRelay.value
                     if (url != null) {
-                        val filter = Filter(kinds = FEED_KINDS, until = oldest - 1, limit = 50)
+                        val filter = Filter(kinds = loadMoreKinds, until = oldest - 1, limit = 50)
                         relayPool.sendToRelayOrEphemeral(url, ClientMessage.req("relay-loadmore", filter), skipBadCheck = true)
                     } else { isLoadingMore = false; return }
                 }
@@ -577,7 +587,7 @@ class FeedSubscriptionManager(
                         val prefetchTarget = maxOf(2, (connected * 0.2).toInt())
                         subManager.awaitEoseCount(prefetchSubId, prefetchTarget, timeoutMs = 5000)
                         subManager.closeSubscription(prefetchSubId)
-                        val templateFilter = Filter(kinds = FEED_KINDS, until = oldest - 1)
+                        val templateFilter = Filter(kinds = loadMoreKinds, until = oldest - 1)
                         outboxRouter.subscribeByAuthors(
                             "loadmore", authors, templateFilter,
                             indexerRelays = indexerRelays, blockedUrls = excludedUrls
@@ -597,7 +607,7 @@ class FeedSubscriptionManager(
                     return
                 }
 
-                val templateFilter = Filter(kinds = FEED_KINDS, until = oldest - 1)
+                val templateFilter = Filter(kinds = loadMoreKinds, until = oldest - 1)
                 outboxRouter.subscribeByAuthors(
                     "loadmore", authors, templateFilter,
                     indexerRelays = indexerRelays, blockedUrls = excludedUrls
@@ -671,9 +681,13 @@ class FeedSubscriptionManager(
 
     fun setTrendingTimeframe(timeframe: TrendingTimeframe) {
         _trendingTimeframe.value = timeframe
-        if (_feedType.value == FeedType.TRENDING && _trendingMode.value == TrendingMode.NOTES) {
-            eventRepo.clearRelayFeed()
-            subscribeTrendingFeed()
+        if (_feedType.value == FeedType.TRENDING) {
+            if (_trendingMode.value == TrendingMode.USERS) {
+                subscribeTrendingUsers()
+            } else {
+                eventRepo.clearRelayFeed()
+                subscribeTrendingFeed()
+            }
         }
     }
 
@@ -697,56 +711,58 @@ class FeedSubscriptionManager(
         invalidateDisplayedFeed()
         val oldSubId = relayFeedSubId
         relayFeedGeneration++
-        relayFeedSubId = "trending-feed-$relayFeedGeneration"
+        relayFeedSubId = "trending-feed-${relayFeedGeneration}"
         relayPool.closeOnAllRelays(oldSubId)
         relayFeedEoseJob?.cancel()
         relayStatusMonitorJob?.cancel()
-
-        val url = buildTrendingRelayUrl(_trendingMetric.value, _trendingTimeframe.value)
-        _relayFeedStatus.value = RelayFeedStatus.Connecting
-
-        val filter = Filter(kinds = FEED_KINDS, limit = 100)
-        val currentGen = relayFeedGeneration
-        val subId = relayFeedSubId
-
+        val generation = relayFeedGeneration
+        val timeframe = _trendingTimeframe.value
+        val metric = _trendingMetric.value
+        val sort = if (metric == TrendingMetric.ZAPS) DittoTrendingSort.ZAPS else DittoTrendingSort.HOT
+        _relayFeedStatus.value = RelayFeedStatus.Subscribing
         relayFeedEoseJob = scope.launch {
-            // The relay may already be pre-connecting (via onPreReconnect) or may
-            // need to be created fresh. sendToRelayOrEphemeral handles both cases
-            // and queues the REQ as a pending message if the WebSocket isn't open yet.
-            // If the relay fails to connect (stale DNS after sleep, etc.), retry with
-            // a fresh ephemeral connection.
-            var connected = false
-            for (attempt in 0..2) {
-                if (relayFeedGeneration != currentGen) return@launch
-                if (attempt > 0) {
-                    relayPool.disconnectRelay(url)
-                    delay(1500L)
+            try {
+                val events = fetchDittoTrendingNotes(
+                    generation = generation,
+                    subscriptionId = relayFeedSubId,
+                    timeframe = timeframe,
+                    sort = sort
+                )
+                if (relayFeedGeneration != generation) return@launch
+                if (events.isEmpty()) {
+                    _relayFeedStatus.value = RelayFeedStatus.NoEvents
+                    return@launch
                 }
-                val msg = ClientMessage.req(subId, filter)
-                relayPool.sendToRelayOrEphemeral(url, msg, skipBadCheck = true)
 
-                // Wait for relay to connect — pending messages drain on WebSocket open
-                val deadline = System.currentTimeMillis() + 5_000
-                while (System.currentTimeMillis() < deadline) {
-                    if (relayFeedGeneration != currentGen) return@launch
-                    if (relayPool.isRelayConnected(url)) {
-                        connected = true
-                        break
-                    }
-                    delay(200)
+                // Show the relay's ranked results immediately while NIP-85 counts are fetched.
+                events.forEach { event ->
+                    eventRepo.addTrendingFeedEvent(event)
                 }
-                if (connected) break
-            }
-            if (!connected) {
-                _relayFeedStatus.value = RelayFeedStatus.ConnectionFailed("Failed to connect to trending relay")
-                return@launch
-            }
+                _relayFeedStatus.value = RelayFeedStatus.Streaming
 
-            subManager.awaitEoseCount(subId, 1)
-            onRelayFeedEose()
-            subscribeEngagementForFeed()
-            withContext(processingContext) {
-                metadataFetcher.sweepMissingProfiles()
+                fetchDittoEventStats(events.map { it.id }, generation)
+                if (relayFeedGeneration != generation) return@launch
+
+                // Ditto's NIP-85 event stats let us rank the same recent candidate set by
+                // the selected metric rather than pretending every metric is the same score.
+                val rankedEvents = events.sortedWith(
+                    compareByDescending<NostrEvent> { trendingMetricScore(it, metric) }
+                        .thenByDescending { it.created_at }
+                )
+                eventRepo.clearRelayFeed()
+                rankedEvents.forEach { event ->
+                    eventRepo.addTrendingFeedEvent(event)
+                    eventRepo.requestProfileIfMissing(event.pubkey)
+                }
+
+                subscribeEngagementForFeed()
+                withContext(processingContext) { metadataFetcher.sweepMissingProfiles() }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.w("RLC", "Ditto trending unavailable", error)
+                if (relayFeedGeneration == generation) _relayFeedStatus.value =
+                    RelayFeedStatus.ConnectionFailed("Ditto trends unavailable: ${error.message ?: "relay error"}")
             }
         }
     }
@@ -755,84 +771,163 @@ class FeedSubscriptionManager(
         invalidateDisplayedFeed()
         val oldSubId = relayFeedSubId
         relayFeedGeneration++
-        relayFeedSubId = "trending-users-$relayFeedGeneration"
+        relayFeedSubId = "trending-users-${relayFeedGeneration}"
         relayPool.closeOnAllRelays(oldSubId)
         relayFeedEoseJob?.cancel()
         relayStatusMonitorJob?.cancel()
-
-        val url = TRENDING_USERS_RELAY_URL
+        val generation = relayFeedGeneration
         _trendingUsersLoading.value = true
         _trendingUsers.value = emptyList()
-        _relayFeedStatus.value = RelayFeedStatus.Connecting
-
-        val filter = Filter(kinds = listOf(0), limit = 100)
-        val currentGen = relayFeedGeneration
-        val subId = relayFeedSubId
-
+        _relayFeedStatus.value = RelayFeedStatus.Subscribing
         relayFeedEoseJob = scope.launch {
-            var connected = false
-            for (attempt in 0..2) {
-                if (relayFeedGeneration != currentGen) return@launch
-                if (attempt > 0) {
-                    relayPool.disconnectRelay(url)
-                    delay(1500L)
+            try {
+                // Discover authors from Ditto's NIP-50 rising feed; no third-party trends API.
+                val events = fetchDittoTrendingNotes(
+                    generation = generation,
+                    subscriptionId = relayFeedSubId,
+                    timeframe = _trendingTimeframe.value,
+                    sort = DittoTrendingSort.RISING
+                )
+                if (relayFeedGeneration != generation) return@launch
+                val authors = events.map { it.pubkey }.distinct().take(100)
+                if (authors.isEmpty()) {
+                    _relayFeedStatus.value = RelayFeedStatus.NoEvents
+                    return@launch
                 }
-                val msg = ClientMessage.req(subId, filter)
-                relayPool.sendToRelayOrEphemeral(url, msg, skipBadCheck = true)
-
-                val deadline = System.currentTimeMillis() + 5_000
-                while (System.currentTimeMillis() < deadline) {
-                    if (relayFeedGeneration != currentGen) return@launch
-                    if (relayPool.isRelayConnected(url)) {
-                        connected = true
-                        break
-                    }
-                    delay(200)
-                }
-                if (connected) break
+                val profiles = fetchProfileMetadata(authors, "trending-users-profiles-$generation", generation)
+                if (relayFeedGeneration != generation) return@launch
+                _trendingUsers.value = profiles
+                _relayFeedStatus.value = if (profiles.isEmpty()) RelayFeedStatus.NoEvents else RelayFeedStatus.Streaming
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.w("RLC", "Ditto trending author discovery failed", error)
+                if (relayFeedGeneration == generation) _relayFeedStatus.value =
+                    RelayFeedStatus.ConnectionFailed("Ditto trending people unavailable: ${error.message ?: "relay error"}")
+            } finally {
+                if (relayFeedGeneration == generation) _trendingUsersLoading.value = false
             }
-            if (!connected) {
-                _relayFeedStatus.value = RelayFeedStatus.ConnectionFailed("Failed to connect to trending users relay")
-                _trendingUsersLoading.value = false
-                return@launch
-            }
-
-            _relayFeedStatus.value = RelayFeedStatus.Subscribing
-
-            // Collect kind 0 events as they arrive
-            val collected = mutableListOf<ProfileData>()
-            val seenPubkeys = mutableSetOf<String>()
-            val collectJob = launch {
-                relayPool.relayEvents.collect { relayEvent ->
-                    if (relayEvent.subscriptionId != subId) return@collect
-                    if (relayFeedGeneration != currentGen) return@collect
-                    val event = relayEvent.event
-                    if (event.kind == 0 && seenPubkeys.add(event.pubkey)) {
-                        val profile = ProfileData.fromEvent(event)
-                        if (profile != null) {
-                            profileRepo.updateFromEvent(event)
-                            collected.add(profile)
-                            _trendingUsers.value = collected.toList()
-                            if (collected.size == 1) {
-                                _relayFeedStatus.value = RelayFeedStatus.Streaming
-                            }
-                        }
-                    }
-                }
-            }
-
-            subManager.awaitEoseCount(subId, 1)
-            collectJob.cancel()
-
-            if (collected.isEmpty()) {
-                _relayFeedStatus.value = RelayFeedStatus.NoEvents
-            } else {
-                _relayFeedStatus.value = RelayFeedStatus.Streaming
-            }
-            _trendingUsersLoading.value = false
         }
     }
 
+    private suspend fun fetchDittoTrendingNotes(
+        generation: Int,
+        subscriptionId: String,
+        timeframe: TrendingTimeframe,
+        sort: DittoTrendingSort
+    ): List<NostrEvent> {
+        val collected = linkedMapOf<String, NostrEvent>()
+        val collector = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            relayPool.relayEvents.collect { relayEvent ->
+                if (relayEvent.subscriptionId != subscriptionId || relayFeedGeneration != generation) return@collect
+                val event = relayEvent.event
+                if (event.kind == 1) {
+                    synchronized(collected) {
+                        if (event.id !in collected) collected[event.id] = event
+                    }
+                }
+            }
+        }
+        val eoseAwaiter = scope.async(start = CoroutineStart.UNDISPATCHED) {
+            subManager.awaitEoseWithTimeout(subscriptionId, timeoutMs = 12_000)
+        }
+        try {
+            val since = System.currentTimeMillis() / 1000L - timeframe.hours * 3600L
+            val filter = DittoTrendingQuery.buildFilter(since = since, sort = sort, limit = 200)
+            val sent = relayPool.sendToRelayOrEphemeral(
+                RelayConfig.DITTO_RELAY_URL,
+                ClientMessage.req(subscriptionId, filter),
+                skipBadCheck = true
+            )
+            if (!sent) throw IllegalStateException("Unable to connect to Ditto relay")
+
+            val eoseReceived = eoseAwaiter.await()
+            val snapshot = synchronized(collected) { collected.values.toList() }
+            val verified = withContext(processingContext) {
+                snapshot.filter { it.kind == 1 && runCatching { it.verifySignature() }.getOrDefault(false) }
+                    .distinctBy { it.id }
+            }
+            if (verified.isEmpty() && !eoseReceived) {
+                throw IllegalStateException("Ditto relay did not answer before the timeout")
+            }
+            return verified
+        } finally {
+            eoseAwaiter.cancel()
+            collector.cancel()
+            relayPool.closeOnAllRelays(subscriptionId)
+        }
+    }
+
+    private fun trendingMetricScore(event: NostrEvent, metric: TrendingMetric): Int = when (metric) {
+        TrendingMetric.REACTIONS -> eventRepo.getReactionCount(event.id)
+        TrendingMetric.REPLIES -> eventRepo.getReplyCount(event.id)
+        TrendingMetric.REPOSTS -> eventRepo.getRepostCount(event.id)
+        TrendingMetric.ZAPS -> eventRepo.getDittoZapCount(event.id)
+    }
+
+    private suspend fun fetchProfileMetadata(authors: List<String>, subId: String, generation: Int): List<ProfileData> {
+        val profiles = authors.mapNotNull { profileRepo.get(it) }.associateBy { it.pubkey }.toMutableMap()
+        val missing = authors.filterNot { it in profiles }.take(100)
+        if (missing.isNotEmpty()) {
+            val collector = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                relayPool.relayEvents.collect { re ->
+                    if (re.subscriptionId != subId || relayFeedGeneration != generation) return@collect
+                    if (re.event.kind == 0 && re.event.pubkey in missing) {
+                        eventRepo.cacheEvent(re.event)
+                        profileRepo.updateFromEvent(re.event)?.let { profiles[re.event.pubkey] = it }
+                    }
+                }
+            }
+            try {
+                val message = ClientMessage.req(subId, Filter(kinds = listOf(0), authors = missing, limit = missing.size))
+                (relayPool.getReadRelayUrls() + RelayConfig.DEFAULT_INDEXER_RELAYS).distinct().take(12).forEach { url ->
+                    runCatching { relayPool.sendToRelayOrEphemeral(url, message, skipBadCheck = true) }
+                }
+                subManager.awaitEoseWithTimeout(subId, timeoutMs = 12_000)
+            } finally {
+                collector.cancel()
+                relayPool.closeOnAllRelays(subId)
+            }
+        }
+        return authors.mapNotNull { profiles[it] ?: profileRepo.get(it) }
+    }
+
+    private suspend fun fetchDittoEventStats(ids: List<String>, generation: Int) {
+        ids.distinct().take(200).chunked(100).forEachIndexed { index, chunk ->
+            if (relayFeedGeneration != generation) return
+            val subId = "trending-ditto-stats-$generation-$index"
+            val collector = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                relayPool.relayEvents.collect { re ->
+                    if (re.subscriptionId == subId && relayFeedGeneration == generation) {
+                        eventRepo.updateDittoEventStats(re.event)
+                    }
+                }
+            }
+            val eoseAwaiter = scope.async(start = CoroutineStart.UNDISPATCHED) {
+                subManager.awaitEoseWithTimeout(subId, timeoutMs = 8_000)
+            }
+            try {
+                val filter = Filter(
+                    kinds = listOf(30383),
+                    authors = listOf(RelayConfig.DITTO_STATS_PUBKEY),
+                    dTags = chunk,
+                    limit = chunk.size
+                )
+                val sent = relayPool.sendToRelayOrEphemeral(
+                    RelayConfig.DITTO_RELAY_URL,
+                    ClientMessage.req(subId, filter),
+                    skipBadCheck = true
+                )
+                if (sent) eoseAwaiter.await()
+            } finally {
+                eoseAwaiter.cancel()
+                collector.cancel()
+                relayPool.closeOnAllRelays(subId)
+            }
+        }
+    }
+
+    // -- Isolated relay feed subscription --
     // -- Isolated relay feed subscription --
 
     private fun subscribeRelayFeed() {
@@ -1398,9 +1493,6 @@ class FeedSubscriptionManager(
         forYouSupplementaryJob?.cancel()
         val gen = ++forYouGeneration
         forYouSupplementaryJob = scope.launch {
-            launch { fetchTrendingForForYou(TrendingMetric.REACTIONS, gen) }
-            launch { fetchTrendingForForYou(TrendingMetric.REPLIES, gen) }
-
             val hashtags = interestRepo.getAllHashtags().toList()
             if (hashtags.isEmpty()) {
                 Log.d("RLC", "[FeedSub] FOR_YOU supplementary: no followed hashtags, skipping hashtag fetch")
@@ -1411,28 +1503,6 @@ class FeedSubscriptionManager(
             hashtags.chunked(HASHTAG_BATCH_SIZE).forEachIndexed { idx, chunk ->
                 launch { fetchHashtagChunkForForYou(chunk, since, gen, idx) }
             }
-        }
-    }
-
-    private suspend fun fetchTrendingForForYou(metric: TrendingMetric, gen: Long) {
-        val url = buildTrendingRelayUrl(metric, TrendingTimeframe.TODAY)
-        val subId = "foryou-trending-${metric.slug}-$gen"
-        val filter = Filter(kinds = FEED_KINDS, limit = 100)
-        val collector = scope.launch {
-            relayPool.relayEvents.collect { re ->
-                if (re.subscriptionId == subId && gen == forYouGeneration) {
-                    eventRepo.addEvent(re.event)
-                    eventRepo.requestProfileIfMissing(re.event.pubkey)
-                }
-            }
-        }
-        try {
-            relayPool.sendToRelayOrEphemeral(url, ClientMessage.req(subId, filter), skipBadCheck = true)
-            subManager.awaitEoseWithTimeout(subId, timeoutMs = 10_000)
-            delay(1_500)
-        } finally {
-            collector.cancel()
-            subManager.closeSubscription(subId)
         }
     }
 
@@ -1458,5 +1528,63 @@ class FeedSubscriptionManager(
             collector.cancel()
             subManager.closeSubscription(subId)
         }
+    }
+
+    /**
+     * MiaLuna stories (kind 1418, plus labeled 20/22 from MiaLuna <= 0.25) of the
+     * account and its follows from the last 24 hours, via their NIP-65 write relays.
+     * Readers filter on `#L = mialuna.story`, as the MiaLuna spec asks. Without an
+     * account there is no rail: strangers' stories are never requested globally.
+     */
+    fun subscribeStories() {
+        val oldSub = storiesSubId
+        storiesGeneration++
+        storiesSubId = "stories-$storiesGeneration"
+        relayPool.closeOnAllRelays(oldSub)
+
+        val authors = (listOfNotNull(pubkeyHex) + contactRepo.getFollowList().map { it.pubkey }).distinct()
+        if (authors.isEmpty()) return
+        val since = System.currentTimeMillis() / 1000L - com.darkwisp.app.nostr.Stories.WINDOW_SECONDS
+        val storyFilter = Filter(
+            kinds = com.darkwisp.app.nostr.Stories.READ_KINDS,
+            bigLTags = listOf(com.darkwisp.app.nostr.Stories.LABEL_NAMESPACE),
+            since = since,
+            limit = 500
+        )
+        // subscribeByAuthors already groups authors per relay and chunks them; calling it
+        // once per batch with the same subId would make each REQ replace the previous one.
+        outboxRouter.subscribeByAuthors(
+            storiesSubId, authors, storyFilter,
+            indexerRelays = getIndexerRelays(), blockedUrls = getExcludedRelayUrls()
+        )
+    }
+
+    /**
+     * One-shot read of [authorPubkey]'s stories for the ring on their profile, whether
+     * or not they are followed. Closed after EOSE so visited profiles leave no REQ open.
+     */
+    fun subscribeAuthorStories(authorPubkey: String) {
+        val since = System.currentTimeMillis() / 1000L - com.darkwisp.app.nostr.Stories.WINDOW_SECONDS
+        val subId = "profile-stories-${authorPubkey.take(8)}"
+        val filter = Filter(
+            kinds = com.darkwisp.app.nostr.Stories.READ_KINDS,
+            bigLTags = listOf(com.darkwisp.app.nostr.Stories.LABEL_NAMESPACE),
+            since = since,
+            limit = 50
+        )
+        val targeted = outboxRouter.subscribeByAuthors(
+            subId, listOf(authorPubkey), filter,
+            indexerRelays = getIndexerRelays(), blockedUrls = getExcludedRelayUrls()
+        )
+        if (targeted.isEmpty()) return
+        scope.launch {
+            subManager.awaitEoseCount(subId, 1, timeoutMs = 8_000)
+            delay(1_500)
+            relayPool.closeOnAllRelays(subId)
+        }
+    }
+
+    fun unsubscribeStories() {
+        relayPool.closeOnAllRelays(storiesSubId)
     }
 }

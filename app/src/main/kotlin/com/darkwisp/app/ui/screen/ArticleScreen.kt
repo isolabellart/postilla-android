@@ -20,10 +20,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Translate
+import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.CircularProgressIndicator
@@ -31,6 +34,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.AssistChip
@@ -50,6 +55,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -59,14 +65,21 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.withLink
 import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.viewinterop.AndroidView
+import io.ratex.RaTeXView
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import coil3.compose.AsyncImage
 import android.widget.Toast
+import android.content.Intent
 import com.darkwisp.app.R
 import com.darkwisp.app.repo.EventRepository
 import com.darkwisp.app.repo.TranslationRepository
@@ -75,13 +88,21 @@ import com.darkwisp.app.repo.TranslationStatus
 import com.darkwisp.app.ui.component.ProfilePicture
 import com.darkwisp.app.nostr.CustomNip
 import com.darkwisp.app.nostr.Nip30
+import com.darkwisp.app.nostr.Nip51
 import com.darkwisp.app.nostr.NostrEvent
 import com.darkwisp.app.nostr.Nip19
+import com.darkwisp.app.nostr.hexToByteArray
 import com.darkwisp.app.nostr.Nip23
+import com.darkwisp.app.nostr.Nip71
 import com.darkwisp.app.ui.component.ActionBar
 import com.darkwisp.app.ui.component.NoteActions
 import com.darkwisp.app.ui.component.PostCard
 import com.darkwisp.app.ui.component.RichContent
+import com.darkwisp.app.ui.component.LaTeXFormula
+import com.darkwisp.app.ui.component.LaTeXFormula
+import com.darkwisp.app.ui.component.InlineVideoPlayerWithFullscreen
+import com.darkwisp.app.ui.component.FullScreenVideoState
+import com.darkwisp.app.ui.component.MediaMeta
 import com.darkwisp.app.ui.component.CollapsedRepliesRow
 import com.darkwisp.app.ui.component.threadConnector
 import com.darkwisp.app.ui.component.threadIndentDp
@@ -174,8 +195,10 @@ fun ArticleScreen(
     val displayContent = if (!showOriginalArticle && bodyTranslationState.status == TranslationStatus.DONE &&
         bodyTranslationState.translatedText.isNotBlank()) bodyTranslationState.translatedText else article?.content.orEmpty()
     val blocks = remember(displayContent) { parseMarkdownBlocks(displayContent) }
+    val addressableVideo = article?.takeIf { Nip71.isAddressableVideoKind(it.kind) }
     val clipboardManager = LocalClipboardManager.current
     val context = LocalContext.current
+    var articleShareMenuExpanded by remember(article?.id) { mutableStateOf(false) }
 
     val articleEmojiMap = remember(article) {
         article?.let { Nip30.parseEmojiTags(it) } ?: emptyMap()
@@ -190,14 +213,14 @@ fun ArticleScreen(
             TopAppBar(
                 title = {
                     Text(
-                        text = displayTitle?.takeIf(String::isNotBlank) ?: if (article?.kind == CustomNip.KIND) "NIP" else "Article",
+                        text = displayTitle?.takeIf(String::isNotBlank) ?: if (article?.kind == CustomNip.KIND) "NIP" else stringResource(R.string.article_draft_label),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.cd_back))
                     }
                 },
                 actions = {
@@ -207,16 +230,59 @@ fun ArticleScreen(
                         }
                     }
                     article?.takeIf { it.kind == Nip23.KIND_LONG_FORM }?.let { shareableArticle ->
-                        IconButton(onClick = {
-                            val address = Nip19.naddrEncode(
-                                dTag = Nip23.dTag(shareableArticle),
-                                authorHex = shareableArticle.pubkey,
-                                kind = shareableArticle.kind
-                            )
-                            clipboardManager.setText(AnnotatedString("nostr:$address"))
-                            Toast.makeText(context, context.getString(R.string.article_address_copied), Toast.LENGTH_SHORT).show()
-                        }) {
-                            Icon(Icons.Filled.Share, contentDescription = stringResource(R.string.article_copy_address))
+                        Box {
+                            IconButton(onClick = { articleShareMenuExpanded = true }) {
+                                Icon(Icons.Filled.Share, contentDescription = stringResource(R.string.article_share))
+                            }
+                            DropdownMenu(expanded = articleShareMenuExpanded, onDismissRequest = { articleShareMenuExpanded = false }) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.article_copy_link)) },
+                                    leadingIcon = { Icon(Icons.Outlined.Link, contentDescription = null) },
+                                    onClick = {
+                                        articleShareMenuExpanded = false
+                                        val address = Nip19.naddrEncode(
+                                            dTag = Nip23.dTag(shareableArticle),
+                                            authorHex = shareableArticle.pubkey,
+                                            kind = shareableArticle.kind
+                                        )
+                                        clipboardManager.setText(AnnotatedString("nostr:" + address))
+                                        Toast.makeText(context, context.getString(R.string.article_address_copied), Toast.LENGTH_SHORT).show()
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.article_share)) },
+                                    leadingIcon = { Icon(Icons.Filled.Share, contentDescription = null) },
+                                    onClick = {
+                                        articleShareMenuExpanded = false
+                                        val address = Nip19.naddrEncode(
+                                            dTag = Nip23.dTag(shareableArticle),
+                                            authorHex = shareableArticle.pubkey,
+                                            kind = shareableArticle.kind
+                                        )
+                                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                            type = "text/plain"
+                                            putExtra(Intent.EXTRA_TEXT, "https://njump.me/" + address)
+                                        }
+                                        context.startActivity(Intent.createChooser(sendIntent, context.getString(R.string.article_share)))
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.article_copy_text)) },
+                                    leadingIcon = { Icon(Icons.Outlined.ContentCopy, contentDescription = null) },
+                                    onClick = {
+                                        articleShareMenuExpanded = false
+                                        val rawTitle = shareableArticle.tags.firstOrNull { it.size >= 2 && it[0] == "title" }?.get(1).orEmpty()
+                                        val rawDescription = shareableArticle.tags.firstOrNull { it.size >= 2 && (it[0] == "summary" || it[0] == "description") }?.get(1).orEmpty()
+                                        val fullText = buildString {
+                                            if (rawTitle.isNotBlank()) append(rawTitle).append("\n\n")
+                                            if (rawDescription.isNotBlank()) append(rawDescription).append("\n\n")
+                                            append(shareableArticle.content)
+                                        }
+                                        clipboardManager.setText(AnnotatedString(fullText))
+                                        Toast.makeText(context, context.getString(R.string.article_copy_text), Toast.LENGTH_SHORT).show()
+                                    }
+                                )
+                            }
                         }
                     }
                 },
@@ -241,18 +307,19 @@ fun ArticleScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "Article not found",
+                        text = stringResource(R.string.postilla_article_not_found),
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
             else -> {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(padding)
-                ) {
+                SelectionContainer {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(padding)
+                    ) {
                     // Header
                     item(key = "header") {
                         Column(modifier = Modifier.padding(horizontal = 16.dp)) {
@@ -398,7 +465,129 @@ fun ArticleScreen(
                         }
                     }
 
+                    if (article?.kind == Nip51.KIND_CURATION_SET) {
+                        val curation = article?.let(Nip51::parseCurationSet)
+                        if (curation != null) {
+                            item(key = "curation-set-summary") {
+                                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                                    curation.image?.let { image ->
+                                        AsyncImage(
+                                            model = image,
+                                            contentDescription = curation.title,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxWidth().height(180.dp).clip(RoundedCornerShape(12.dp))
+                                        )
+                                    }
+                                    Text(curation.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                                    if (curation.description.isNotBlank()) {
+                                        Text(curation.description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                            }
+                            if (curation.entries.isEmpty()) {
+                                item(key = "curation-empty") {
+                                    Text(
+                                        stringResource(R.string.curation_empty_entries),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+                                    )
+                                }
+                            }
+                            items(curation.entries, key = { entry ->
+                                entry.eventId ?: (entry.kind.toString() + ":" + entry.author + ":" + entry.dTag)
+                            }) { entry ->
+                                val nostrAddress = entry.eventId?.let { eventId ->
+                                    Nip19.neventEncode(
+                                        eventId = eventId.hexToByteArray(),
+                                        relays = listOfNotNull(entry.relayHint)
+                                    )
+                                } ?: Nip19.naddrEncode(
+                                    dTag = entry.dTag.orEmpty(),
+                                    authorHex = entry.author.orEmpty(),
+                                    kind = entry.kind,
+                                    relays = listOfNotNull(entry.relayHint)
+                                )
+                                RichContent(
+                                    content = "nostr:" + nostrAddress,
+                                    eventRepo = eventRepo,
+                                    noteActions = noteActions,
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    val emojiPack = article?.takeIf { it.kind == 30030 }?.let { Nip30.parseEmojiSet(it) }
+                    if (emojiPack != null) {
+                        item(key = "emoji-pack-content") {
+                            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                                Text(emojiPack.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    stringResource(R.string.emoji_pack_items_count, emojiPack.emojis.size),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.padding(top = 10.dp)
+                                ) {
+                                    emojiPack.emojis.forEach { emoji ->
+                                        AsyncImage(
+                                            model = emoji.url,
+                                            contentDescription = emoji.shortcode,
+                                            modifier = Modifier.size(40.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    val textlessAddressable = article?.takeIf { event ->
+                        event.kind !in setOf(30023, CustomNip.KIND, Nip51.KIND_CURATION_SET, 30030, 30311) &&
+                            event.content.isBlank()
+                    }
+                    if (textlessAddressable != null) {
+                        item(key = "addressable-event-details") {
+                            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                                Text(stringResource(R.string.postilla_addressable_event_details), style = MaterialTheme.typography.titleSmall)
+                                textlessAddressable.tags.filter { it.size >= 2 }.forEach { tag ->
+                                    Text(
+                                        tag[0] + ": " + tag.drop(1).joinToString(" · "),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(vertical = 2.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (addressableVideo != null) {
+                        item(key = "addressable-video-player") {
+                            val video = Nip71.parseVideoMeta(addressableVideo).firstOrNull()
+                            if (video != null) {
+                                InlineVideoPlayerWithFullscreen(
+                                    meta = MediaMeta(
+                                        url = video.url,
+                                        mime = video.mimeType,
+                                        dimension = video.dim,
+                                        thumbhash = video.thumbhash,
+                                        blurhash = video.blurhash,
+                                        image = video.thumbnailUrl
+                                    ),
+                                    onFullScreen = { positionMs ->
+                                        FullScreenVideoState.enter(video.url, positionMs)
+                                    }
+                                )
+                            }
+                        }
+                    }
+
                     // Markdown blocks
+                    if (addressableVideo == null) {
                     items(blocks.size, key = { "block-$it" }) { index ->
                         val block = blocks[index]
                         when (block) {
@@ -413,10 +602,16 @@ fun ArticleScreen(
                                 noteActions = noteActions,
                                 onProfileClick = onProfileClick
                             )
+                            is MdBlock.ListItem -> ArticleMarkdownListItem(ArticleMarkdownBlock.ListItem(block.ordered, block.number, block.text))
+                            is MdBlock.TaskItem -> ArticleMarkdownTaskItem(ArticleMarkdownBlock.TaskItem(block.checked, block.text))
+                            is MdBlock.Table -> ArticleMarkdownTable(ArticleMarkdownBlock.Table(block.headers, block.rows))
+                            is MdBlock.Footnote -> ArticleMarkdownPreview(markdown = "[^" + block.id + "]: " + block.text, modifier = Modifier.padding(horizontal = 16.dp))
+                            is MdBlock.Math -> ArticleMarkdownPreview(markdown = "\$\$\n" + block.text + "\n\$\$", modifier = Modifier.padding(horizontal = 16.dp))
                             is MdBlock.HorizontalRule -> HorizontalDivider(
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
                             )
                         }
+                    }
                     }
 
                     // Article action bar
@@ -470,7 +665,7 @@ fun ArticleScreen(
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                         ) {
                             Text(
-                                text = "Comments",
+                                text = stringResource(R.string.postilla_article_comments),
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -569,6 +764,7 @@ fun ArticleScreen(
                     }
 
                     item(key = "footer") { Spacer(Modifier.height(32.dp)) }
+                    }
                 }
             }
         }
@@ -580,12 +776,12 @@ fun ArticleScreen(
 @Composable
 private fun ArticleHeading(block: MdBlock.Heading, emojiMap: Map<String, String>) {
     val style = when (block.level) {
-        1 -> MaterialTheme.typography.headlineLarge
-        2 -> MaterialTheme.typography.headlineMedium
-        3 -> MaterialTheme.typography.headlineSmall
-        4 -> MaterialTheme.typography.titleLarge
-        5 -> MaterialTheme.typography.titleMedium
-        else -> MaterialTheme.typography.titleSmall
+        1 -> MaterialTheme.typography.headlineLarge.copy(fontSize = 32.sp, lineHeight = 40.sp, fontWeight = FontWeight.Bold)
+        2 -> MaterialTheme.typography.headlineMedium.copy(fontSize = 28.sp, lineHeight = 36.sp, fontWeight = FontWeight.Bold)
+        3 -> MaterialTheme.typography.headlineSmall.copy(fontSize = 24.sp, lineHeight = 32.sp, fontWeight = FontWeight.SemiBold)
+        4 -> MaterialTheme.typography.titleLarge.copy(fontSize = 21.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold)
+        5 -> MaterialTheme.typography.titleMedium.copy(fontSize = 19.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold)
+        else -> MaterialTheme.typography.titleSmall.copy(fontSize = 17.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold)
     }
     val formatted = formatInlineWithEmoji(block.text, emojiMap)
     Text(
@@ -722,9 +918,10 @@ private fun formatInlineWithEmoji(
     }
 
     val usedEmojis = segments.filterIsInstance<InlineSegment.EmojiSegment>().distinctBy { it.shortcode }
-    val inlineContent: Map<String, InlineTextContent> = if (usedEmojis.isNotEmpty()) {
-        usedEmojis.associate { emoji: InlineSegment.EmojiSegment ->
-            emoji.shortcode to InlineTextContent(
+    val (annotated, inlineContent) = remember(text, linkColor, codeBackground, fontSize, emojiMap) {
+        val contentMap = mutableMapOf<String, InlineTextContent>()
+        usedEmojis.forEach { emoji ->
+            contentMap[emoji.shortcode] = InlineTextContent(
                 placeholder = Placeholder(
                     width = fontSize * 1.5f,
                     height = fontSize * 1.3f,
@@ -738,116 +935,135 @@ private fun formatInlineWithEmoji(
                 )
             }
         }
-    } else emptyMap()
 
-    val annotated = remember(text, linkColor, emojiMap) {
-        buildAnnotatedString {
+        var mathIndex = 0
+        val annotatedText = buildAnnotatedString {
             for (segment in segments) {
                 when (segment) {
                     is InlineSegment.TextSegment -> {
+                        val segmentText = segment.text
                         var i = 0
-                        while (i < segment.text.length) {
+                        while (i < segmentText.length) {
+                            val inlineMath = findInlineMathAt(segmentText, i)
                             when {
-                                text.startsWith("![", i) -> {
-                                    val closeBracket = text.indexOf(']', i + 2)
-                                    val closeParen = if (closeBracket >= 0) text.indexOf(')', closeBracket) else -1
-                                    if (closeBracket >= 0 && closeParen >= 0 && text.getOrNull(closeBracket + 1) == '(') {
+                                segmentText.startsWith("![", i) -> {
+                                    val closeBracket = segmentText.indexOf(']', i + 2)
+                                    val closeParen = if (closeBracket >= 0) segmentText.indexOf(')', closeBracket) else -1
+                                    if (closeBracket >= 0 && closeParen >= 0 && segmentText.getOrNull(closeBracket + 1) == '(') {
                                         i = closeParen + 1
                                     } else {
-                                        append(text[i])
+                                        append(segmentText[i])
                                         i++
                                     }
                                 }
-                                text[i] == '[' -> {
-                                    val closeBracket = text.indexOf(']', i + 1)
+                                segmentText[i] == '[' -> {
+                                    val closeBracket = segmentText.indexOf(']', i + 1)
                                     val openParen = closeBracket + 1
-                                    if (closeBracket > i && openParen < text.length && text[openParen] == '(') {
-                                        val closeParen = text.indexOf(')', openParen)
+                                    if (closeBracket > i && openParen < segmentText.length && segmentText[openParen] == '(') {
+                                        val closeParen = segmentText.indexOf(')', openParen)
                                         if (closeParen > openParen) {
-                                            val linkText = text.substring(i + 1, closeBracket)
-                                            withStyle(SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline)) {
-                                                append(linkText)
+                                            val linkText = segmentText.substring(i + 1, closeBracket)
+                                            val linkUrl = segmentText.substring(openParen + 1, closeParen)
+                                            withLink(LinkAnnotation.Url(linkUrl)) {
+                                                withStyle(SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline)) {
+                                                    append(linkText)
+                                                }
                                             }
                                             i = closeParen + 1
                                         } else {
-                                            append(text[i])
+                                            append(segmentText[i])
                                             i++
                                         }
                                     } else {
-                                        append(text[i])
+                                        append(segmentText[i])
                                         i++
                                     }
                                 }
-                                text.startsWith("***", i) || text.startsWith("___", i) -> {
-                                    val delim = text.substring(i, i + 3)
-                                    val end = text.indexOf(delim, i + 3)
+                                segmentText.startsWith("***", i) || segmentText.startsWith("___", i) -> {
+                                    val delim = segmentText.substring(i, i + 3)
+                                    val end = segmentText.indexOf(delim, i + 3)
                                     if (end > i) {
                                         withStyle(SpanStyle(fontWeight = FontWeight.Bold, fontStyle = FontStyle.Italic)) {
-                                            append(text.substring(i + 3, end))
+                                            append(segmentText.substring(i + 3, end))
                                         }
                                         i = end + 3
                                     } else {
-                                        append(text[i])
+                                        append(segmentText[i])
                                         i++
                                     }
                                 }
-                                text.startsWith("**", i) || text.startsWith("__", i) -> {
-                                    val delim = text.substring(i, i + 2)
-                                    val end = text.indexOf(delim, i + 2)
+                                segmentText.startsWith("**", i) || segmentText.startsWith("__", i) -> {
+                                    val delim = segmentText.substring(i, i + 2)
+                                    val end = segmentText.indexOf(delim, i + 2)
                                     if (end > i) {
                                         withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
-                                            append(text.substring(i + 2, end))
+                                            append(segmentText.substring(i + 2, end))
                                         }
                                         i = end + 2
                                     } else {
-                                        append(text[i])
+                                        append(segmentText[i])
                                         i++
                                     }
                                 }
-                                (text[i] == '*' || text[i] == '_') && i + 1 < text.length && text[i + 1] != ' ' -> {
-                                    val delim = text[i]
-                                    val end = text.indexOf(delim, i + 1)
+                                (segmentText[i] == '*' || segmentText[i] == '_') && i + 1 < segmentText.length && segmentText[i + 1] != ' ' -> {
+                                    val delim = segmentText[i]
+                                    val end = segmentText.indexOf(delim, i + 1)
                                     if (end > i && end > i + 1) {
                                         withStyle(SpanStyle(fontStyle = FontStyle.Italic)) {
-                                            append(text.substring(i + 1, end))
+                                            append(segmentText.substring(i + 1, end))
                                         }
                                         i = end + 1
                                     } else {
-                                        append(text[i])
+                                        append(segmentText[i])
                                         i++
                                     }
                                 }
-                                text[i] == '`' -> {
-                                    val end = text.indexOf('`', i + 1)
+                                segmentText[i] == 96.toChar() -> {
+                                    val end = segmentText.indexOf(96.toChar(), i + 1)
                                     if (end > i) {
                                         withStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = codeBackground)) {
-                                            append(text.substring(i + 1, end))
+                                            append(segmentText.substring(i + 1, end))
                                         }
                                         i = end + 1
                                     } else {
-                                        append(text[i])
+                                        append(segmentText[i])
                                         i++
                                     }
                                 }
-                                text.regionMatches(i, "nostr:", 0, 6, ignoreCase = true) ||
-                                text.regionMatches(i, "nevent1", 0, 7, ignoreCase = true) ||
-                                text.regionMatches(i, "nprofile1", 0, 9, ignoreCase = true) ||
-                                text.regionMatches(i, "naddr1", 0, 6, ignoreCase = true) ||
-                                text.regionMatches(i, "npub1", 0, 5, ignoreCase = true) ||
-                                text.regionMatches(i, "note1", 0, 5, ignoreCase = true) -> {
-                                    val match = nostrInlineRegex.find(text, i)
+                                inlineMath != null -> {
+                                    val key = "__postilla_inline_math_" + mathIndex++ + "__"
+                                    val formulaWidthEm = (inlineMath.formula.length * 0.55f + 1.5f).coerceIn(2.0f, 18.0f)
+                                    contentMap[key] = InlineTextContent(
+                                        placeholder = Placeholder(
+                                            width = fontSize * formulaWidthEm,
+                                            height = fontSize * 1.8f,
+                                            placeholderVerticalAlign = PlaceholderVerticalAlign.Center
+                                        )
+                                    ) {
+                                        ArticleInlineMathFormula(inlineMath.formula)
+                                    }
+                                    appendInlineContent(key, alternateText = inlineMath.formula)
+                                    i = inlineMath.endExclusive
+                                }
+                                segmentText.regionMatches(i, "nostr:", 0, 6, ignoreCase = true) ||
+                                segmentText.regionMatches(i, "nevent1", 0, 7, ignoreCase = true) ||
+                                segmentText.regionMatches(i, "nprofile1", 0, 9, ignoreCase = true) ||
+                                segmentText.regionMatches(i, "naddr1", 0, 6, ignoreCase = true) ||
+                                segmentText.regionMatches(i, "npub1", 0, 5, ignoreCase = true) ||
+                                segmentText.regionMatches(i, "note1", 0, 5, ignoreCase = true) -> {
+                                    val match = nostrInlineRegex.find(segmentText, i)
                                     if (match != null && match.range.first == i) {
                                         withStyle(SpanStyle(color = linkColor)) {
                                             append(shortenNostrEntity(match.value))
                                         }
                                         i = match.range.last + 1
                                     } else {
-                                        append(text[i])
+                                        append(segmentText[i])
                                         i++
                                     }
                                 }
                                 else -> {
-                                    append(text[i])
+                                    append(segmentText[i])
                                     i++
                                 }
                             }
@@ -855,15 +1071,24 @@ private fun formatInlineWithEmoji(
                     }
                     is InlineSegment.EmojiSegment -> {
                         pushStringAnnotation(tag = "emoji", annotation = segment.shortcode)
-                        append(":${segment.shortcode}:")
+                        append(":" + segment.shortcode + ":")
                         pop()
                     }
                 }
             }
         }
+        annotatedText to contentMap
     }
 
     return FormattedInline(annotated, inlineContent)
+}
+
+@Composable
+private fun ArticleInlineMathFormula(formula: String) {
+    LaTeXFormula(
+        formula = formula, displayMode = false, fontSize = 16.sp,
+        formulaColor = MaterialTheme.colorScheme.onSurface, modifier = Modifier.fillMaxSize()
+    )
 }
 
 private sealed interface InlineSegment {
@@ -899,6 +1124,11 @@ private sealed interface MdBlock {
     data class Image(val url: String, val alt: String?) : MdBlock
     data class CodeBlock(val code: String, val language: String?) : MdBlock
     data class BlockQuote(val text: String) : MdBlock
+    data class ListItem(val ordered: Boolean, val number: Int?, val text: String) : MdBlock
+    data class TaskItem(val checked: Boolean, val text: String) : MdBlock
+    data class Table(val headers: List<String>, val rows: List<List<String>>) : MdBlock
+    data class Footnote(val id: String, val text: String) : MdBlock
+    data class Math(val text: String) : MdBlock
     data object HorizontalRule : MdBlock
     data class NostrEmbed(val content: String) : MdBlock
 }
@@ -917,102 +1147,23 @@ private fun shortenNostrEntity(entity: String): String {
     }
 }
 
-private fun parseMarkdownBlocks(content: String): List<MdBlock> {
-    val blocks = mutableListOf<MdBlock>()
-    val lines = content.lines()
-    var i = 0
-
-    while (i < lines.size) {
-        val line = lines[i]
-        val trimmed = line.trim()
-
-        when {
-            // Empty line — skip
-            trimmed.isEmpty() -> i++
-
-            // Fenced code block
-            trimmed.startsWith("```") -> {
-                val language = trimmed.removePrefix("```").trim().ifEmpty { null }
-                val codeLines = mutableListOf<String>()
-                i++
-                while (i < lines.size && !lines[i].trim().startsWith("```")) {
-                    codeLines.add(lines[i])
-                    i++
-                }
-                if (i < lines.size) i++ // skip closing ```
-                blocks.add(MdBlock.CodeBlock(codeLines.joinToString("\n"), language))
-            }
-
-            // Heading
-            trimmed.startsWith("#") -> {
-                val level = trimmed.takeWhile { it == '#' }.length.coerceAtMost(6)
-                val text = trimmed.drop(level).trimStart()
-                blocks.add(MdBlock.Heading(level, text))
-                i++
-            }
-
-            // Horizontal rule
-            trimmed.matches(Regex("""^[-*_]{3,}\s*$""")) -> {
-                blocks.add(MdBlock.HorizontalRule)
-                i++
-            }
-
-            // Standalone image
-            imageLineRegex.matches(trimmed) -> {
-                val match = imageLineRegex.matchEntire(trimmed)!!
-                blocks.add(MdBlock.Image(url = match.groupValues[2], alt = match.groupValues[1].ifEmpty { null }))
-                i++
-            }
-
-            // Standalone nostr entity (nevent, nprofile, naddr, note, npub)
-            nostrEntityLineRegex.matches(trimmed) -> {
-                val entity = trimmed
-                val normalized = if (!entity.startsWith("nostr:", ignoreCase = true)) "nostr:$entity" else entity
-                blocks.add(MdBlock.NostrEmbed(normalized))
-                i++
-            }
-
-            // Block quote
-            trimmed.startsWith(">") -> {
-                val quoteLines = mutableListOf<String>()
-                while (i < lines.size && lines[i].trim().let { it.startsWith(">") || (it.isNotEmpty() && quoteLines.isNotEmpty()) }) {
-                    quoteLines.add(lines[i].trim().removePrefix(">").trimStart())
-                    i++
-                }
-                blocks.add(MdBlock.BlockQuote(quoteLines.joinToString(" ")))
-            }
-
-            // Paragraph (collect consecutive non-empty lines)
-            else -> {
-                val paraLines = mutableListOf<String>()
-                while (i < lines.size) {
-                    val l = lines[i].trim()
-                    if (l.isEmpty() || l.startsWith("#") || l.startsWith("```") ||
-                        l.startsWith(">") || l.matches(Regex("""^[-*_]{3,}\s*$"""))
-                    ) break
-                    // If this line is a standalone image or nostr entity, break so it's handled as its own block
-                    if (imageLineRegex.matches(l)) break
-                    if (nostrEntityLineRegex.matches(l)) break
-                    paraLines.add(l)
-                    i++
-                }
-                if (paraLines.isNotEmpty()) {
-                    val text = paraLines.joinToString(" ")
-                    // Extract any inline images from the paragraph text
-                    val inlineImages = Regex("""!\[([^\]]*)]\((\S+?)(?:\s+"[^"]*")?\)""").findAll(text)
-                    val cleanedText = text.replace(Regex("""!\[([^\]]*)]\((\S+?)(?:\s+"[^"]*")?\)"""), "").trim()
-                    if (cleanedText.isNotEmpty()) {
-                        blocks.add(MdBlock.Paragraph(cleanedText))
-                    }
-                    for (img in inlineImages) {
-                        blocks.add(MdBlock.Image(url = img.groupValues[2], alt = img.groupValues[1].ifEmpty { null }))
-                    }
-                }
-            }
+private fun parseMarkdownBlocks(content: String): List<MdBlock> =
+    parseArticleMarkdown(content).map { block ->
+        when (block) {
+            is ArticleMarkdownBlock.Heading -> MdBlock.Heading(block.level, block.text)
+            is ArticleMarkdownBlock.Paragraph -> MdBlock.Paragraph(block.text)
+            is ArticleMarkdownBlock.Image -> MdBlock.Image(block.url, block.alt)
+            is ArticleMarkdownBlock.Code -> MdBlock.CodeBlock(block.text, block.language)
+            is ArticleMarkdownBlock.Quote -> MdBlock.BlockQuote(block.text)
+            is ArticleMarkdownBlock.ListItem -> MdBlock.ListItem(block.ordered, block.number, block.text)
+            is ArticleMarkdownBlock.TaskItem -> MdBlock.TaskItem(block.checked, block.text)
+            is ArticleMarkdownBlock.Table -> MdBlock.Table(block.headers, block.rows)
+            is ArticleMarkdownBlock.NostrEmbed -> MdBlock.NostrEmbed(block.address)
+            is ArticleMarkdownBlock.Footnote -> MdBlock.Footnote(block.id, block.text)
+            is ArticleMarkdownBlock.Math -> MdBlock.Math(block.text)
+            ArticleMarkdownBlock.Divider -> MdBlock.HorizontalRule
         }
     }
-    return blocks
-}
 
 private fun formatArticleDate(epoch: Long): String {
     return java.text.SimpleDateFormat("MMM d, yyyy", java.util.Locale.US)

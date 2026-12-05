@@ -87,6 +87,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.asImageBitmap
 import com.darkwisp.app.R
 import com.darkwisp.app.nostr.DmMessage
+import com.darkwisp.app.nostr.DmProtocol
 import com.darkwisp.app.ui.screen.GroupChatHorizontalChipStrip
 import com.darkwisp.app.nostr.DmReaction
 import com.darkwisp.app.nostr.EncryptedMedia
@@ -188,6 +189,7 @@ fun DmBubble(
                 )
                 .offset { IntOffset(animatedSwipe.roundToInt(), 0) }
                 .draggable(
+                    enabled = true,
                     orientation = Orientation.Horizontal,
                     state = rememberDraggableState { delta ->
                         val newOffset = (swipeOffsetPx + delta).coerceIn(0f, swipeThresholdPx * 1.3f)
@@ -542,7 +544,6 @@ fun DmBubble(
                         }
                     }
                 }
-
                 // Actions panel
                 Column(
                     verticalArrangement = Arrangement.spacedBy(4.dp)

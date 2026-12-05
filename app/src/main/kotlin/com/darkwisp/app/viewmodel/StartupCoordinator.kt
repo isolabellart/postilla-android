@@ -5,6 +5,7 @@ import com.darkwisp.app.nostr.Blossom
 import com.darkwisp.app.nostr.ClientMessage
 import com.darkwisp.app.nostr.Filter
 import com.darkwisp.app.nostr.Nip22
+import com.darkwisp.app.nostr.Nip04DmRouting
 import com.darkwisp.app.nostr.Nip30
 import com.darkwisp.app.nostr.Nip51
 import com.darkwisp.app.nostr.Nip99
@@ -36,6 +37,7 @@ import com.darkwisp.app.repo.MetadataFetcher
 import com.darkwisp.app.repo.MuteRepository
 import com.darkwisp.app.repo.Nip05Repository
 import com.darkwisp.app.repo.NotificationRepository
+import com.darkwisp.app.repo.NotificationServiceController
 import com.darkwisp.app.repo.NwcRepository
 import com.darkwisp.app.repo.SparkRepository
 import com.darkwisp.app.repo.WalletModeRepository
@@ -109,6 +111,7 @@ class StartupCoordinator(
     private val walletModeRepo: WalletModeRepository,
     private val dmRepo: DmRepository,
     private val liveStreamRepo: LiveStreamRepository?,
+    private val storyRepo: com.darkwisp.app.repo.StoryRepository?,
     private val zapPrefs: ZapPreferences,
     private val lifecycleManager: RelayLifecycleManager,
     private val eventRouter: EventRouter,
@@ -118,7 +121,9 @@ class StartupCoordinator(
     private val getUserPubkey: () -> String?,
     private val registerAuthSigner: () -> Unit,
     private val fetchEmojiSets: () -> Unit,
-    private val getSigner: () -> NostrSigner?
+    private val getSigner: () -> NostrSigner?,
+    private val isNip04Enabled: () -> Boolean = { true },
+    private val onDmRelaysChanged: (String, List<String>) -> Unit = { _, _ -> }
 ) {
     private var eventProcessingJob: Job? = null
     private var metadataSweepJob: Job? = null
@@ -343,6 +348,7 @@ class StartupCoordinator(
         healthTracker.reload(newPubkey)
         extendedNetworkRepo.reload(newPubkey)
         customEmojiRepo.reload(newPubkey)
+        storyRepo?.reload(newPubkey)
         zapPrefs.reload(newPubkey)
     }
 
@@ -491,13 +497,26 @@ class StartupCoordinator(
             }
         }
 
-        // Periodic ephemeral relay cleanup + seen event trimming
+        // Periodic ephemeral relay cleanup + seen event trimming + expired story purge/cleanup
         ephemeralCleanupJob = scope.launch {
+            var tick = 0
             while (true) {
                 delay(60_000)
+                tick++
                 relayPool.cleanupEphemeralRelays()
                 eventRepo.trimSeenEvents()
                 relayHintStore.flush()
+                storyRepo?.purgeExpired()
+                if (tick == 1 || tick % 10 == 0) {
+                    storyRepo?.runExpiredCleanup(
+                        askSigner = false,
+                        activeSigner = getSigner(),
+                        keyRepo = keyRepo,
+                        relayPool = relayPool,
+                        outboxRouter = outboxRouter,
+                        blossomRepo = blossomRepo
+                    )
+                }
             }
         }
 
@@ -577,8 +596,8 @@ class StartupCoordinator(
                 val myPubkey = getUserPubkey() ?: return@collect
                 val dmRelayUrls = relayPool.getDmRelayUrls()
                 if (relayUrl in dmRelayUrls || relayUrl in relayPool.getRelayUrls()) {
-                    val dmFilter = Filter(kinds = listOf(1059), pTags = listOf(myPubkey))
-                    relayPool.sendToRelay(relayUrl, ClientMessage.req("dms", dmFilter))
+                    val dmFilters = Nip04DmRouting.subscriptionFilters(myPubkey, isNip04Enabled())
+                    relayPool.sendToRelay(relayUrl, ClientMessage.req("dms", dmFilters))
                 }
             }
         }
@@ -899,8 +918,10 @@ class StartupCoordinator(
     private suspend fun applyDefaultDmRelaysIfEmpty(myPubkey: String) {
         // Fast path: already have DM relays from local storage (previous session) or
         // from EventRouter processing the self-data response.
-        if (keyRepo.getDmRelays().isNotEmpty()) {
-            Log.d("StartupCoord", "DM relays already set: ${keyRepo.getDmRelays()}")
+        val cachedDmRelays = keyRepo.getDmRelays()
+        if (cachedDmRelays.isNotEmpty()) {
+            Log.d("StartupCoord", "DM relays already set: $cachedDmRelays")
+            onDmRelaysChanged(myPubkey, cachedDmRelays)
             return
         }
 
@@ -939,6 +960,7 @@ class StartupCoordinator(
         val defaults = RelayConfig.DEFAULT_DM_RELAYS
         keyRepo.saveDmRelays(defaults)
         relayPool.updateDmRelays(defaults)
+        onDmRelaysChanged(myPubkey, defaults)
         Log.d("StartupCoord", "Applied default DM relays: $defaults")
 
         // Publish kind 10050 so other clients and relays know our DM relays
@@ -966,7 +988,9 @@ class StartupCoordinator(
         // NIP-17 gift wraps use randomized timestamps (up to 2 days in the past), making
         // a `since` filter unreliable — it would silently drop DMs from older conversations
         // and suppress the unread badge. DMs are low-volume; fetch without restriction.
-        val dmReqMsg = ClientMessage.req("dms", Filter(kinds = listOf(1059), pTags = listOf(myPubkey)))
+        // Fetch both incoming and outgoing kind-4 events when NIP-04 is enabled.
+        val dmFilters = Nip04DmRouting.subscriptionFilters(myPubkey, isNip04Enabled())
+        val dmReqMsg = ClientMessage.req("dms", dmFilters)
         relayPool.sendToAll(dmReqMsg)
         relayPool.sendToDmRelays(dmReqMsg)
         scope.launch {

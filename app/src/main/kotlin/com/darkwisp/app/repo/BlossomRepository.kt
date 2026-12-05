@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.encodeToString
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -47,10 +48,13 @@ class BlossomRepository(private val context: Context, pubkeyHex: String? = null)
         saveBlossomServers(urls)
     }
 
+    /**
+     * Persists the exact list, including an intentionally empty one received from kind:10063.
+     * First-run defaults are applied only when this preference has never been stored.
+     */
     fun saveBlossomServers(urls: List<String>) {
-        val list = urls.ifEmpty { listOf(Blossom.DEFAULT_SERVER) }
-        prefs.edit().putString("blossom_servers", json.encodeToString(list)).apply()
-        _servers.value = list
+        prefs.edit().putString("blossom_servers", json.encodeToString(urls)).apply()
+        _servers.value = urls
     }
 
     // In-memory reset only. `prefs` is shared with KeyRepository
@@ -58,7 +62,7 @@ class BlossomRepository(private val context: Context, pubkeyHex: String? = null)
     // `local_relay`, `relays`, `dm_relays`, etc. `reload(newPubkey)` below
     // repoints to the new account's file.
     fun clear() {
-        _servers.value = listOf(Blossom.DEFAULT_SERVER)
+        _servers.value = Blossom.DEFAULT_SERVERS
     }
 
     fun reload(pubkeyHex: String?) {
@@ -74,12 +78,11 @@ class BlossomRepository(private val context: Context, pubkeyHex: String? = null)
     }
 
     private fun loadServers(): List<String> {
-        val str = prefs.getString("blossom_servers", null) ?: return listOf(Blossom.DEFAULT_SERVER)
+        val str = prefs.getString("blossom_servers", null) ?: return Blossom.DEFAULT_SERVERS
         return try {
-            val list = json.decodeFromString<List<String>>(str)
-            list.ifEmpty { listOf(Blossom.DEFAULT_SERVER) }
+            json.decodeFromString<List<String>>(str)
         } catch (_: Exception) {
-            listOf(Blossom.DEFAULT_SERVER)
+            Blossom.DEFAULT_SERVERS
         }
     }
 
@@ -271,6 +274,50 @@ class BlossomRepository(private val context: Context, pubkeyHex: String? = null)
             return urlField
         }
         throw Exception("Upload failed: ${response.code} ${response.message}")
+    }
+
+
+    suspend fun deleteBlob(
+        serverBaseUrl: String,
+        sha256Hex: String,
+        signer: NostrSigner? = null
+    ): Boolean = withContext(Dispatchers.IO) {
+        val normalizedServer = serverBaseUrl.trim().trimEnd('/')
+        val parsedServer = normalizedServer.toHttpUrlOrNull() ?: return@withContext false
+        if (!parsedServer.isHttps ||
+            parsedServer.host.isBlank() ||
+            parsedServer.username.isNotEmpty() ||
+            parsedServer.password.isNotEmpty() ||
+            com.darkwisp.app.nostr.Stories.isLocalOrPrivateHost(parsedServer.host)
+        ) return@withContext false
+        val normalizedHash = sha256Hex.lowercase()
+        if (!Regex("^[0-9a-f]{64}$").matches(normalizedHash)) return@withContext false
+        val authHeader = if (signer != null) {
+            Blossom.createDeleteAuth(signer, normalizedHash)
+        } else {
+            val keypair = keyRepo.getKeypair() ?: return@withContext false
+            Blossom.createDeleteAuth(keypair.privkey, keypair.pubkey, normalizedHash)
+        }
+        val request = Request.Builder()
+            .url("$normalizedServer/$normalizedHash")
+            .delete()
+            .header("Authorization", authHeader)
+            .build()
+        val deletionClient = com.darkwisp.app.relay.HttpClientFactory.createHttpClient(
+            connectTimeoutSeconds = 30,
+            readTimeoutSeconds = 60,
+            writeTimeoutSeconds = 60,
+            followRedirects = false
+        )
+        try {
+            runCatching {
+                deletionClient.newCall(request).execute().use { response ->
+                    response.isSuccessful || response.code == 404
+                }
+            }.getOrDefault(false)
+        } finally {
+            com.darkwisp.app.relay.HttpClientFactory.safeShutdownClient(deletionClient)
+        }
     }
 
     companion object {

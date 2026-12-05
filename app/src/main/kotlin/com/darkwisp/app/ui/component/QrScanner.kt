@@ -3,6 +3,8 @@ package com.darkwisp.app.ui.component
 import android.Manifest
 import android.content.pm.PackageManager
 import android.util.Log
+import android.os.Handler
+import android.os.Looper
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
@@ -28,6 +30,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,10 +45,16 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import com.google.mlkit.vision.barcode.BarcodeScanning
-import com.google.mlkit.vision.barcode.BarcodeScannerOptions
-import com.google.mlkit.vision.barcode.common.Barcode
-import com.google.mlkit.vision.common.InputImage
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.BinaryBitmap
+import com.google.zxing.DecodeHintType
+import com.google.zxing.MultiFormatReader
+import com.google.zxing.NotFoundException
+import com.google.zxing.PlanarYUVLuminanceSource
+import com.google.zxing.common.HybridBinarizer
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Reusable QR code scanner. Requests camera permission, shows a CameraX preview
@@ -61,12 +70,22 @@ fun QrScanner(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var hasCameraPermission by remember { mutableStateOf(false) }
-    var scanned by remember { mutableStateOf(false) }
+    val scanned = remember { AtomicBoolean(false) }
+    val cameraExecutor = remember { Executors.newSingleThreadExecutor() }
+    val cameraProviderRef = remember { AtomicReference<ProcessCameraProvider?>(null) }
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         hasCameraPermission = granted
+    }
+
+    DisposableEffect(cameraExecutor) {
+        onDispose {
+            cameraProviderRef.getAndSet(null)?.unbindAll()
+            cameraExecutor.shutdown()
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -124,35 +143,62 @@ fun QrScanner(
                         val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
                         cameraProviderFuture.addListener({
                             val cameraProvider = cameraProviderFuture.get()
+                            cameraProviderRef.set(cameraProvider)
                             val preview = Preview.Builder().build().also {
                                 it.surfaceProvider = previewView.surfaceProvider
                             }
 
-                            val options = BarcodeScannerOptions.Builder()
-                                .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
-                                .build()
-                            val scanner = BarcodeScanning.getClient(options)
-
                             val analysis = ImageAnalysis.Builder()
                                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                                 .build()
-                            analysis.setAnalyzer(ContextCompat.getMainExecutor(ctx)) { imageProxy ->
-                                @androidx.camera.core.ExperimentalGetImage
-                                val mediaImage = imageProxy.image
-                                if (mediaImage != null && !scanned) {
-                                    val inputImage = InputImage.fromMediaImage(
-                                        mediaImage, imageProxy.imageInfo.rotationDegrees
-                                    )
-                                    scanner.process(inputImage)
-                                        .addOnSuccessListener { barcodes ->
-                                            val value = barcodes.firstOrNull()?.rawValue
-                                            if (value != null && !scanned) {
-                                                scanned = true
-                                                onResult(value)
+                            analysis.setAnalyzer(cameraExecutor) { imageProxy ->
+                                try {
+                                    if (!scanned.get()) {
+                                        val plane = imageProxy.planes.firstOrNull()
+                                        if (plane != null) {
+                                            val width = imageProxy.width
+                                            val height = imageProxy.height
+                                            val buffer = plane.buffer.duplicate()
+                                            val rowStride = plane.rowStride
+                                            val pixelStride = plane.pixelStride
+                                            val basePosition = buffer.position()
+                                            val bytes = ByteArray(width * height)
+                                            for (row in 0 until height) {
+                                                for (col in 0 until width) {
+                                                    bytes[row * width + col] =
+                                                        buffer.get(basePosition + row * rowStride + col * pixelStride)
+                                                }
+                                            }
+                                            val hints = mapOf(
+                                                DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE),
+                                                DecodeHintType.TRY_HARDER to true
+                                            )
+                                            val source = PlanarYUVLuminanceSource(
+                                                bytes, width, height, 0, 0, width, height, false
+                                            )
+                                            val reader = MultiFormatReader().apply { setHints(hints) }
+                                            val decoded = try {
+                                                reader.decodeWithState(BinaryBitmap(HybridBinarizer(source))).text
+                                            } catch (_: NotFoundException) {
+                                                try {
+                                                    reader.reset()
+                                                    reader.decodeWithState(
+                                                        BinaryBitmap(HybridBinarizer(source.rotateCounterClockwise()))
+                                                    ).text
+                                                } catch (_: NotFoundException) {
+                                                    null
+                                                }
+                                            } finally {
+                                                reader.reset()
+                                            }
+                                            if (!decoded.isNullOrBlank() && scanned.compareAndSet(false, true)) {
+                                                mainHandler.post { onResult(decoded) }
                                             }
                                         }
-                                        .addOnCompleteListener { imageProxy.close() }
-                                } else {
+                                    }
+                                } catch (e: Exception) {
+                                    Log.d("QrScanner", "ZXing frame decode skipped", e)
+                                } finally {
                                     imageProxy.close()
                                 }
                             }

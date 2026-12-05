@@ -7,6 +7,7 @@ import com.darkwisp.app.nostr.Filter
 import com.darkwisp.app.nostr.Nip09
 import com.darkwisp.app.nostr.Nip10
 import com.darkwisp.app.nostr.Nip22
+import com.darkwisp.app.nostr.Nip71
 import com.darkwisp.app.nostr.NostrEvent
 import com.darkwisp.app.relay.OutboxRouter
 import com.darkwisp.app.relay.RelayPool
@@ -15,6 +16,7 @@ import com.darkwisp.app.ml.NSpamClassifier
 import com.darkwisp.app.ml.NoteInput
 import com.darkwisp.app.repo.ContactRepository
 import com.darkwisp.app.repo.EventRepository
+import com.darkwisp.app.repo.ExtendedNetworkCache
 import com.darkwisp.app.repo.MetadataFetcher
 import com.darkwisp.app.repo.MuteRepository
 import com.darkwisp.app.repo.RelayHintStore
@@ -29,8 +31,26 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+internal fun filterVisibleThreadEvents(
+    events: Iterable<NostrEvent>,
+    anchorEventIds: Set<String> = emptySet(),
+    isVisibleToUser: (NostrEvent) -> Boolean
+): List<NostrEvent> =
+    events.filter { event ->
+        // Keep the conversation root and the exact note the user opened as
+        // structural/navigation anchors. Other thread events still obey the
+        // active block, mute, deletion and Web of Trust visibility policy.
+        event.id in anchorEventIds || isVisibleToUser(event)
+    }
+
+internal fun shouldApplyThreadSpamFilter(event: NostrEvent, seedEventId: String?): Boolean =
+    event.id != seedEventId
 
 class ThreadViewModel : ViewModel() {
     private val _rootEvent = MutableStateFlow<NostrEvent?>(null)
@@ -137,22 +157,43 @@ class ThreadViewModel : ViewModel() {
         spamClassifier: NSpamClassifier? = null,
         spamAuthorCache: SpamAuthorCache? = null,
         safetyPrefs: SafetyPreferences? = null,
-        contactRepo: ContactRepository? = null
+        contactRepo: ContactRepository? = null,
+        focusEventId: String? = null
     ) {
         seedEventId = eventId
+        scrollTargetId = null
         this.muteRepo = muteRepo
         this.spamClassifier = spamClassifier
         this.spamAuthorCache = spamAuthorCache
         this.safetyPrefs = safetyPrefs
         this.contactRepo = contactRepo
         this.eventRepoRef = eventRepo
-        // Reactively rebuild thread when blocked users change (e.g. blocking mid-thread)
+        // Rebuild when any visibility input changes, not only when an author is blocked.
         muteObserverJob?.cancel()
-        muteObserverJob = muteRepo?.let { repo ->
-            viewModelScope.launch {
-                repo.blockedPubkeys.collect { scheduleRebuild() }
-            }
-        }
+        val effectiveMuteRepo = muteRepo ?: eventRepo.muteRepo
+        val blockedPubkeys = effectiveMuteRepo?.blockedPubkeys ?: flowOf<Set<String>>(emptySet())
+        val mutedWords = effectiveMuteRepo?.mutedWords ?: flowOf<Set<String>>(emptySet())
+        val mutedThreads = effectiveMuteRepo?.mutedThreads ?: flowOf<Set<String>>(emptySet())
+        val activeSafetyPrefs = safetyPrefs ?: eventRepo.safetyPrefs
+        val wotEnabled = activeSafetyPrefs?.wotFilterEnabled ?: flowOf(false)
+        val spamEnabled = activeSafetyPrefs?.spamFilterEnabled ?: flowOf(false)
+        val spamSafelist = activeSafetyPrefs?.spamSafelist ?: flowOf<Set<String>>(emptySet())
+        val networkSnapshot = eventRepo.extendedNetworkRepo?.cachedNetwork
+            ?: flowOf<ExtendedNetworkCache?>(null)
+        val moderationInputs = combine(
+            blockedPubkeys,
+            mutedWords,
+            mutedThreads,
+            wotEnabled,
+            spamEnabled
+        ) { _, _, _, _, _ -> Unit }
+        val graphAndSafelistInputs = combine(
+            spamSafelist,
+            networkSnapshot
+        ) { _, _ -> Unit }
+        muteObserverJob = combine(moderationInputs, graphAndSafelistInputs) { _, _ ->
+            scheduleRebuild()
+        }.launchIn(viewModelScope)
         this.relayPoolRef = relayPool
         this.topRelayUrls = topRelayUrls
         this.relayListRepoRef = relayListRepo
@@ -162,13 +203,28 @@ class ThreadViewModel : ViewModel() {
         // Resolve root from cached event (we clicked on it, so it's in cache)
         val cached = eventRepo.getEvent(eventId)
         if (cached != null) {
-            val resolvedRoot = Nip10.getRootId(cached) ?: Nip10.getReplyTarget(cached) ?: eventId
+            // NIP-22 replies to addressable videos carry the root coordinate in A/a,
+            // not necessarily the root event ID in an e/E tag.
+            val addressableRoot = Nip22.addressableRootCoordinate(cached)?.let { coordinate ->
+                val parts = coordinate.split(":", limit = 3)
+                val kind = parts.getOrNull(0)?.toIntOrNull()
+                if (parts.size == 3 && kind != null && Nip71.isAddressableVideoKind(kind)) {
+                    eventRepo.findAddressableEvent(kind, parts[1], parts[2])
+                } else {
+                    null
+                }
+            }
+            val resolvedRoot = Nip10.getRootId(cached)
+                ?: addressableRoot?.id
+                ?: Nip10.getReplyTarget(cached)
+                ?: eventId
             rootId = resolvedRoot
-            scrollTargetId = if (resolvedRoot != eventId) eventId else null
+            scrollTargetId = focusEventId?.takeIf { it != resolvedRoot }
+                ?: if (resolvedRoot != eventId) eventId else null
             threadEvents[cached.id] = cached
 
             if (resolvedRoot != eventId) {
-                val cachedRoot = eventRepo.getEvent(resolvedRoot)
+                val cachedRoot = addressableRoot ?: eventRepo.getEvent(resolvedRoot)
                 if (cachedRoot != null) {
                     _rootEvent.value = cachedRoot
                     threadEvents[cachedRoot.id] = cachedRoot
@@ -178,6 +234,7 @@ class ThreadViewModel : ViewModel() {
             }
         } else {
             rootId = eventId
+            scrollTargetId = focusEventId?.takeIf { it != eventId }
         }
 
         // Seed from cache: BFS walks nested replies (getCachedThreadEvents already filters deletions)
@@ -220,7 +277,11 @@ class ThreadViewModel : ViewModel() {
                 // Admit NIP-22 comments (kind 1111). Clients increasingly reply with
                 // comments rather than kind 1, so a kind-1-only gate shows those
                 // threads as empty — every reply on some notes is a 1111.
-                if (event.kind != 1 && event.kind != Nip22.KIND_COMMENT) return@collect
+                val isAddressableVideoRoot =
+                    event.id == rootId && Nip71.isAddressableVideoKind(event.kind)
+                if (event.kind != 1 && event.kind != Nip22.KIND_COMMENT && !isAddressableVideoRoot) {
+                    return@collect
+                }
 
                 // Silently drop events the user has already deleted on some other client/session.
                 if (eventRepo.deletedEventsRepo?.isDeleted(event.id) == true) return@collect
@@ -233,7 +294,15 @@ class ThreadViewModel : ViewModel() {
                 // Validate: event must reference the thread root (some relays ignore eTags filter).
                 // NIP-22 replies-to-comments point at the root only via uppercase E
                 // scope — lowercase e names the parent comment — so accept either.
-                if (event.id != rootId && !Nip22.referencesRoot(event, rootId)) {
+                val addressableRoot = _rootEvent.value
+                    ?.takeIf { Nip71.isAddressableVideoKind(it.kind) }
+                    ?.let(Nip22::addressableRootTag)
+                val referencesAddressableVideo = addressableRoot != null &&
+                    Nip22.getAddressableRootTag(event) == addressableRoot
+                if (event.id != rootId &&
+                    !Nip22.referencesRoot(event, rootId) &&
+                    !referencesAddressableVideo
+                ) {
                     return@collect
                 }
 
@@ -278,7 +347,11 @@ class ThreadViewModel : ViewModel() {
             // Phase 1: Fetch root if not cached
             val needsFetchRoot = _rootEvent.value == null || _rootEvent.value?.id != rootId
             if (needsFetchRoot) {
-                relayPool.sendToAll(ClientMessage.req("thread-root", Filter(ids = listOf(rootId))))
+                val rootRequest = ClientMessage.req("thread-root", Filter(ids = listOf(rootId)))
+                relayPool.sendToAll(rootRequest)
+                for (url in topRelayUrls.distinct().take(8)) {
+                    relayPool.sendToRelayOrEphemeral(url, rootRequest)
+                }
                 subManager.awaitEoseWithTimeout("thread-root", 5_000)
             }
 
@@ -289,10 +362,19 @@ class ThreadViewModel : ViewModel() {
             // top-level 1111s); uppercase #E catches nested NIP-22 comment replies
             // whose lowercase e points at the parent comment, not the root.
             // They must be separate filters — one object would AND the conditions.
-            val repliesFilters = listOf(
-                Filter(kinds = listOf(1, 5, Nip22.KIND_COMMENT), eTags = listOf(rootId)),
-                Filter(kinds = listOf(Nip22.KIND_COMMENT), bigETags = listOf(rootId))
-            )
+            val repliesFilters = if (
+                rootEvent != null && Nip71.isAddressableVideoKind(rootEvent.kind)
+            ) {
+                Nip22.addressableRootCommentFilters(
+                    Nip22.addressableRootTag(rootEvent),
+                    rootId
+                ) + Filter(kinds = listOf(5), eTags = listOf(rootId))
+            } else {
+                listOf(
+                    Filter(kinds = listOf(1, 5, Nip22.KIND_COMMENT), eTags = listOf(rootId)),
+                    Filter(kinds = listOf(Nip22.KIND_COMMENT), bigETags = listOf(rootId))
+                )
+            }
             if (rootEvent != null) {
                 outboxRouter.subscribeToUserReadRelays(
                     "thread-replies", rootEvent.pubkey, repliesFilters
@@ -470,16 +552,35 @@ class ThreadViewModel : ViewModel() {
         val spamEvents = mutableListOf<NostrEvent>()
         val pubkeysToScore = mutableSetOf<String>()
 
-        val deletedRepo = eventRepoRef?.deletedEventsRepo
-        for (event in threadEvents.values) {
+        val threadAnchorIds = buildSet {
+            if (rootId.isNotBlank()) add(rootId)
+            seedEventId?.let { add(it) }
+        }
+        val visibleEvents = filterVisibleThreadEvents(
+            events = threadEvents.values,
+            anchorEventIds = threadAnchorIds
+        ) { event ->
+            eventRepoRef?.isEventVisibleToUser(event) != false
+        }
+        val root = visibleEvents.firstOrNull { it.id == rootId }
+        if (root == null) {
+            _rootEvent.value = null
+            _flatThread.value = emptyList()
+            _spamThread.value = emptyList()
+            return
+        }
+        _rootEvent.value = root
+
+        for (event in visibleEvents) {
             if (event.id == rootId) continue
-            if (deletedRepo?.isDeleted(event.id) == true) continue
-            if (muteRepo?.isBlocked(event.pubkey) == true) continue
             if (Nip10.isStandaloneQuote(event)) continue
 
+            // Explicitly opened notification events remain visible even if NSpam
+            // would otherwise move them out of the conversation into the spam tray.
+            val applySpamFilter = shouldApplyThreadSpamFilter(event, seedEventId)
             val noteCount = eventRepoRef?.getCachedEventsByAuthor(event.pubkey, 1, 10)?.size ?: 0
             val cached = spamAuthorCache?.get(event.pubkey, noteCount)
-            if (shouldHideSpamAuthor(
+            if (applySpamFilter && shouldHideSpamAuthor(
                     pubkey = event.pubkey,
                     currentUserPubkey = currentUserPubkey,
                     isFollowing = contactRepo?.isFollowing(event.pubkey) == true,
@@ -491,7 +592,7 @@ class ThreadViewModel : ViewModel() {
                 spamEvents.add(event)
                 continue
             }
-            if (spamEnabled && spamClassifier != null &&
+            if (applySpamFilter && spamEnabled && spamClassifier != null &&
                 event.pubkey != currentUserPubkey &&
                 contactRepo?.isFollowing(event.pubkey) != true &&
                 safetyPrefs?.isSpamSafelisted(event.pubkey) != true &&
@@ -520,7 +621,6 @@ class ThreadViewModel : ViewModel() {
             children.sortBy { it.created_at }
         }
 
-        val root = threadEvents[rootId]
         val flattened = ThreadFlattener.flatten(
             rootId = rootId,
             rootEvent = root,

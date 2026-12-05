@@ -25,6 +25,8 @@ jobs:
   release:
     timeout-minutes: 45
     runs-on: ubuntu-latest
+    env:
+      BREEZ_API_KEY: ${{ secrets.BREEZ_API_KEY }}
     steps:
       - name: Allow releases only from a versioned Postilla release branch
         shell: bash
@@ -35,7 +37,7 @@ jobs:
             exit 1
           fi
 
-      - name: Check signing secrets
+      - name: Check signing and Breez secrets
         id: signing
         shell: bash
         env:
@@ -43,12 +45,14 @@ jobs:
           STORE_PASSWORD: ${{ secrets.DARK_WISP_ENHANCED_STORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.DARK_WISP_ENHANCED_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.DARK_WISP_ENHANCED_KEY_PASSWORD }}
+          BREEZ_API_KEY: ${{ secrets.BREEZ_API_KEY }}
         run: |
           missing=()
           [[ -z "$KEYSTORE_B64" ]] && missing+=("DARK_WISP_ENHANCED_KEYSTORE_BASE64")
           [[ -z "$STORE_PASSWORD" ]] && missing+=("DARK_WISP_ENHANCED_STORE_PASSWORD")
           [[ -z "$KEY_ALIAS" ]] && missing+=("DARK_WISP_ENHANCED_KEY_ALIAS")
           [[ -z "$KEY_PASSWORD" ]] && missing+=("DARK_WISP_ENHANCED_KEY_PASSWORD")
+          [[ -z "$BREEZ_API_KEY" ]] && missing+=("BREEZ_API_KEY")
           if (( ${#missing[@]} > 0 )); then
             echo "::notice title=Signing not configured::Add repository Actions secrets: ${missing[*]}"
             echo "ready=false" >> "$GITHUB_OUTPUT"
@@ -56,11 +60,29 @@ jobs:
             echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Validate Breez API key certificate
+        if: steps.signing.outputs.ready == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$BREEZ_API_KEY" || {
+            echo "::error::Repository secret BREEZ_API_KEY is missing."
+            exit 1
+          }
+          CERT_PATH="$RUNNER_TEMP/breez-api-key.der"
+          printf '%s' "$BREEZ_API_KEY" | base64 --decode > "$CERT_PATH"
+          test -s "$CERT_PATH"
+          ISSUER="$(openssl x509 -inform DER -in "$CERT_PATH" -noout -issuer -nameopt RFC2253)"
+          printf '%s\n' "$ISSUER" | grep -Eq '(^|[=,])CN=Breez([^,]*)($|,)' || {
+            echo "::error::BREEZ_API_KEY is not a Breez-issued DER certificate."
+            exit 1
+          }
+          echo "Breez API key certificate validated."
       - name: Explain skipped release
         if: steps.signing.outputs.ready != 'true'
         run: |
           echo "No APK was built or published."
-          echo "Configure the four signing secrets, then dispatch this workflow manually from the matching versioned release branch."
+          echo "Configure the four signing secrets and BREEZ_API_KEY, then dispatch this workflow manually from the matching versioned release branch."
 
       - name: Check release publishing permission
         if: steps.signing.outputs.ready == 'true'
@@ -91,12 +113,12 @@ jobs:
             exit 1
           }
 
-      - name: Set up JDK 17
+      - name: Set up JDK 21
         if: steps.signing.outputs.ready == 'true'
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "21"
 
       - name: Set up Gradle
         if: steps.signing.outputs.ready == 'true'
@@ -122,6 +144,21 @@ jobs:
             echo "RELEASE_KEY_PASSWORD=$KEY_PASSWORD"
           } >> "$GITHUB_ENV"
 
+      - name: Audit release runtime dependency graph for Google SDKs
+        if: steps.signing.outputs.ready == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon --no-build-cache --max-workers=2 \
+            app:dependencies --configuration releaseRuntimeClasspath \
+            > "$RUNNER_TEMP/postilla-release-runtime-dependencies.txt"
+          if grep -E 'com\.google\.android\.gms:|com\.google\.firebase:|com\.google\.mlkit:' \
+              "$RUNNER_TEMP/postilla-release-runtime-dependencies.txt"; then
+            echo "::error::Google runtime SDK dependency detected in releaseRuntimeClasspath."
+            exit 1
+          fi
+          echo "No Firebase, Google Play Services or ML Kit coordinates found in release runtime dependencies."
+
       # Compile the staging test variant and release variant in separate Gradle
       # invocations. Running both Kotlin compilations in one task graph caused
       # the Kotlin daemon to exhaust its heap while compiling the Compose sources.
@@ -141,6 +178,26 @@ jobs:
           ./gradlew --no-daemon --no-build-cache --max-workers=2 \
             -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" \
             assembleRelease --stacktrace
+
+      - name: Audit final release APK for Google runtime classes
+        if: steps.signing.outputs.ready == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/release/app-release.apk"
+          test -s "$APK"
+          mkdir -p "$RUNNER_TEMP/postilla-release-dex"
+          DEX_LIST="$(unzip -Z1 "$APK" | grep -E '^classes([0-9]+)?\.dex$')"
+          test -n "$DEX_LIST"
+          : > "$RUNNER_TEMP/postilla-release-dex-strings.txt"
+          while IFS= read -r dex; do
+            unzip -p "$APK" "$dex" | strings >> "$RUNNER_TEMP/postilla-release-dex-strings.txt"
+          done <<< "$DEX_LIST"
+          if grep -E 'com/google/android/gms|com/google/firebase|com/google/mlkit' "$RUNNER_TEMP/postilla-release-dex-strings.txt"; then
+            echo "::error::Google runtime class reference detected in the final production APK."
+            exit 1
+          fi
+          echo "No Firebase, Google Play Services or ML Kit class references found in production DEX files."
 
       - name: Verify APK signature and certificate
         if: steps.signing.outputs.ready == 'true'
@@ -241,60 +298,24 @@ jobs:
         run: |
           APK="app/build/outputs/apk/release/app-release.apk"
           APK_SHA256="$(sha256sum "$APK" | awk '{print $1}')"
+          VERSION_NAME="$(grep -m1 "versionName" app/build.gradle.kts | cut -d '"' -f2)"
+          VERSION_CODE="$(grep -m1 "versionCode" app/build.gradle.kts | sed -E 's/.*= ([0-9]+).*/\1/')"
+          NOTES_SOURCE="docs/releases/v${VERSION_NAME}.md"
+          if [[ ! -s "$NOTES_SOURCE" ]]; then
+            echo "::error::Missing version-specific release notes: $NOTES_SOURCE"
+            exit 1
+          fi
           NOTES="$RUNNER_TEMP/release-notes.md"
-          cat > "$NOTES" <<'EOF'
-          # Postilla @@VERSION_NAME@@
-
-          **An independent Android Nostr client built on the foundations of Dark Wisp.**
-
-          Postilla is an independently maintained downstream project based on the original Dark Wisp Android client. It is not an official upstream release. It brings social feeds, NIP-17 private messaging, translation, Lightning and a NIP-99 marketplace into one native Android app.
-
-          ## Highlights
-          - Drawer placement can be chosen on the left or right, with online-user and connected-relay indicators.
-          - DeepL translation integrated into the app.
-          - Improved Conversations feed and event handling, including NIP-22 and NIP-09 safeguards.
-          - Enhanced NIP-99 Marketplace experience, with seller profile/avatar, listing detail recovery and copyable naddr.
-          - The mini-wallet entry, including **Set up wallet**, is available in the drawer.
-
-          ## Separate installation and wallet safety
-          Postilla keeps the established Android application ID: `com.isolabellart.darkwispenhanced`. Existing Dark Wisp Enhanced installations can receive Postilla updates without changing package or losing local app data. Postilla remains a separate app from upstream Dark Wisp. Keep recovery material offline and never share it.
-
-          Future Enhanced updates use the same permanent APK signing certificate:
-          \`86868a3659729a6531f3e8a31d5dcfe04405e2a86866f3e0eb0abb6965cdb841\`.
-
-          Package: com.isolabellart.darkwispenhanced
-          Version: @@VERSION_NAME@@ (@@VERSION_CODE@@)
-          Signed APK: Postilla-@@RELEASE_TAG@@.apk
-          SHA-256: @@APK_SHA256@@
+          cp -- "$NOTES_SOURCE" "$NOTES"
+          cat >> "$NOTES" <<EOF
 
           ---
 
-          # Postilla @@VERSION_NAME@@ (Italiano)
-
-          **Un client Nostr Android indipendente, sviluppato sulle basi del progetto Dark Wisp.**
-
-          Postilla è un progetto downstream indipendente basato sul client Android Dark Wisp originale. Non è una release ufficiale upstream. Riunisce feed social, messaggistica privata NIP-17, traduzione, Lightning e marketplace NIP-99 in un'unica app Android nativa.
-
-          ## Novità principali
-          - Drawer spostabile a sinistra o a destra, con indicatori di utenti online e relay connessi.
-          - Traduzione DeepL integrata.
-          - Feed Conversations e gestione degli eventi migliorati, con protezioni NIP-22 e NIP-09.
-          - Marketplace NIP-99 arricchito: profilo e avatar del venditore, recupero del dettaglio e copia di naddr.
-          - Mini-wallet nel drawer, compresa la voce **Set up wallet**.
-
-          ## Installazione separata e sicurezza del wallet
-          Postilla conserva l'identificativo Android esistente: `com.isolabellart.darkwispenhanced`. Le installazioni Dark Wisp Enhanced potranno ricevere gli aggiornamenti Postilla senza cambiare package e senza perdere i dati locali. Postilla resta un'app separata da Dark Wisp upstream. Conserva offline il backup della frase di recupero e non condividerlo mai.
-
-          Le future versioni Enhanced manterranno lo stesso certificato di firma permanente.
-
           Package: com.isolabellart.darkwispenhanced
-          Versione: @@VERSION_NAME@@ (@@VERSION_CODE@@)
-          APK firmato: Postilla-@@RELEASE_TAG@@.apk
-          SHA-256: @@APK_SHA256@@
+          Version: ${VERSION_NAME} (${VERSION_CODE})
+          Signed APK: Postilla-${RELEASE_TAG}.apk
+          SHA-256: ${APK_SHA256}
           EOF
-          VERSION_NAME="$(grep -m1 "versionName" app/build.gradle.kts | cut -d '"' -f2)"
-          VERSION_CODE="$(grep -m1 "versionCode" app/build.gradle.kts | sed -E 's/.*= ([0-9]+).*/\1/')"
-          sed -i "s|@@VERSION_NAME@@|$VERSION_NAME|g; s|@@VERSION_CODE@@|$VERSION_CODE|g; s|@@RELEASE_TAG@@|$RELEASE_TAG|g; s|@@APK_SHA256@@|$APK_SHA256|g" "$NOTES"
           args=()
           [[ "$IS_PRERELEASE" == "true" ]] && args+=(--prerelease)
           # Give the uploaded GitHub asset the canonical filename, not only a display label.

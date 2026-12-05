@@ -13,6 +13,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -32,7 +33,6 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -63,6 +63,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -73,6 +74,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -80,7 +82,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
@@ -88,6 +92,7 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.viewinterop.AndroidView
+import io.ratex.RaTeXView
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
@@ -111,6 +116,7 @@ import com.darkwisp.app.nostr.Noffer
 import com.darkwisp.app.nostr.NofferData
 import com.darkwisp.app.nostr.Nip19
 import com.darkwisp.app.nostr.Nip30
+import com.darkwisp.app.nostr.Nip51
 import com.darkwisp.app.nostr.Nip99
 import com.darkwisp.app.nostr.toHex
 import com.darkwisp.app.nostr.NostrEvent
@@ -188,10 +194,13 @@ data class NoteActions(
     val resolvedEmojisProvider: () -> Map<String, String> = { emptyMap() },
     val unicodeEmojisProvider: () -> List<String> = { emptyList() },
     val onOpenEmojiLibrary: (() -> Unit)? = null,
+    val onCurationClick: ((String, String, List<String>) -> Unit)? = null,
 )
 
 internal sealed interface ContentSegment {
     data class TextSegment(val text: String) : ContentSegment
+    data class InlineMathSegment(val formula: String) : ContentSegment
+    data class DisplayMathSegment(val formula: String) : ContentSegment
     data class ImageSegment(val meta: MediaMeta) : ContentSegment
     data class VideoSegment(val meta: MediaMeta) : ContentSegment
     data class AudioSegment(val meta: MediaMeta) : ContentSegment
@@ -406,43 +415,47 @@ internal fun parseContent(content: String, emojiMap: Map<String, String> = empty
         }
     }
 
-    // Final pass: trim trailing blank lines from text segments that precede
-    // block-level segments (links, images, embeds, etc.) to avoid extra vertical space
-    if (trimBlankLines) for (i in 0 until finalResult.size - 1) {
-        val segment = finalResult[i]
-        val next = finalResult[i + 1]
-        if (segment is ContentSegment.TextSegment && next !is ContentSegment.TextSegment && next !is ContentSegment.InlineLinkSegment && next !is ContentSegment.CustomEmojiSegment && next !is ContentSegment.NostrProfileSegment && next !is ContentSegment.HashtagSegment) {
+    // Split LaTeX from ordinary text only after URLs, emoji, invoices and offers
+    // have been identified, so formulas remain independent of those parsers.
+    val mathResult = finalResult.flatMap { segment ->
+        if (segment !is ContentSegment.TextSegment) {
+            listOf(segment)
+        } else {
+            splitMathContent(segment.text).map { token ->
+                when (token) {
+                    is MathContentToken.Text -> ContentSegment.TextSegment(token.value)
+                    is MathContentToken.InlineMath -> ContentSegment.InlineMathSegment(token.formula)
+                    is MathContentToken.DisplayMath -> ContentSegment.DisplayMathSegment(token.formula)
+                }
+            }
+        }
+    }.toMutableList()
+
+    // Trim prose before a standalone card or display formula.
+    if (trimBlankLines) for (i in 0 until mathResult.size - 1) {
+        val segment = mathResult[i]
+        val next = mathResult[i + 1]
+        if (segment is ContentSegment.TextSegment && next !is ContentSegment.TextSegment &&
+            next !is ContentSegment.InlineLinkSegment && next !is ContentSegment.CustomEmojiSegment &&
+            next !is ContentSegment.NostrProfileSegment && next !is ContentSegment.HashtagSegment &&
+            next !is ContentSegment.InlineMathSegment) {
             val trimmed = segment.text.trimEnd('\n')
             if (trimmed != segment.text) {
-                finalResult[i] = ContentSegment.TextSegment(if (trimmed.isEmpty()) trimmed else "$trimmed\n")
+                mathResult[i] = ContentSegment.TextSegment(if (trimmed.isEmpty()) trimmed else "$trimmed\n")
             }
         }
     }
 
-    // Blank-line pass: normalize newline runs inside the text itself.
-    //
-    // Independent of the block-adjacency pass above, which only trims text
-    // sitting next to a card. This one is about the prose: a post padded with
-    // blank lines, or paragraphs split by three or more newlines, renders
-    // every extra newline as a real empty line. That reads as a ragged gap
-    // the author usually didn't intend (most often an artifact of the client
-    // it was posted from) and the reader can't collapse.
-    //
-    // One blank line survives as the paragraph break; single newlines are
-    // never touched, so a stanza, an address, or a hand-made list keeps every
-    // break the author typed.
-    if (trimBlankLines && finalResult.isNotEmpty()) {
+    // Keep one blank line between paragraphs; preserve single line breaks.
+    if (trimBlankLines && mathResult.isNotEmpty()) {
         val normalized = mutableListOf<ContentSegment>()
-        val lastIndex = finalResult.size - 1
-        for ((i, segment) in finalResult.withIndex()) {
+        val lastIndex = mathResult.size - 1
+        for ((i, segment) in mathResult.withIndex()) {
             if (segment !is ContentSegment.TextSegment) {
                 normalized.add(segment)
                 continue
             }
             var t = blankLineRunRegex.replace(segment.text, "\n\n")
-            // Edges of the rendered post, not of every text run: an interior
-            // segment's newlines are a real break between the inline pieces
-            // around it.
             if (i == 0) t = leadingBlankLinesRegex.replace(t, "")
             if (i == lastIndex) t = trailingBlankLinesRegex.replace(t, "")
             if (t.isEmpty()) continue
@@ -451,10 +464,10 @@ internal fun parseContent(content: String, emojiMap: Map<String, String> = empty
         return normalized
     }
 
-    return finalResult
+    return mathResult
 }
 
-// Blank-line normalization (mirrors wisp-ios ContentParser pass 6).
+    // Blank-line normalization (mirrors wisp-ios ContentParser pass 6).
 //
 // A run of two or more newlines, tolerating spaces / tabs / stray CRs on the
 // blank lines between them. The run deliberately ends at its last newline so
@@ -753,6 +766,7 @@ fun RichContent(
     val groups = remember(segments, plainLinks, galleryMode) {
         val built = mutableListOf<Any>() // List<ContentSegment> (inline run), List<CarouselItem> (carousel run), or ContentSegment
         fun isInline(s: ContentSegment) = s is ContentSegment.TextSegment ||
+                s is ContentSegment.InlineMathSegment ||
                 s is ContentSegment.HashtagSegment ||
                 s is ContentSegment.NostrProfileSegment ||
                 s is ContentSegment.CustomEmojiSegment ||
@@ -875,15 +889,15 @@ fun RichContent(
                 // Build inline content map for any custom emojis in this run.
                 // Memoized: InlineTextContent has no structural equals, so a fresh map
                 // would force the Text below to re-measure on every recomposition.
-                val emojiInlineContent: Map<String, InlineTextContent> =
-                    remember(inlineSegments, style.fontSize) {
-                        if (inlineSegments.any { it is ContentSegment.CustomEmojiSegment }) {
+                val inlineContent: Map<String, InlineTextContent> =
+                    remember(inlineSegments, style.fontSize, color) {
+                        buildMap {
                             val emojiSize = style.fontSize
                             inlineSegments
                                 .filterIsInstance<ContentSegment.CustomEmojiSegment>()
                                 .distinctBy { it.shortcode }
-                                .associate { seg ->
-                                    seg.shortcode to InlineTextContent(
+                                .forEach { seg ->
+                                    put(seg.shortcode, InlineTextContent(
                                         placeholder = Placeholder(
                                             width = emojiSize * 1.5f,
                                             height = emojiSize * 1.3f,
@@ -895,9 +909,29 @@ fun RichContent(
                                             contentDescription = seg.shortcode,
                                             modifier = Modifier.fillMaxSize()
                                         )
-                                    }
+                                    })
                                 }
-                        } else emptyMap()
+                            inlineSegments.filterIsInstance<ContentSegment.InlineMathSegment>()
+                                .forEachIndexed { index, seg ->
+                                    val key = mathInlineContentKey(index, seg.formula)
+                                    val widthEm = (seg.formula.length * 0.58f + 1.5f).coerceIn(2f, 22f)
+                                    put(key, InlineTextContent(
+                                        placeholder = Placeholder(
+                                            width = style.fontSize * widthEm,
+                                            height = style.fontSize * 1.9f,
+                                            placeholderVerticalAlign = PlaceholderVerticalAlign.Center
+                                        )
+                                    ) {
+                                        LaTeXFormula(
+                                            formula = seg.formula,
+                                            displayMode = false,
+                                            fontSize = style.fontSize,
+                                            formulaColor = color,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    })
+                                }
+                        }
                     }
 
                 // Retain link annotations while dispatching to the latest handlers.
@@ -905,12 +939,17 @@ fun RichContent(
                     inlineSegments, profileNames, color, effectiveLinkColor, linkDecoration, uriHandler
                 ) {
                     buildAnnotatedString {
+                    var inlineMathIndex = 0
                     for (seg in inlineSegments) {
                         when (seg) {
                             is ContentSegment.TextSegment -> {
                                 withStyle(SpanStyle(color = color)) {
                                     append(seg.text)
                                 }
+                            }
+                            is ContentSegment.InlineMathSegment -> {
+                                val key = mathInlineContentKey(inlineMathIndex++, seg.formula)
+                                appendInlineContent(key, alternateText = seg.formula)
                             }
                             is ContentSegment.CustomEmojiSegment -> {
                                 pushStringAnnotation(
@@ -984,10 +1023,25 @@ fun RichContent(
                     }
                 }
 
-                Text(text = annotated, style = style, inlineContent = emojiInlineContent)
+                Text(text = annotated, style = style, inlineContent = inlineContent)
             } else {
                 val segment = group as ContentSegment
                 when (segment) {
+                    is ContentSegment.DisplayMathSegment -> {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant
+                        ) {
+                            LaTeXFormula(
+                                formula = segment.formula, displayMode = true,
+                                fontSize = 20.sp,
+                                formulaColor = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)
+                                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                            )
+                        }
+                    }
                     is ContentSegment.ImageSegment -> {
                         ImageWithContextMenu(
                             meta = segment.meta,
@@ -1077,6 +1131,19 @@ fun RichContent(
                                     )
                                 }
                             }
+                            kind == Nip51.KIND_CURATION_SET -> {
+                                if (eventRepo != null && segment.author != null) {
+                                    CurationSetCard(
+                                        dTag = segment.dTag,
+                                        author = segment.author,
+                                        relayHints = segment.relays,
+                                        eventRepo = eventRepo,
+                                        onCurationClick = noteActions?.onCurationClick
+                                    )
+                                } else {
+                                    UnsupportedKindBadge(kind = kind, style = style)
+                                }
+                            }
                             kind == 30023 || kind == com.darkwisp.app.nostr.CustomNip.KIND -> {
                                 if (eventRepo != null && segment.author != null) {
                                     ArticleCard(
@@ -1117,13 +1184,27 @@ fun RichContent(
                                         onProfileClick = onProfileClick,
                                         onAddEmojiSet = noteActions?.onAddEmojiSet,
                                         onRemoveEmojiSet = noteActions?.onRemoveEmojiSet,
-                                        isEmojiSetAdded = noteActions?.isEmojiSetAdded
+                                        isEmojiSetAdded = noteActions?.isEmojiSetAdded,
+                                        onAddressClick = noteActions?.onArticleClick
                                     )
                                 } else {
                                     UnsupportedKindBadge(kind = kind, style = style)
                                 }
                             }
-                            else -> UnsupportedKindBadge(kind = kind, style = style)
+                            else -> {
+                                if (eventRepo != null && segment.author != null && kind != null) {
+                                    GenericAddressableCard(
+                                        kind = kind,
+                                        dTag = segment.dTag,
+                                        author = segment.author,
+                                        relayHints = segment.relays,
+                                        eventRepo = eventRepo,
+                                        onAddressClick = noteActions?.onArticleClick
+                                    )
+                                } else {
+                                    UnsupportedKindBadge(kind = kind, style = style)
+                                }
+                            }
                         }
                     }
                     is ContentSegment.LightningInvoiceSegment -> {
@@ -1167,6 +1248,9 @@ fun RichContent(
     }
 }
 
+private fun mathInlineContentKey(index: Int, formula: String): String =
+    "postilla_math_${index}_${formula.hashCode()}"
+
 @Composable
 fun QuotedNote(
     eventId: String,
@@ -1178,6 +1262,9 @@ fun QuotedNote(
 ) {
     val event = rememberObservedEvent(eventRepo, eventId)
     val profile = rememberProfile(eventRepo, event?.pubkey)
+    val storyPreview = remember(eventId, event) {
+        event?.let { com.darkwisp.app.nostr.Stories.tryParse(it) }
+    }
 
     // Trigger on-demand fetch if the quoted event isn't cached
     LaunchedEffect(eventRepo, eventId, relayHints) {
@@ -1203,7 +1290,67 @@ fun QuotedNote(
         }
     }
 
-    if (event != null && effectiveActions != null) {
+    if (event != null && storyPreview != null) {
+        // A shared story is rendered as a compact media preview, not as plain text.
+        // Tapping the preview resolves the referenced original story event.
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            color = MaterialTheme.colorScheme.surface,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 6.dp)
+                .then(
+                    if (effectiveNoteClick != null) Modifier.clickable { effectiveNoteClick(eventId) }
+                    else Modifier
+                )
+        ) {
+            Row(
+                modifier = Modifier.padding(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                AsyncImage(
+                    model = storyPreview.media.previewUrl ?: storyPreview.media.url,
+                    contentDescription = stringResource(R.string.story_shared_preview),
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(width = 76.dp, height = 104.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        stringResource(R.string.story_shared_preview),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        profile?.displayString ?: event.pubkey.take(10),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        storyPreview.caption.ifBlank { storyPreview.title.orEmpty() },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        stringResource(R.string.story_open_original),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+        }
+    } else if (event != null && effectiveActions != null) {
         // Full rendering with all interactive features
         val engagement by remember(eventRepo, eventId) {
             eventRepo.engagementVersion(eventId)
@@ -1689,6 +1836,144 @@ private fun MarketplaceListingCard(
     }
 }
 
+
+@Composable
+private fun CurationSetCard(
+    dTag: String,
+    author: String,
+    relayHints: List<String>,
+    eventRepo: EventRepository,
+    onCurationClick: ((String, String, List<String>) -> Unit)?
+) {
+    val cached = eventRepo.findAddressableEvent(Nip51.KIND_CURATION_SET, author, dTag)
+    val event by eventRepo.observeAddressableEvent(Nip51.KIND_CURATION_SET, author, dTag).collectAsState(initial = cached)
+    val uriHandler = LocalUriHandler.current
+    LaunchedEffect(eventRepo, author, dTag, relayHints) {
+        if (eventRepo.findAddressableEvent(Nip51.KIND_CURATION_SET, author, dTag) == null) {
+            eventRepo.requestAddressableEvent(Nip51.KIND_CURATION_SET, author, dTag, relayHints)
+        }
+    }
+    val curation = remember(event) { event?.let(Nip51::parseCurationSet) }
+    val address = remember(author, dTag, relayHints) {
+        Nip19.naddrEncode(dTag, author, Nip51.KIND_CURATION_SET, relayHints)
+    }
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        color = MaterialTheme.colorScheme.surface,
+        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp).clickable {
+            if (onCurationClick != null) onCurationClick(author, dTag, relayHints)
+            else uriHandler.openUri("https://njump.me/" + address)
+        }
+    ) {
+        if (curation?.image != null) {
+            Column {
+                LoadingAsyncImage(
+                    model = curation.image,
+                    contentDescription = curation.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 180.dp)
+                )
+                CurationSetCardText(curation.title, curation.description, curation.entries.size)
+            }
+        } else if (curation != null) {
+            CurationSetCardText(curation.title, curation.description, curation.entries.size)
+        } else {
+            Column(modifier = Modifier.padding(14.dp)) {
+                Text("NIP-51 CURATION SET", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                Text(dTag, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text("Collection details are not available from the current relays.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    "Open on njump.me",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.clickable { uriHandler.openUri("https://njump.me/" + address) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CurationSetCardText(title: String, description: String, itemCount: Int) {
+    Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+        Text("NIP-51 CURATION SET", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        if (description.isNotBlank()) {
+            Text(description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        }
+        Text(itemCount.toString() + " curated items", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun GenericAddressableCard(
+    kind: Int,
+    dTag: String,
+    author: String,
+    relayHints: List<String>,
+    eventRepo: EventRepository,
+    onAddressClick: ((Int, String, String) -> Unit)?
+) {
+    val cached = eventRepo.findAddressableEvent(kind, author, dTag)
+    val event by eventRepo.observeAddressableEvent(kind, author, dTag).collectAsState(initial = cached)
+    val uriHandler = LocalUriHandler.current
+    LaunchedEffect(eventRepo, kind, author, dTag, relayHints) {
+        if (eventRepo.findAddressableEvent(kind, author, dTag) == null) {
+            eventRepo.requestAddressableEvent(kind, author, dTag, relayHints)
+        }
+    }
+    val title = remember(event) {
+        event?.tags?.firstOrNull { it.size >= 2 && (it[0] == "title" || it[0] == "name") }?.get(1)?.takeIf { it.isNotBlank() }
+    }
+    val description = remember(event) {
+        event?.tags?.firstOrNull { it.size >= 2 && (it[0] == "summary" || it[0] == "description") }?.get(1)
+            ?.takeIf { it.isNotBlank() } ?: event?.content?.takeIf { it.isNotBlank() }
+    }
+    val image = remember(event) {
+        event?.tags?.firstOrNull { it.size >= 2 && (it[0] == "image" || it[0] == "thumb") }?.get(1)
+            ?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
+    }
+    val address = remember(kind, author, dTag, relayHints) {
+        Nip19.naddrEncode(dTag, author, kind, relayHints)
+    }
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        color = MaterialTheme.colorScheme.surface,
+        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp).clickable {
+            if (onAddressClick != null) onAddressClick(kind, author, dTag)
+            else uriHandler.openUri("https://njump.me/" + address)
+        }
+    ) {
+        Column {
+            if (image != null) {
+                LoadingAsyncImage(
+                    model = image,
+                    contentDescription = title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 160.dp)
+                )
+            }
+            Column(modifier = Modifier.padding(14.dp)) {
+                Text("NOSTR ITEM · KIND " + kind, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                Text(title ?: dTag, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (description != null) {
+                    Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                }
+                if (event == null) {
+                    Text(
+                        "Not available from current relays · Open on njump.me",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.clickable { uriHandler.openUri("https://njump.me/" + address) }
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun ArticleCard(
     kind: Int,
@@ -1999,7 +2284,8 @@ private fun EmojiPackCard(
     onProfileClick: ((String) -> Unit)?,
     onAddEmojiSet: ((String, String) -> Unit)?,
     onRemoveEmojiSet: ((String, String) -> Unit)?,
-    isEmojiSetAdded: ((String, String) -> Boolean)?
+    isEmojiSetAdded: ((String, String) -> Boolean)?,
+    onAddressClick: ((Int, String, String) -> Unit)? = null
 ) {
     val event = rememberAddressableEvent(eventRepo, 30030, author, dTag)
     val profile = rememberProfile(eventRepo, author)
@@ -2024,6 +2310,11 @@ private fun EmojiPackCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 6.dp)
+            .then(
+                if (onAddressClick != null) {
+                    Modifier.clickable { onAddressClick(30030, author, dTag) }
+                } else Modifier
+            )
     ) {
         if (emojiSet == null) {
             Row(
@@ -2467,7 +2758,7 @@ private fun ImageWithContextMenu(meta: MediaMeta, onFullScreen: () -> Unit) {
                     .padding(8.dp)
             )
         }
-        DropdownMenu(
+        PostillaDropdownMenu(
             expanded = showMenu,
             onDismissRequest = { showMenu = false }
         ) {
@@ -2491,46 +2782,50 @@ private fun ImageWithContextMenu(meta: MediaMeta, onFullScreen: () -> Unit) {
 
 @OptIn(UnstableApi::class)
 @Composable
-internal fun InlineVideoPlayerWithFullscreen(meta: MediaMeta, onFullScreen: (positionMs: Long) -> Unit) {
+internal fun InlineVideoPlayerWithFullscreen(
+    meta: MediaMeta,
+    onFullScreen: (positionMs: Long) -> Unit,
+    allowAutoPlay: Boolean = true
+) {
     val url = meta.url
     val mediaSettings = LocalMediaSettings.current
+    val shouldAutoPlay = mediaSettings.videoAutoPlay && allowAutoPlay
     var loaded by remember { mutableStateOf(mediaSettings.autoLoadMedia) }
 
     if (!loaded) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(200.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .clickable { loaded = true },
-            color = MaterialTheme.colorScheme.surfaceVariant
-        ) {
-            val blurPainter = rememberMediaPlaceholderPainter(meta.thumbhash, meta.blurhash, meta.dimension)
-            if (blurPainter != null) {
-                Image(
-                    painter = blurPainter,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
-            Column(
-                modifier = Modifier.fillMaxSize(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center
+        val parts = meta.dimension?.split("x")
+        val w = parts?.getOrNull(0)?.toFloatOrNull()
+        val h = parts?.getOrNull(1)?.toFloatOrNull()
+        val ratio = if (w != null && h != null && w > 0f && h > 0f) w / h else 16f / 9f
+        BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            val height = if (ratio >= 1f) (maxWidth / ratio).coerceAtMost(500.dp) else 500.dp
+            val width = (height * ratio).coerceAtMost(maxWidth)
+            Surface(
+                modifier = Modifier.width(width).height(width / ratio)
+                    .clip(RoundedCornerShape(12.dp)).clickable { loaded = true },
+                color = MaterialTheme.colorScheme.surfaceVariant
             ) {
-                Icon(
-                    imageVector = Icons.Filled.PlayArrow,
-                    contentDescription = "Load video",
-                    modifier = Modifier.size(48.dp),
-                    tint = if (blurPainter != null) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "Tap to load",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (blurPainter != null) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Box(Modifier.fillMaxSize()) {
+                    val blurPainter = rememberMediaPlaceholderPainter(meta.thumbhash, meta.blurhash, meta.dimension)
+                    val poster = meta.image?.takeIf(String::isNotBlank)
+                    if (poster != null) AsyncImage(
+                        model = poster, contentDescription = "Video preview",
+                        contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()
+                    ) else if (blurPainter != null) Image(
+                        painter = blurPainter, contentDescription = null,
+                        contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()
+                    )
+                    Column(
+                        Modifier.fillMaxSize(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center
+                    ) {
+                        Icon(Icons.Filled.PlayArrow, contentDescription = "Load video",
+                            modifier = Modifier.size(52.dp), tint = Color.White)
+                        Spacer(Modifier.height(8.dp))
+                        Text("Tap to load", style = MaterialTheme.typography.bodySmall, color = Color.White)
+                    }
+                }
             }
         }
         return
@@ -2654,14 +2949,17 @@ internal fun InlineVideoPlayerWithFullscreen(meta: MediaMeta, onFullScreen: (pos
         }
     }
 
-    Box(
+    BoxWithConstraints(
         modifier = Modifier.fillMaxWidth(),
         contentAlignment = Alignment.Center
     ) {
-    Box(
+        val constrainedRatio = videoAspectRatio.coerceIn(0.3f, 3f)
+        val playerWidth = minOf(maxWidth, 500.dp * constrainedRatio)
+        val playerHeight = playerWidth / constrainedRatio
+        Box(
         modifier = Modifier
-            .heightIn(max = 500.dp)
-            .aspectRatio(videoAspectRatio)
+            .width(playerWidth)
+            .height(playerHeight)
             .clip(RoundedCornerShape(12.dp))
             .onGloballyPositioned { coordinates ->
                 val bounds = coordinates.boundsInWindow()
@@ -2673,7 +2971,7 @@ internal fun InlineVideoPlayerWithFullscreen(meta: MediaMeta, onFullScreen: (pos
                 val visibleFraction = if (totalHeight > 0) visibleHeight / totalHeight else 0f
                 val player = exoPlayer
                 if (visibleFraction > 0.5f) {
-                    if (mediaSettings.videoAutoPlay && !userPaused) {
+                    if (shouldAutoPlay && !userPaused) {
                         val current = activeVideoUrl.value
                         if (current == null || current == url) {
                             if (player == null) {
@@ -2835,7 +3133,7 @@ internal fun InlineVideoPlayerWithFullscreen(meta: MediaMeta, onFullScreen: (pos
             }
         }
         // Play button overlay when video is not playing and autoplay is off
-        if (!mediaSettings.videoAutoPlay && !isPlaying) {
+        if (!shouldAutoPlay && !isPlaying) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()

@@ -1,5 +1,7 @@
 package com.darkwisp.app.ui.screen
 
+import com.darkwisp.app.ui.component.PostillaSettingsTitle
+import androidx.compose.material.icons.outlined.Block
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -68,7 +70,7 @@ fun SafetyScreen(
         contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.title_safety)) },
+                title = { PostillaSettingsTitle(stringResource(R.string.title_safety), Icons.Outlined.Block) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.cd_back))
@@ -168,7 +170,7 @@ private fun MutedWordsTab(
 
         Spacer(Modifier.height(16.dp))
 
-        LazyColumn {
+        LazyColumn(contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 112.dp)) {
             items(items = mutedWords.toList().sorted()) { word ->
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -236,7 +238,8 @@ private fun MutedUsersTab(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 16.dp)
+                .padding(horizontal = 16.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 112.dp)
         ) {
             items(items = sorted, key = { it }) { pubkey ->
                 val profile = remember(pubkey, version) { profileRepo.get(pubkey) }

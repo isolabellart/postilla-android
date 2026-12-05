@@ -79,6 +79,7 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -86,6 +87,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Scaffold
@@ -142,6 +144,9 @@ import com.darkwisp.app.relay.RelayPool
 import com.darkwisp.app.repo.EventRepository
 import com.darkwisp.app.repo.GroupMessage
 import com.darkwisp.app.repo.GroupPreview
+import com.darkwisp.app.repo.TranslationRepository
+import com.darkwisp.app.repo.TranslationState
+import com.darkwisp.app.repo.TranslationStatus
 import com.darkwisp.app.ui.component.EmojiReactionPopup
 import com.darkwisp.app.ui.component.EmojiShortcodePopup
 import com.darkwisp.app.ui.component.pendingEmojiReactCallback
@@ -166,8 +171,10 @@ fun GroupRoomScreen(
     viewModel: GroupRoomViewModel,
     initialRoom: com.darkwisp.app.repo.GroupRoom? = null,
     scrollToMessageId: String? = null,
+    initialInviteCode: String? = null,
     relayPool: RelayPool,
     eventRepo: EventRepository,
+    translationRepo: TranslationRepository? = null,
     signer: NostrSigner?,
     onBack: () -> Unit,
     onProfileClick: (String) -> Unit,
@@ -176,7 +183,7 @@ fun GroupRoomScreen(
     onPickMedia: (() -> Unit)? = null,
     onUploadMedia: ((List<Uri>, onUrl: (String) -> Unit) -> Unit)? = null,
     uploadProgress: String? = null,
-    onJoin: (() -> Unit)? = null,
+    onJoin: ((String?) -> Unit)? = null,
     onAlreadyMember: (() -> Unit)? = null,
     fetchGroupPreview: (suspend (String, String) -> GroupPreview?)? = null,
     myPubkey: String? = null,
@@ -197,6 +204,7 @@ fun GroupRoomScreen(
     val textFieldFocus = remember { FocusRequester() }
 
     val messages by viewModel.messages.collectAsState()
+    val translationVersion by translationRepo?.version?.collectAsState() ?: remember { mutableIntStateOf(0) }
     val room by viewModel.room.collectAsState()
     // Use initialRoom as a fallback on the first frame before the ViewModel's LaunchedEffect
     // runs — prevents flashing the join screen for groups the user has already joined.
@@ -358,7 +366,7 @@ fun GroupRoomScreen(
                                     }
                                     Spacer(Modifier.width(4.dp))
                                     Text(
-                                        text = "${onlineMembersForGroup.size} Online",
+                                        text = stringResource(R.string.postilla_group_online_count, onlineMembersForGroup.size),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -392,7 +400,7 @@ fun GroupRoomScreen(
                     }) {
                         Icon(
                             if (searchActive) Icons.Outlined.Close else Icons.Filled.Search,
-                            contentDescription = "Search messages"
+                            contentDescription = stringResource(R.string.postilla_group_search_messages)
                         )
                     }
                 },
@@ -408,6 +416,7 @@ fun GroupRoomScreen(
                 groupId = viewModel.groupId,
                 fetchGroupPreview = fetchGroupPreview,
                 onJoin = onJoin,
+                initialInviteCode = initialInviteCode,
                 onAlreadyMember = onAlreadyMember,
                 myPubkey = myPubkey,
                 modifier = Modifier
@@ -475,7 +484,7 @@ fun GroupRoomScreen(
                                 Box(contentAlignment = Alignment.CenterStart) {
                                     if (searchQuery.isEmpty()) {
                                         Text(
-                                            "Search messages…",
+                                            stringResource(R.string.postilla_group_search_messages),
                                             style = MaterialTheme.typography.bodyMedium,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -507,7 +516,7 @@ fun GroupRoomScreen(
                                 enabled = searchMatches.size > 1,
                                 modifier = Modifier.size(28.dp)
                             ) {
-                                Icon(Icons.Filled.KeyboardArrowUp, contentDescription = "Previous match", modifier = Modifier.size(20.dp))
+                                Icon(Icons.Filled.KeyboardArrowUp, contentDescription = stringResource(R.string.postilla_group_search_previous), modifier = Modifier.size(20.dp))
                             }
                             IconButton(
                                 onClick = {
@@ -520,7 +529,7 @@ fun GroupRoomScreen(
                                 enabled = searchMatches.size > 1,
                                 modifier = Modifier.size(28.dp)
                             ) {
-                                Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Next match", modifier = Modifier.size(20.dp))
+                                Icon(Icons.Filled.KeyboardArrowDown, contentDescription = stringResource(R.string.postilla_group_search_next), modifier = Modifier.size(20.dp))
                             }
                         }
                     }
@@ -606,8 +615,13 @@ fun GroupRoomScreen(
                         contentPadding = PaddingValues(bottom = with(density) { bottomBarHeightPx.toDp() })
                     ) {
                         items(items = messages, key = { it.id }) { message ->
+                            val translationState = remember(translationVersion, message.id) {
+                                translationRepo?.getState(message.id) ?: TranslationState()
+                            }
                             GroupMessageBubble(
                                 message = message,
+                                translationState = translationState,
+                                onTranslate = { translationRepo?.translate(message.id, message.content) },
                                 isSearchHighlighted = message.id == highlightedMessageId,
                                 allMessages = messages,
                                 eventRepo = eventRepo,
@@ -871,13 +885,15 @@ private fun JoinRoomPrompt(
     relayUrl: String,
     groupId: String,
     fetchGroupPreview: (suspend (String, String) -> GroupPreview?)?,
-    onJoin: () -> Unit,
+    initialInviteCode: String? = null,
+    onJoin: (String?) -> Unit,
     onAlreadyMember: (() -> Unit)? = null,
     myPubkey: String? = null,
     modifier: Modifier = Modifier
 ) {
     var preview by remember(relayUrl, groupId) { mutableStateOf<GroupPreview?>(null) }
     var metadataLoading by remember(relayUrl, groupId) { mutableStateOf(fetchGroupPreview != null) }
+    var inviteCode by remember(relayUrl, groupId, initialInviteCode) { mutableStateOf(initialInviteCode.orEmpty()) }
 
     LaunchedEffect(relayUrl, groupId) {
         if (relayUrl.isNotEmpty() && groupId.isNotEmpty() && fetchGroupPreview != null) {
@@ -925,17 +941,32 @@ private fun JoinRoomPrompt(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+            val requiresInvite = preview?.metadata?.isClosed == true
             val memberCount = preview?.members?.size ?: 0
             if (memberCount > 0) {
                 Text(
-                    text = "$memberCount member${if (memberCount != 1) "s" else ""}",
+                    text = stringResource(R.string.postilla_group_member_count, memberCount),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+            OutlinedTextField(
+                value = inviteCode,
+                onValueChange = { inviteCode = it },
+                label = { Text(if (requiresInvite) "Codice invito richiesto" else "Codice invito (facoltativo)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            if (requiresInvite) {
+                Text("Questo gruppo è chiuso e richiede un invito.", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             Spacer(Modifier.height(8.dp))
-            Button(onClick = onJoin) {
-                Text("Join Chat Room")
+            Button(
+                onClick = { onJoin(inviteCode.trim().takeIf { it.isNotEmpty() }) },
+                enabled = !requiresInvite || inviteCode.isNotBlank()
+            ) {
+                Text(stringResource(R.string.postilla_group_join_chat))
             }
         }
     }
@@ -1194,6 +1225,8 @@ fun GroupChatHorizontalChipStrip(
 @Composable
 private fun GroupMessageBubble(
     message: GroupMessage,
+    translationState: TranslationState = TranslationState(),
+    onTranslate: () -> Unit = {},
     isSearchHighlighted: Boolean = false,
     allMessages: List<GroupMessage>,
     eventRepo: EventRepository,
@@ -1220,6 +1253,15 @@ private fun GroupMessageBubble(
 ) {
     val profile = remember(message.senderPubkey) { eventRepo.getProfileData(message.senderPubkey) }
     val displayName = profile?.displayString ?: (message.senderPubkey.take(8) + "…")
+    var showTranslation by remember(message.id) { mutableStateOf(true) }
+    val isTranslating = translationState.status == TranslationStatus.IDENTIFYING_LANGUAGE ||
+        translationState.status == TranslationStatus.DOWNLOADING_MODEL ||
+        translationState.status == TranslationStatus.TRANSLATING
+    val displayedContent = if (translationState.status == TranslationStatus.DONE && showTranslation) {
+        translationState.translatedText
+    } else {
+        message.content
+    }
     val background = MaterialTheme.colorScheme.background
     val isDarkTheme = (background.red * 0.299f + background.green * 0.587f + background.blue * 0.114f) < 0.5f
     val nameColor = remember(message.senderPubkey, isDarkTheme) { groupMemberColor(message.senderPubkey, isDarkTheme) }
@@ -1358,13 +1400,16 @@ private fun GroupMessageBubble(
                 ) {
                     Column(
                         modifier = Modifier
-                            .width(IntrinsicSize.Max)
+                            // RichContent can contain BoxWithConstraints (SubcomposeLayout).
+                            // IntrinsicSize.Max here asks that child for an intrinsic width
+                            // and crashes the NIP-29 room layout at runtime.
+                            .wrapContentWidth()
                             .padding(horizontal = 12.dp, vertical = 8.dp)
                     ) {
                         // Header row hidden for own messages
                         if (!isOwnMessage) {
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.wrapContentWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
@@ -1374,7 +1419,7 @@ private fun GroupMessageBubble(
                                     color = nameColor,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier.weight(1f, fill = false)
                                 )
                                 if (hasZaps) {
                                     Text(
@@ -1410,7 +1455,7 @@ private fun GroupMessageBubble(
 
                         Spacer(Modifier.height(5.dp))
                         RichContent(
-                            content = message.content,
+                            content = displayedContent,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurface,
                             emojiMap = messageEmojiMap,
@@ -1419,6 +1464,41 @@ private fun GroupMessageBubble(
                             onNoteClick = onNoteClick,
                             noteActions = noteActions
                         )
+                        if (translationState.status == TranslationStatus.ERROR) {
+                            Text(translationState.errorMessage, style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 4.dp))
+                        }
+                        if (message.content.isNotBlank()) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End,
+                                verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(
+                                    onClick = {
+                                        if (translationState.status == TranslationStatus.DONE) showTranslation = !showTranslation
+                                        else if (!isTranslating) onTranslate()
+                                    },
+                                    enabled = !isTranslating,
+                                    modifier = Modifier.size(26.dp)
+                                ) {
+                                    if (isTranslating) {
+                                        CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 1.5.dp)
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Translate,
+                                            contentDescription = stringResource(
+                                                when {
+                                                    translationState.status == TranslationStatus.DONE && showTranslation -> R.string.translate_show_original
+                                                    translationState.status == TranslationStatus.DONE -> R.string.translate_show_translation
+                                                    else -> R.string.translate_translate
+                                                }
+                                            ),
+                                            tint = if (translationState.status == TranslationStatus.DONE && showTranslation)
+                                                MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
 
                         if (message.reactions.isNotEmpty()) {
                             val reactionScrollState = rememberScrollState()
@@ -1742,7 +1822,7 @@ private fun GroupMessageBubble(
                         icon = {
                             Icon(Icons.Outlined.ContentCopy, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
                         },
-                        label = "ID"
+                        label = stringResource(R.string.postilla_debug_id)
                     )
                     GroupChatCamPanelButton(
                         modifier = Modifier.width(82.dp),
@@ -1757,7 +1837,7 @@ private fun GroupMessageBubble(
                         icon = {
                             Icon(Icons.Outlined.ContentCopy, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
                         },
-                        label = "JSON"
+                        label = stringResource(R.string.postilla_debug_json)
                     )
                     GroupChatCamPanelButton(
                         modifier = Modifier.width(82.dp),
@@ -1769,7 +1849,7 @@ private fun GroupMessageBubble(
                         icon = {
                             Icon(Icons.Outlined.ContentCopy, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
                         },
-                        label = "Text"
+                        label = stringResource(R.string.postilla_debug_text)
                     )
                     Spacer(Modifier.width(4.dp))
                     }

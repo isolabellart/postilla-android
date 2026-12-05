@@ -1,7 +1,7 @@
 [versions]
-kotlin = "2.0.21"
-agp = "8.13.2"
-compose-bom = "2024.12.01"
+kotlin = "2.4.21"
+agp = "9.1.1"
+compose-bom = "2025.08.00"
 okhttp = "4.12.0"
 kotlinx-serialization = "1.7.3"
 # Pinned to 0.16.0: the 0.19.0 bump (libsecp256k1 0.7.0, NDK-28/16KB rebuild) shipped in
@@ -13,15 +13,13 @@ security-crypto = "1.1.0-alpha06"
 bouncycastle = "1.78.1"
 media3 = "1.5.1"
 biometric = "1.1.0"
-coroutines = "1.9.0"
+coroutines = "1.10.2"
 profileinstaller = "1.4.1"
 splashscreen = "1.0.1"
 zxing = "3.5.3"
-mlkit-translate = "17.0.3"
-mlkit-language-id = "17.0.6"
-mlkit-barcode = "17.3.0"
 camerax = "1.4.1"
-objectbox = "5.2.0"
+appcompat = "1.7.1"
+objectbox = "5.3.0"
 breez-sdk-spark = "0.23.1"
 # 2.4.x is the newest kmp-tor line compiled with Kotlin 2.1 — 2.5.0+ requires
 # Kotlin 2.2 metadata, unreadable by this project's Kotlin 2.0.21.
@@ -30,6 +28,9 @@ kmp-tor-resource = "408.16.4"
 activity-compose = "1.9.3"
 navigation-compose = "2.8.5"
 lifecycle = "2.8.7"
+work = "2.12.0"
+# Used by the generic Nostr signer key-derivation helper.
+quartz = "2.30.0"
 
 [libraries]
 compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "compose-bom" }
@@ -38,12 +39,15 @@ compose-ui-graphics = { group = "androidx.compose.ui", name = "ui-graphics" }
 compose-material3 = { group = "androidx.compose.material3", name = "material3" }
 compose-icons-extended = { group = "androidx.compose.material", name = "material-icons-extended" }
 activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "activity-compose" }
+androidx-appcompat = { group = "androidx.appcompat", name = "appcompat", version.ref = "appcompat" }
 navigation-compose = { group = "androidx.navigation", name = "navigation-compose", version.ref = "navigation-compose" }
 lifecycle-viewmodel-compose = { group = "androidx.lifecycle", name = "lifecycle-viewmodel-compose", version.ref = "lifecycle" }
 lifecycle-runtime-compose = { group = "androidx.lifecycle", name = "lifecycle-runtime-compose", version.ref = "lifecycle" }
 okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
 kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version.ref = "kotlinx-serialization" }
 kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }
+work-runtime-ktx = { group = "androidx.work", name = "work-runtime-ktx", version.ref = "work" }
+quartz = { group = "com.vitorpamplona.quartz", name = "quartz", version.ref = "quartz" }
 secp256k1-kmp = { group = "fr.acinq.secp256k1", name = "secp256k1-kmp", version.ref = "secp256k1-kmp" }
 secp256k1-kmp-jni-android = { group = "fr.acinq.secp256k1", name = "secp256k1-kmp-jni-android", version.ref = "secp256k1-kmp" }
 coil-compose = { group = "io.coil-kt.coil3", name = "coil-compose", version.ref = "coil" }
@@ -61,15 +65,10 @@ biometric = { group = "androidx.biometric", name = "biometric", version.ref = "b
 profileinstaller = { group = "androidx.profileinstaller", name = "profileinstaller", version.ref = "profileinstaller" }
 splashscreen = { group = "androidx.core", name = "core-splashscreen", version.ref = "splashscreen" }
 zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxing" }
-mlkit-translate = { group = "com.google.mlkit", name = "translate", version.ref = "mlkit-translate" }
-mlkit-language-id = { group = "com.google.mlkit", name = "language-id", version.ref = "mlkit-language-id" }
-mlkit-barcode = { group = "com.google.mlkit", name = "barcode-scanning", version.ref = "mlkit-barcode" }
 camerax-core = { group = "androidx.camera", name = "camera-core", version.ref = "camerax" }
 camerax-camera2 = { group = "androidx.camera", name = "camera-camera2", version.ref = "camerax" }
 camerax-lifecycle = { group = "androidx.camera", name = "camera-lifecycle", version.ref = "camerax" }
 camerax-view = { group = "androidx.camera", name = "camera-view", version.ref = "camerax" }
-camerax-mlkit = { group = "androidx.camera", name = "camera-mlkit-vision", version.ref = "camerax" }
-kotlinx-coroutines-play-services = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-play-services", version.ref = "coroutines" }
 objectbox-android = { group = "io.objectbox", name = "objectbox-android", version.ref = "objectbox" }
 objectbox-kotlin = { group = "io.objectbox", name = "objectbox-kotlin", version.ref = "objectbox" }
 breez-sdk-spark = { group = "breez_sdk_spark", name = "bindings-android", version.ref = "breez-sdk-spark" }
@@ -79,7 +78,7 @@ kmp-tor-resource-exec = { group = "io.matthewnelson.kmp-tor", name = "resource-e
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
-kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
+android-legacy-kapt = { id = "com.android.legacy-kapt", version.ref = "agp" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
 objectbox = { id = "io.objectbox", version.ref = "objectbox" }

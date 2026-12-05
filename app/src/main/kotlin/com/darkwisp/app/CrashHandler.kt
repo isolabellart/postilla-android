@@ -10,10 +10,15 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 object CrashHandler {
 
-    const val DEVELOPER_PUBKEY = "e2ccf7cf20403f3f2a4a55b328f0de3be38558a7d5f33632fdaaefc726c1c8eb"
+    // Decoded from the Postilla account owner's npub; crash reports are sent back to this account.
+    const val CRASH_REPORT_RECIPIENT_PUBKEY = "f4db5270bd991b17bea1e6d035f45dee392919c29474bbac10342d223c74e0d0"
     private const val CRASH_LOG_FILE = "crash_log.txt"
 
     private var defaultHandler: Thread.UncaughtExceptionHandler? = null
@@ -37,7 +42,7 @@ object CrashHandler {
             }
 
             val log = buildString {
-                appendLine("Wisp Crash Report")
+                appendLine("Postilla Crash Report")
                 appendLine("=================")
                 appendLine("Time: $timestamp")
                 appendLine("Version: $version")
@@ -64,27 +69,72 @@ object CrashHandler {
         File(context.filesDir, CRASH_LOG_FILE).delete()
     }
 
-    private val DEVELOPER_DM_RELAYS = listOf(
-        "wss://relay.0xchat.com",
-        "wss://relay.utxo.one/chat",
-        "wss://relay.damus.io"
+    private val CRASH_REPORT_RELAYS = listOf(
+        "wss://auth1.nostr.com",
+        "wss://nos.lol"
     )
 
-    suspend fun sendCrashDm(keyRepo: KeyRepository, relayPool: RelayPool, crashLog: String) {
-        val keypair = keyRepo.getKeypair() ?: return
+    /**
+     * Sends one NIP-17 gift wrap to the configured report relays.
+     * Success is returned only after at least one relay answers with an accepted NIP-20 OK.
+     * A queued WebSocket write is not treated as successful delivery.
+     */
+    suspend fun sendCrashDm(keyRepo: KeyRepository, relayPool: RelayPool, crashLog: String): Boolean {
+        return try {
+            val keypair = keyRepo.getKeypair() ?: return false
+            val recipientPubkey = CRASH_REPORT_RECIPIENT_PUBKEY
+                .chunked(2)
+                .map { it.toInt(16).toByte() }
+                .toByteArray()
+            if (recipientPubkey.size != 32) return false
 
-        val recipientPubkey = DEVELOPER_PUBKEY.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+            val wrap = Nip17.createGiftWrap(
+                senderPrivkey = keypair.privkey,
+                senderPubkey = keypair.pubkey,
+                recipientPubkey = recipientPubkey,
+                message = crashLog
+            )
+            val message = ClientMessage.event(wrap)
 
-        val wrap = Nip17.createGiftWrap(
-            senderPrivkey = keypair.privkey,
-            senderPubkey = keypair.pubkey,
-            recipientPubkey = recipientPubkey,
-            message = crashLog
-        )
-        val msg = ClientMessage.event(wrap)
+            // Start listening before opening the report relays. If a relay requires
+            // NIP-42, RelayPool will ask the user for approval; once AUTH is sent,
+            // retry the same Gift Wrap so it can receive a real accepted NIP-20 OK.
+            val authRetryJob = CoroutineScope(Dispatchers.IO).launch(
+                start = CoroutineStart.UNDISPATCHED
+            ) {
+                relayPool.authCompleted.collect { authenticatedUrl ->
+                    if (authenticatedUrl in CRASH_REPORT_RELAYS) {
+                        relayPool.sendToRelayOrEphemeral(
+                            url = authenticatedUrl,
+                            message = message,
+                            write = true,
+                            autoReconnect = true
+                        )
+                    }
+                }
+            }
 
-        for (url in DEVELOPER_DM_RELAYS) {
-            relayPool.sendToRelayOrEphemeral(url, msg)
+            try {
+                val outcome = relayPool.publishWithConfirmation(
+                    eventId = wrap.id,
+                    timeoutMs = 15_000L
+                ) {
+                    CRASH_REPORT_RELAYS.count { url ->
+                        relayPool.markDmDeliveryTarget(url)
+                        relayPool.sendToRelayOrEphemeral(
+                            url = url,
+                            message = message,
+                            write = true,
+                            autoReconnect = true
+                        )
+                    }
+                }
+                outcome.confirmed
+            } finally {
+                authRetryJob.cancel()
+            }
+        } catch (_: Exception) {
+            false
         }
     }
 }

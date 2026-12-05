@@ -104,4 +104,53 @@ class BoundedVerificationTest {
             scope.cancel()
         }
     }
+
+    @Test
+    fun cacheEvictionRespectsApproximateByteBudget() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val calls = AtomicInteger()
+            val verifier = BoundedVerification<String>(
+                scope,
+                workerCount = 1,
+                cacheSize = 10,
+                maxCacheWeightBytes = 4,
+                cacheWeightOf = { it.length.toLong() }
+            ) {
+                calls.incrementAndGet()
+                true
+            }
+
+            assertTrue(verifier.verify("aa"))
+            assertTrue(verifier.verify("bbb")) // Evicts "aa" to stay within four bytes.
+            assertTrue(verifier.verify("aa"))
+            assertEquals(3, calls.get())
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun oversizedVerificationEntryIsCheckedButNotCached() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val calls = AtomicInteger()
+            val verifier = BoundedVerification<String>(
+                scope,
+                workerCount = 1,
+                maxCacheWeightBytes = 2,
+                cacheWeightOf = { it.length.toLong() }
+            ) {
+                calls.incrementAndGet()
+                true
+            }
+
+            assertTrue(verifier.verify("large"))
+            assertTrue(verifier.verify("large"))
+            assertEquals(2, calls.get())
+        } finally {
+            scope.cancel()
+        }
+    }
+
 }

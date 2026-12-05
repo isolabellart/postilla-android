@@ -20,8 +20,9 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.People
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.DataObject
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
+import com.darkwisp.app.ui.component.PostillaDropdownMenu as DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -140,6 +141,7 @@ fun ListsHubScreen(
         floatingActionButton = {
             FloatingActionButton(
                 onClick = { showCreateDialog = true },
+                modifier = Modifier.padding(bottom = 88.dp),
                 containerColor = MaterialTheme.colorScheme.primary
             ) {
                 Icon(Icons.Default.Add, contentDescription = stringResource(R.string.btn_create))
@@ -149,7 +151,8 @@ fun ListsHubScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
+                .padding(padding),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 112.dp)
         ) {
             // People Lists section
             item {
@@ -344,14 +347,16 @@ private fun FollowSetRow(
         ) {
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.btn_copy_list_json)) },
-                onClick = {
+                                leadingIcon = { Icon(Icons.Outlined.DataObject, contentDescription = null) },
+onClick = {
                     menuExpanded = false
                     showJsonDialog = true
                 }
             )
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.btn_delete), color = MaterialTheme.colorScheme.error) },
-                onClick = {
+                                leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null) },
+onClick = {
                     menuExpanded = false
                     onDelete()
                 }
@@ -434,14 +439,16 @@ private fun BookmarkSetRow(
         ) {
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.btn_copy_list_json)) },
-                onClick = {
+                                leadingIcon = { Icon(Icons.Outlined.DataObject, contentDescription = null) },
+onClick = {
                     menuExpanded = false
                     showJsonDialog = true
                 }
             )
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.btn_delete), color = MaterialTheme.colorScheme.error) },
-                onClick = {
+                                leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null) },
+onClick = {
                     menuExpanded = false
                     onDelete()
                 }

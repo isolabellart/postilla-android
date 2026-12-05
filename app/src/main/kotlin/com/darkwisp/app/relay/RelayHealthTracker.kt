@@ -12,8 +12,8 @@ import com.darkwisp.app.repo.BoundedExpiryCache
  * when the app pauses (recorded normally) or when the relay disconnects mid-session
  * (counted as a failure). An `appIsActive` flag on RelayPool gates all tracking.
  *
- * Relays are marked bad only when they return a 5xx HTTP error — rate limiting
- * and mid-session disconnects are not penalised.
+ * Relays are marked bad only after repeated 5xx responses in a short window —
+ * one transient server error, rate limiting, and mid-session disconnects are not penalised.
  */
 class RelayHealthTracker(
     private val context: Context,
@@ -23,7 +23,9 @@ class RelayHealthTracker(
         private const val TAG = "RelayHealthTracker"
         private const val MAX_SESSION_HISTORY = 10
         private const val MIN_SESSION_DURATION_MS = 30_000L
-        private const val BAD_RELAY_EXPIRY_MS = 24 * 60 * 60 * 1000L // 24 hours
+        private const val BAD_RELAY_EXPIRY_MS = 60 * 60 * 1000L // 1 hour after repeated server failures
+        private const val SERVER_ERROR_WINDOW_MS = 5 * 60 * 1000L
+        private const val SERVER_ERROR_THRESHOLD = RelayHealthPolicy.SERVER_ERROR_THRESHOLD
 
         private fun prefsName(pubkeyHex: String?): String =
             if (pubkeyHex != null) "wisp_relay_health_$pubkeyHex" else "wisp_relay_health"
@@ -67,6 +69,11 @@ class RelayHealthTracker(
     /** URL → reason it was marked bad. Entries expire after [BAD_RELAY_EXPIRY_MS]; bounded so
      *  transient 5xx URLs can never accumulate without limit. */
     private val badRelays = BoundedExpiryCache<String, String>(capacity = 128, ttlMillis = BAD_RELAY_EXPIRY_MS)
+    /** Count repeated 5xx responses in a short window; one transient server error is not a blacklist. */
+    private val serverErrorBursts = BoundedExpiryCache<String, Int>(
+        capacity = 128,
+        ttlMillis = SERVER_ERROR_WINDOW_MS
+    )
 
     var onBadRelaysChanged: (() -> Unit)? = null
 
@@ -79,6 +86,7 @@ class RelayHealthTracker(
     @Synchronized
     fun onRelayConnected(url: String) {
         activeSessions[url] = ActiveSession()
+        serverErrorBursts.remove(url)
         val stats = getOrCreateStats(url)
         stats.totalConnections++
         stats.lastConnectedAt = System.currentTimeMillis()
@@ -121,16 +129,29 @@ class RelayHealthTracker(
     }
 
     /**
-     * Mark a relay bad immediately due to a 5xx server error.
+     * Count 5xx responses in a short window; only repeated server errors temporarily exclude a relay.
      */
     @Synchronized
     fun onServerError(url: String, httpCode: Int) {
         val now = System.currentTimeMillis()
         if (badRelays.contains(url, now)) return
-        badRelays.add(url, "Server error HTTP $httpCode", now)
+
+        val consecutiveErrors = (serverErrorBursts.get(url, now) ?: 0) + 1
+        serverErrorBursts.add(url, consecutiveErrors, now)
+        if (!RelayHealthPolicy.shouldMarkBad(consecutiveErrors)) {
+            Log.w(
+                TAG,
+                "Transient server error for $url (HTTP $httpCode, $consecutiveErrors/$SERVER_ERROR_THRESHOLD within 5 min); keeping relay eligible"
+            )
+            return
+        }
+
+        val reason = "Repeated server errors (HTTP $httpCode, $consecutiveErrors within 5 min)"
+        badRelays.add(url, reason, now)
+        serverErrorBursts.remove(url)
         onBadRelaysChanged?.invoke()
         saveToPrefs()
-        Log.w(TAG, "Relay marked BAD: $url (HTTP $httpCode)")
+        Log.w(TAG, "Relay marked BAD temporarily: $url ($reason, expires in 1h)")
     }
 
     /**
@@ -201,6 +222,7 @@ class RelayHealthTracker(
     }
 
     fun clearBadRelay(url: String) {
+        serverErrorBursts.remove(url)
         if (badRelays.remove(url)) {
             sessionHistory.remove(url)
             saveToPrefs()
@@ -210,6 +232,7 @@ class RelayHealthTracker(
     }
 
     fun clearAllBadRelays() {
+        serverErrorBursts.clear()
         if (badRelays.size() > 0) {
             val count = badRelays.size()
             badRelays.clear()
@@ -264,6 +287,7 @@ class RelayHealthTracker(
         sessionHistory.clear()
         lifetimeStats.clear()
         badRelays.clear()
+        serverErrorBursts.clear()
         if (clearPersisted) prefs.edit().clear().apply()
     }
 
@@ -402,7 +426,7 @@ class RelayHealthTracker(
         }
 
         if (badRelays.size() > 0) {
-            Log.d(TAG, "Loaded ${badRelays.size()} bad relays (24h expiry), ${lifetimeStats.size} relay stats")
+            Log.d(TAG, "Loaded ${badRelays.size()} bad relays (1h expiry), ${lifetimeStats.size} relay stats")
         }
     }
 }

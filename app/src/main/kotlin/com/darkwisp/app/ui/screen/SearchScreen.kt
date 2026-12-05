@@ -1,5 +1,7 @@
 package com.darkwisp.app.ui.screen
 
+import com.darkwisp.app.ui.component.PostillaExposedDropdownMenu
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -29,6 +31,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -51,6 +54,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -294,15 +298,31 @@ fun SearchScreen(
                     }
                 }
 
-                users.isEmpty() && notes.isEmpty() && query.isNotEmpty() && !isSearching -> {
+                users.isEmpty() && notes.isEmpty() &&
+                    query.trim().length >= 2 &&
+                    query.lastOrNull()?.isWhitespace() != true &&
+                    !isSearching -> {
                     Box(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            stringResource(R.string.error_no_results_found),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Column(
+                            modifier = Modifier.padding(horizontal = 24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Text(
+                                stringResource(R.string.error_no_results_found),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                stringResource(R.string.search_no_results_relay_hint),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                     }
                 }
 
@@ -575,13 +595,14 @@ private fun RelaySelector(
                 .fillMaxWidth()
         )
 
-        ExposedDropdownMenu(
+        PostillaExposedDropdownMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false }
         ) {
             // Default search relay
             DropdownMenuItem(
                 text = { Text(SearchViewModel.DEFAULT_SEARCH_RELAY.removePrefix("wss://")) },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                 onClick = {
                     onSelectDefault()
                     expanded = false
@@ -602,6 +623,7 @@ private fun RelaySelector(
                             overflow = TextOverflow.Ellipsis
                         )
                     },
+                    leadingIcon = { Icon(Icons.Default.Hub, contentDescription = null) },
                     trailingIcon = {
                         IconButton(
                             onClick = { onRemoveRelay(url) },
@@ -626,6 +648,7 @@ private fun RelaySelector(
             // All relays option
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.tab_all_relays)) },
+                leadingIcon = { Icon(Icons.Default.Tune, contentDescription = null) },
                 onClick = {
                     onSelectAllRelays()
                     expanded = false

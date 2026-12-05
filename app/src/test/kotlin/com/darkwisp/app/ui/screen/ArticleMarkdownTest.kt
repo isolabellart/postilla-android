@@ -50,4 +50,81 @@ class ArticleMarkdownTest {
             blocks
         )
     }
+    @Test
+    fun strikeCodeAndHeadingSixFormattingAreAvailable() {
+        val strike = formatArticleMarkdownSelection("before word after", 7, 11, ArticleMarkdownFormat.STRIKE)
+        val code = formatArticleMarkdownSelection("snippet", 0, 7, ArticleMarkdownFormat.INLINE_CODE)
+        val heading = formatArticleMarkdownSelection("Heading", 0, 7, ArticleMarkdownFormat.HEADING_6)
+        assertEquals("before ~~word~~ after", strike.text)
+        assertEquals(96.toChar() + "snippet" + 96.toChar(), code.text)
+        assertEquals("###### Heading", heading.text)
+    }
+
+    @Test
+    fun previewParserPreservesAllSixHeadingLevels() {
+        val titles = listOf("One", "Two", "Three", "Four", "Five", "Six")
+        val markdown = titles.mapIndexed { index, title -> "#".repeat(index + 1) + " " + title }.joinToString("\n")
+        val expected = titles.mapIndexed { index, title -> ArticleMarkdownBlock.Heading(index + 1, title) }
+        assertEquals(expected, parseArticleMarkdown(markdown))
+    }
+
+    @Test
+    fun tableAndTaskListAreParsedForPreview() {
+        val blocks = parseArticleMarkdown("| Name | Value |\n| --- | --- |\n| A | B |\n- [x] done\n- [ ] next")
+        assertEquals(3, blocks.size)
+        assertEquals(ArticleMarkdownBlock.Table(listOf("Name", "Value"), listOf(listOf("A", "B"))), blocks[0])
+        assertEquals(ArticleMarkdownBlock.TaskItem(true, "done"), blocks[1])
+        assertEquals(ArticleMarkdownBlock.TaskItem(false, "next"), blocks[2])
+    }
+
+    @Test
+    fun markdownLinkAndFootnoteBlocksKeepTheirContent() {
+        val blocks = parseArticleMarkdown("[Postilla](https://example.com)\n\n[^note]: Extra context")
+        assertEquals(ArticleMarkdownBlock.Paragraph("[Postilla](https://example.com)"), blocks[0])
+        assertEquals(ArticleMarkdownBlock.Footnote("note", "Extra context"), blocks[1])
+    }
+    @Test
+    fun inlineDollarMathIsRecognizedInsideParagraphText() {
+        val content = "before \$x^2\$ after"
+        val match = findInlineMathAt(content, 7)
+        assertEquals("x^2", match?.formula)
+        assertEquals(12, match?.endExclusive)
+    }
+
+    @Test
+    fun inlineBracketMathIsRecognizedInsideParagraphText() {
+        val content = "value \\(\\frac{a}{b}\\)"
+        val match = findInlineMathAt(content, 6)
+        assertEquals("\\frac{a}{b}", match?.formula)
+        assertEquals(content.length, match?.endExclusive)
+    }
+
+    @Test
+    fun inlineMathRecognizerIgnoresEscapedAndDisplayDollarDelimiters() {
+        assertEquals(null, findInlineMathAt("\\\$not-math", 1))
+        assertEquals(null, findInlineMathAt("\$\$x^2\$\$", 0))
+    }
+
+    @Test
+    fun bracketDelimitedDisplayMathIsParsedAsFormula() {
+        val open = "\\" + "["
+        val close = "\\" + "]"
+        assertEquals(
+            listOf(
+                ArticleMarkdownBlock.Paragraph("Lead-in text"),
+                ArticleMarkdownBlock.Math("\\frac{a}{b}")
+            ),
+            parseArticleMarkdown("Lead-in text\n" + open + "\n\\frac{a}{b}\n" + close)
+        )
+    }
+
+    @Test
+    fun singleLineDisplayMathIsParsedAsFormula() {
+        val delimiter = 36.toChar().toString().repeat(2)
+        assertEquals(
+            listOf(ArticleMarkdownBlock.Math("E=mc^2")),
+            parseArticleMarkdown(delimiter + "E=mc^2" + delimiter)
+        )
+    }
+
 }

@@ -36,13 +36,23 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.outlined.PersonAdd
+import androidx.compose.material.icons.outlined.PersonRemove
+import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.PlaylistAdd
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.DataObject
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.Repeat
-import androidx.compose.material3.DropdownMenu
+import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -91,6 +101,8 @@ import com.darkwisp.app.nostr.NostrEvent
 import com.darkwisp.app.nostr.ProfileData
 import com.darkwisp.app.nostr.hexToByteArray
 import com.darkwisp.app.repo.EventRepository
+import com.darkwisp.app.repo.TranslationState
+import com.darkwisp.app.repo.TranslationStatus
 import com.darkwisp.app.repo.Nip05Repository
 import com.darkwisp.app.repo.Nip05Status
 import com.darkwisp.app.repo.ZapDetail
@@ -100,7 +112,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val GALLERY_KINDS = setOf(20, 21, 22)
+private val GALLERY_KINDS = setOf(20, 21, 22, 34235, 34236)
 
 private val galleryDateTimeFormat = SimpleDateFormat("MMM d, HH:mm", Locale.US)
 private val galleryDateTimeYearFormat = SimpleDateFormat("MMM d, yyyy", Locale.US)
@@ -117,6 +129,7 @@ fun GalleryCard(
     userReactionEmojis: Set<String> = emptySet(),
     onRepost: () -> Unit = {},
     onQuote: () -> Unit = {},
+    onShareAsStory: (() -> Unit)? = null,
     hasUserReposted: Boolean = false,
     repostCount: Int = 0,
     onZap: () -> Unit = {},
@@ -151,6 +164,10 @@ fun GalleryCard(
     onPin: () -> Unit = {},
     isPinned: Boolean = false,
     onDelete: () -> Unit = {},
+    translationState: TranslationState = TranslationState(),
+    onTranslate: () -> Unit = {},
+    onEditVideo: (() -> Unit)? = null,
+    allowVideoAutoplay: Boolean = true,
     quoteDepth: Int = 0,
     modifier: Modifier = Modifier,
     showDivider: Boolean = true
@@ -163,6 +180,11 @@ fun GalleryCard(
         event.tags.firstOrNull { it.size >= 1 && it[0] == "content-warning" }
     }
     var contentRevealed by remember { mutableStateOf(false) }
+    var showTranslation by remember(event.id) { mutableStateOf(true) }
+    val isTranslating =
+        translationState.status == TranslationStatus.IDENTIFYING_LANGUAGE ||
+            translationState.status == TranslationStatus.DOWNLOADING_MODEL ||
+            translationState.status == TranslationStatus.TRANSLATING
 
     // Parse media entries
     val imageEntries = remember(event.id) { Nip68.parseImetaEntries(event) }
@@ -187,6 +209,7 @@ fun GalleryCard(
             userReactionEmojis = userReactionEmojis,
             onRepost = onRepost,
             onQuote = onQuote,
+            onShareAsStory = onShareAsStory,
             hasUserReposted = hasUserReposted,
             repostCount = repostCount,
             onZap = onZap,
@@ -220,6 +243,8 @@ fun GalleryCard(
             onPin = onPin,
             isPinned = isPinned,
             onDelete = onDelete,
+            translationState = translationState,
+            onTranslate = onTranslate,
             quoteDepth = quoteDepth,
             modifier = modifier,
             showDivider = showDivider
@@ -346,6 +371,45 @@ fun GalleryCard(
                     }
                 }
             }
+            if (event.content.isNotBlank() && (contentWarning == null || contentRevealed)) {
+                IconButton(
+                    onClick = {
+                        if (translationState.status == TranslationStatus.DONE) {
+                            showTranslation = !showTranslation
+                        } else if (!isTranslating && translationState.status != TranslationStatus.SAME_LANGUAGE) {
+                            onTranslate()
+                        }
+                    },
+                    enabled = !isTranslating && translationState.status != TranslationStatus.SAME_LANGUAGE,
+                    modifier = Modifier.size(28.dp)
+                ) {
+                    if (isTranslating) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 1.5.dp,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Outlined.Translate,
+                            contentDescription = stringResource(
+                                when {
+                                    translationState.status == TranslationStatus.DONE && showTranslation -> R.string.translate_show_original
+                                    translationState.status == TranslationStatus.DONE -> R.string.translate_show_translation
+                                    translationState.status == TranslationStatus.SAME_LANGUAGE -> R.string.translate_same_language
+                                    else -> R.string.translate_translate
+                                }
+                            ),
+                            tint = if (translationState.status == TranslationStatus.DONE && showTranslation) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
             Text(
                 text = timestamp,
                 style = MaterialTheme.typography.labelSmall,
@@ -381,13 +445,14 @@ fun GalleryCard(
                         modifier = Modifier.size(18.dp)
                     )
                 }
-                DropdownMenu(
+                PostillaDropdownMenu(
                     expanded = menuExpanded,
                     onDismissRequest = { menuExpanded = false }
                 ) {
                     if (!isOwnEvent) {
                         DropdownMenuItem(
                             text = { Text(if (isFollowingAuthor) stringResource(R.string.btn_unfollow) else stringResource(R.string.btn_follow)) },
+                            leadingIcon = { Icon(if (isFollowingAuthor) Icons.Outlined.PersonRemove else Icons.Outlined.PersonAdd, contentDescription = null) },
                             onClick = {
                                 menuExpanded = false
                                 onFollowAuthor()
@@ -395,6 +460,7 @@ fun GalleryCard(
                         )
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.btn_block)) },
+                            leadingIcon = { Icon(Icons.Outlined.Block, contentDescription = null) },
                             onClick = {
                                 menuExpanded = false
                                 onBlockAuthor()
@@ -403,14 +469,26 @@ fun GalleryCard(
                     }
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.btn_add_to_list)) },
+                        leadingIcon = { Icon(Icons.Outlined.PlaylistAdd, contentDescription = null) },
                         onClick = {
                             menuExpanded = false
                             onAddToList()
                         }
                     )
                     if (isOwnEvent) {
+                        if (Nip71.isAddressableVideo(event) && onEditVideo != null) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.video_edit_action)) },
+                                leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onEditVideo()
+                                }
+                            )
+                        }
                         DropdownMenuItem(
                             text = { Text(if (isPinned) stringResource(R.string.btn_unpin_from_profile) else stringResource(R.string.btn_pin_to_profile)) },
+                            leadingIcon = { Icon(Icons.Outlined.PushPin, contentDescription = null) },
                             onClick = {
                                 menuExpanded = false
                                 onPin()
@@ -418,6 +496,7 @@ fun GalleryCard(
                         )
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.btn_delete)) },
+                            leadingIcon = { Icon(Icons.Outlined.DeleteOutline, contentDescription = null) },
                             onClick = {
                                 menuExpanded = false
                                 onDelete()
@@ -426,6 +505,7 @@ fun GalleryCard(
                     }
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.btn_share)) },
+                        leadingIcon = { Icon(Icons.Outlined.Share, contentDescription = null) },
                         onClick = {
                             menuExpanded = false
                             try {
@@ -441,6 +521,7 @@ fun GalleryCard(
                     )
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.btn_copy_note_id)) },
+                        leadingIcon = { Icon(Icons.Outlined.Link, contentDescription = null) },
                         onClick = {
                             menuExpanded = false
                             try {
@@ -456,6 +537,7 @@ fun GalleryCard(
                     )
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.btn_copy_note_json)) },
+                        leadingIcon = { Icon(Icons.Outlined.DataObject, contentDescription = null) },
                         onClick = {
                             menuExpanded = false
                             clipboardManager.setText(AnnotatedString(event.toJson()))
@@ -581,7 +663,7 @@ fun GalleryCard(
                 }
             }
         } else if (videoEntries.isNotEmpty()) {
-            // Video event (kind 21/22) — use inline video player, same as kind 1 feed
+            // NIP-71 video event (kind 21/22 or addressable 34235/34236).
             val video = videoEntries[0]
             InlineVideoPlayerWithFullscreen(
                 meta = MediaMeta(
@@ -589,19 +671,27 @@ fun GalleryCard(
                     mime = video.mimeType,
                     dimension = video.dim,
                     thumbhash = video.thumbhash,
-                    blurhash = video.blurhash
+                    blurhash = video.blurhash,
+                    image = video.thumbnailUrl
                 ),
                 onFullScreen = { positionMs ->
                     FullScreenVideoState.enter(video.url, positionMs)
-                }
+                },
+                allowAutoPlay = allowVideoAutoplay
             )
         }
 
         // Description (event.content)
         if (event.content.isNotBlank()) {
             Spacer(Modifier.height(8.dp))
+            val displayedContent =
+                if (translationState.status == TranslationStatus.DONE && showTranslation) {
+                    translationState.translatedText
+                } else {
+                    event.content
+                }
             RichContent(
-                content = event.content,
+                content = displayedContent,
                 eventRepo = eventRepo,
                 emojiMap = emojiMap,
                 onProfileClick = onNavigateToProfile,
@@ -614,6 +704,14 @@ fun GalleryCard(
                     color = MaterialTheme.colorScheme.onSurface
                 )
             )
+            if (translationState.status == TranslationStatus.ERROR) {
+                Text(
+                    text = translationState.errorMessage,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+            }
         }
 
         // Top zapper banner
@@ -648,6 +746,7 @@ fun GalleryCard(
                 userReactionEmojis = userReactionEmojis,
                 onRepost = onRepost,
                 onQuote = onQuote,
+                onShareAsStory = onShareAsStory,
                 hasUserReposted = hasUserReposted,
                 repostCount = repostCount,
                 onZap = onZap,

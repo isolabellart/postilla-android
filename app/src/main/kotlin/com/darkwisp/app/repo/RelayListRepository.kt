@@ -61,8 +61,7 @@ class RelayListRepository internal constructor(private val prefs: SharedPreferen
     fun updateDmRelaysFromEvent(event: NostrEvent) {
         if (event.kind != Nip51.KIND_DM_RELAYS) return
         val relays = Nip51.parseRelaySet(event)
-        if (relays.isEmpty()) return
-
+        // An explicitly empty kind-10050 event clears the previous inbox list.
         dmRelayCache.update(event.pubkey, relays, event.created_at)
     }
 

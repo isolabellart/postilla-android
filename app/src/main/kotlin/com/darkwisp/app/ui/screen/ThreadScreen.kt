@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -120,7 +121,8 @@ fun ThreadScreen(
     isEmojiSetAdded: ((String, String) -> Boolean)? = null,
     /** Whether the user can private-zap [event]'s author (local keypair + DM relays on both sides). */
     canPrivateZapFor: (NostrEvent) -> Boolean = { false },
-    onMarketplaceListingClick: ((NostrEvent) -> Unit)? = null
+    onMarketplaceListingClick: ((NostrEvent) -> Unit)? = null,
+    onCurationClick: ((String, String, List<String>) -> Unit)? = null
 ) {
     val flatThread by viewModel.flatThread.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
@@ -189,7 +191,7 @@ fun ThreadScreen(
 
     val resolvedEmojisState = rememberUpdatedState(resolvedEmojis)
     val unicodeEmojisState = rememberUpdatedState(unicodeEmojis)
-    val noteActions = remember(userPubkey, onMarketplaceListingClick) {
+    val noteActions = remember(userPubkey, onMarketplaceListingClick, onCurationClick) {
         NoteActions(
             onReply = onReply,
             onReact = onReact,
@@ -211,6 +213,7 @@ fun ThreadScreen(
             onHashtagClick = onHashtagClick,
             onRelayClick = onRelayClick,
             onArticleClick = onArticleClick,
+            onCurationClick = onCurationClick,
             onPayInvoice = onPayInvoice,
             onGroupRoom = onGroupRoom,
             onLiveStreamClick = onLiveStreamClick,
@@ -388,6 +391,8 @@ fun ThreadScreen(
                                         nip05Repo = nip05Repo,
                                         onQuotedNoteClick = onQuotedNoteClick,
                                         noteActions = noteActions,
+                                        translationState = translationState,
+                                        onTranslate = { translationRepo?.translate(event.id, event.content) },
                                         showDivider = !showConnector,
                                         modifier = Modifier.padding(start = indentPadding)
                                     )
@@ -603,6 +608,7 @@ private fun ThreadReplyBar(
         modifier = Modifier
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.background)
+            .navigationBarsPadding()
     ) {
         HorizontalDivider(
             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),

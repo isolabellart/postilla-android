@@ -1,5 +1,7 @@
 package com.darkwisp.app.ui.screen
 
+import com.darkwisp.app.ui.component.PostillaSettingsTitle
+import androidx.compose.material.icons.outlined.Tune
 import android.app.Activity
 import android.app.Application
 import androidx.compose.foundation.background
@@ -44,6 +46,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,12 +63,12 @@ import com.darkwisp.app.repo.DiagnosticLogger
 import com.darkwisp.app.repo.ExchangeRateRepository
 import com.darkwisp.app.repo.FiatPreferences
 import com.darkwisp.app.repo.InterfacePreferences
-import com.darkwisp.app.ui.component.TranslationSettingsSection
+import com.darkwisp.app.repo.PostillaUpdateManager
 import com.darkwisp.app.ui.component.PostillaBrandMark
 import com.darkwisp.app.repo.LocaleRepository
 import com.darkwisp.app.ui.theme.wispSwitchColors
 import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material3.DropdownMenu
+import com.darkwisp.app.ui.component.PostillaDropdownMenu as DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SegmentedButton
@@ -75,6 +78,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.collectAsState
 import java.text.DateFormat
 import java.util.Date
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -84,7 +88,8 @@ fun InterfaceScreen(
     onBack: () -> Unit,
     onChanged: () -> Unit,
     isDarkTheme: Boolean,
-    onToggleTheme: () -> Unit
+    onToggleTheme: () -> Unit,
+    onLegacyDmChanged: (Boolean) -> Unit = {}
 ) {
     var isLargeText by remember { mutableStateOf(interfacePrefs.isLargeText()) }
     var newNotesHidden by remember { mutableStateOf(interfacePrefs.isNewNotesButtonHidden()) }
@@ -92,17 +97,27 @@ fun InterfaceScreen(
     var autoLoadMedia by remember { mutableStateOf(interfacePrefs.isAutoLoadMedia()) }
     var videoAutoPlay by remember { mutableStateOf(interfacePrefs.isVideoAutoPlay()) }
     var mediaLayout by remember { mutableStateOf(interfacePrefs.getMediaLayoutStyle()) }
+    var storiesHidden by remember { mutableStateOf(interfacePrefs.isStoriesHidden()) }
     var liveStreamsHidden by remember { mutableStateOf(interfacePrefs.isLiveStreamsHidden()) }
+    var autoDeleteExpiredStories by remember { mutableStateOf(interfacePrefs.isAutoDeleteExpiredStories()) }
+    var storyViewReceiptsEnabled by remember { mutableStateOf(interfacePrefs.isStoryViewReceiptsEnabled()) }
+    var autoHideFeedChrome by remember { mutableStateOf(interfacePrefs.isFeedChromeAutoHideEnabled()) }
     var notifFeedStyle by remember { mutableStateOf(interfacePrefs.getNotificationFeedStyle()) }
     var selectedLanguage by remember { mutableStateOf(interfacePrefs.getLanguage()) }
     var languagesExpanded by remember { mutableStateOf(false) }
     var drawerOnRight by remember { mutableStateOf(interfacePrefs.isDrawerOnRight()) }
+    var legacyDmEnabled by remember { mutableStateOf(interfacePrefs.isLegacyDmEnabled()) }
+    val updateContext = LocalContext.current
+    val updateCheckScope = rememberCoroutineScope()
+    var updateCheckInProgress by remember { mutableStateOf(false) }
+    var updateCheckMessage by remember { mutableIntStateOf(0) }
+    var updateCheckVersion by remember { mutableStateOf<String?>(null) }
 
     Scaffold(
         contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.title_interface)) },
+                title = { PostillaSettingsTitle(stringResource(R.string.title_interface), Icons.Outlined.Tune) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.cd_back))
@@ -121,6 +136,8 @@ fun InterfaceScreen(
                 .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp)
+                // Keep the final update controls and version link clear of the floating bottom bar.
+                .padding(bottom = 120.dp)
         ) {
             // Postilla identity and direct light/dark theme controls.
             Card(
@@ -155,7 +172,7 @@ fun InterfaceScreen(
                     ) {
                         Icon(
                             Icons.Outlined.LightMode,
-                            contentDescription = "Light theme",
+                            contentDescription = stringResource(R.string.postilla_theme_light),
                             tint = if (!isDarkTheme) MaterialTheme.colorScheme.primary
                                 else MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -165,7 +182,7 @@ fun InterfaceScreen(
                     ) {
                         Icon(
                             Icons.Outlined.DarkMode,
-                            contentDescription = "Dark theme",
+                            contentDescription = stringResource(R.string.postilla_theme_dark),
                             tint = if (isDarkTheme) MaterialTheme.colorScheme.primary
                                 else MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -242,12 +259,6 @@ fun InterfaceScreen(
                     }
                 }
             }
-
-            Spacer(Modifier.height(24.dp))
-
-            TranslationSettingsSection(interfacePrefs)
-
-            Spacer(Modifier.height(24.dp))
 
             // Drawer position
             Column(modifier = Modifier.fillMaxWidth()) {
@@ -443,6 +454,30 @@ fun InterfaceScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
+                    Text(stringResource(R.string.settings_stories_hidden), style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        stringResource(R.string.settings_stories_hidden_summary),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = storiesHidden,
+                    onCheckedChange = {
+                        storiesHidden = it
+                        interfacePrefs.setStoriesHidden(it)
+                        if (!it) liveStreamsHidden = true
+                        onChanged()
+                    },
+                    colors = wispSwitchColors()
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(stringResource(R.string.settings_hide_live_streams), style = MaterialTheme.typography.bodyMedium)
                     Text(
                         stringResource(R.string.settings_hide_live_streams_description),
@@ -455,6 +490,78 @@ fun InterfaceScreen(
                     onCheckedChange = {
                         liveStreamsHidden = it
                         interfacePrefs.setLiveStreamsHidden(it)
+                        if (!it) storiesHidden = true
+                        onChanged()
+                    },
+                    colors = wispSwitchColors()
+                )
+            }
+
+            Spacer(Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(stringResource(R.string.settings_story_view_receipts), style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        stringResource(R.string.settings_story_view_receipts_description),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = storyViewReceiptsEnabled,
+                    onCheckedChange = {
+                        storyViewReceiptsEnabled = it
+                        interfacePrefs.setStoryViewReceiptsEnabled(it)
+                        onChanged()
+                    },
+                    colors = wispSwitchColors()
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(stringResource(R.string.settings_stories_auto_delete), style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        stringResource(R.string.settings_stories_auto_delete_summary),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = autoDeleteExpiredStories,
+                    onCheckedChange = {
+                        autoDeleteExpiredStories = it
+                        interfacePrefs.setAutoDeleteExpiredStories(it)
+                        onChanged()
+                    },
+                    colors = wispSwitchColors()
+                )
+            }
+
+            Spacer(Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(stringResource(R.string.settings_auto_hide_feed_chrome), style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        stringResource(R.string.settings_auto_hide_feed_chrome_description),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = autoHideFeedChrome,
+                    onCheckedChange = {
+                        autoHideFeedChrome = it
+                        interfacePrefs.setFeedChromeAutoHideEnabled(it)
                         onChanged()
                     },
                     colors = wispSwitchColors()
@@ -500,6 +607,35 @@ fun InterfaceScreen(
                         }
                     }
                 }
+            }
+
+            Spacer(Modifier.height(24.dp))
+
+            Text(
+                text = stringResource(R.string.settings_chat_compatibility),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(stringResource(R.string.settings_legacy_dm_title), style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        stringResource(R.string.settings_legacy_dm_description),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = legacyDmEnabled,
+                    onCheckedChange = { enabled ->
+                        legacyDmEnabled = enabled
+                        interfacePrefs.setLegacyDmEnabled(enabled)
+                        onLegacyDmChanged(enabled)
+                        onChanged()
+                    },
+                    colors = wispSwitchColors()
+                )
             }
 
             Spacer(Modifier.height(24.dp))
@@ -670,6 +806,7 @@ fun InterfaceScreen(
                         ExchangeRateRepository.SUPPORTED.forEach { c ->
                             DropdownMenuItem(
                                 text = { Text("${c.symbol}  ${c.code} — ${c.name}") },
+                                leadingIcon = { Icon(Icons.Outlined.CurrencyBitcoin, contentDescription = null) },
                                 onClick = {
                                     fiatPrefs.setCurrency(c.code)
                                     currencyPickerExpanded = false
@@ -721,12 +858,12 @@ fun InterfaceScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Zap Icon", style = MaterialTheme.typography.bodyMedium)
+                    Text(stringResource(R.string.postilla_interface_zap_icon), style = MaterialTheme.typography.bodyMedium)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Icon(
                         Icons.Outlined.CurrencyBitcoin,
-                        contentDescription = "Bitcoin symbol",
+                        contentDescription = stringResource(R.string.postilla_interface_bitcoin_symbol),
                         tint = if (!zapBoltIcon) MaterialTheme.colorScheme.primary
                             else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                         modifier = Modifier
@@ -738,7 +875,7 @@ fun InterfaceScreen(
                     )
                     Icon(
                         painter = painterResource(R.drawable.ic_bolt),
-                        contentDescription = "Lightning bolt",
+                        contentDescription = stringResource(R.string.postilla_interface_lightning_bolt),
                         tint = if (zapBoltIcon) MaterialTheme.colorScheme.primary
                             else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                         modifier = Modifier
@@ -752,7 +889,83 @@ fun InterfaceScreen(
             }
             }
 
-            Spacer(Modifier.height(32.dp))
+            Spacer(Modifier.height(28.dp))
+
+            // Release updates — manual force-check bypasses the 24-hour automatic-check interval.
+            Text(
+                text = stringResource(R.string.settings_app_updates),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(Modifier.height(4.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.settings_app_updates_description),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                OutlinedButton(
+                    onClick = {
+                        if (!updateCheckInProgress) {
+                            updateCheckScope.launch {
+                                updateCheckInProgress = true
+                                updateCheckMessage = 0
+                                updateCheckVersion = null
+                                val succeeded = PostillaUpdateManager.checkIfDue(
+                                    updateContext,
+                                    forceCheck = true
+                                )
+                                val offer = PostillaUpdateManager.availableUpdate.value
+                                updateCheckVersion = offer?.versionName
+                                updateCheckMessage = when {
+                                    !succeeded -> R.string.settings_update_check_failed
+                                    offer?.previewOnly == true -> R.string.settings_update_check_preview
+                                    offer != null -> R.string.settings_update_check_available
+                                    else -> R.string.settings_update_check_up_to_date
+                                }
+                                updateCheckInProgress = false
+                            }
+                        }
+                    },
+                    enabled = !updateCheckInProgress
+                ) {
+                    Text(
+                        text = stringResource(
+                            if (updateCheckInProgress) R.string.settings_update_checking
+                            else R.string.settings_check_for_updates
+                        )
+                    )
+                }
+            }
+            if (updateCheckMessage != 0) {
+                val status = when (updateCheckMessage) {
+                    R.string.settings_update_check_available ->
+                        stringResource(R.string.settings_update_check_available, updateCheckVersion.orEmpty())
+                    R.string.settings_update_check_preview ->
+                        stringResource(R.string.settings_update_check_preview, updateCheckVersion.orEmpty())
+                    R.string.settings_update_check_failed ->
+                        stringResource(R.string.settings_update_check_failed)
+                    else ->
+                        stringResource(R.string.settings_update_check_up_to_date)
+                }
+                Text(
+                    text = status,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (updateCheckMessage == R.string.settings_update_check_failed) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    modifier = Modifier.padding(top = 6.dp)
+                )
+            }
+
+            Spacer(Modifier.height(24.dp))
 
             // Version — long-press 5 times to reveal diagnostic mode
             val context = LocalContext.current

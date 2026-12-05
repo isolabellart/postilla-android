@@ -161,6 +161,51 @@ class ComposeViewModel(app: Application, private val savedStateHandle: SavedStat
 
     /** Tracks whether the current gallery upload contains a video (to prevent mixing). */
     private val _galleryHasVideo = MutableStateFlow(false)
+    val galleryHasVideo: StateFlow<Boolean> = _galleryHasVideo
+
+    private val _galleryVideoTitle = MutableStateFlow(
+        savedStateHandle.get<String>("gallery_video_title") ?: ""
+    )
+    val galleryVideoTitle: StateFlow<String> = _galleryVideoTitle
+
+    private val _galleryVideoKind = MutableStateFlow(
+        savedStateHandle.get<Int>("gallery_video_kind")?.takeIf(Nip71::isAddressableVideoKind)
+            ?: Nip71.KIND_VIDEO_ADDRESSABLE_HORIZONTAL
+    )
+    val galleryVideoKind: StateFlow<Int> = _galleryVideoKind
+
+    private val _galleryVideoTags = MutableStateFlow(
+        savedStateHandle.get<String>("gallery_video_tags") ?: ""
+    )
+    val galleryVideoTags: StateFlow<String> = _galleryVideoTags
+
+    fun updateGalleryVideoTags(value: String) {
+        val safeValue = value.take(500)
+        _galleryVideoTags.value = safeValue
+        savedStateHandle["gallery_video_tags"] = safeValue
+    }
+
+    fun galleryVideoPosterUrl(url: String): String? = _uploadedMediaMeta[url]?.thumbnailUrl
+
+    fun updateGalleryVideoKind(kind: Int) {
+        if (!Nip71.isVideoKind(kind)) return
+        _galleryVideoKind.value = kind
+        savedStateHandle["gallery_video_kind"] = kind
+    }
+
+    fun updateGalleryVideoTitle(value: String) {
+        val safeValue = value.take(200)
+        _galleryVideoTitle.value = safeValue
+        savedStateHandle["gallery_video_title"] = safeValue
+    }
+
+    private fun cleanGalleryVideoTags(): List<String> =
+        _galleryVideoTags.value
+            .split(',', '#', ' ', '\n', '\t')
+            .map { it.trim().lowercase() }
+            .filter { it.matches(Regex("[\\p{L}\\p{N}_-]{1,64}")) }
+            .distinct()
+            .take(30)
 
     /** Tracks uploaded media metadata for imeta tags and gallery orientation detection. */
     private val _uploadedMediaMeta = mutableMapOf<String, UploadedMediaMeta>()
@@ -168,7 +213,8 @@ class ComposeViewModel(app: Application, private val savedStateHandle: SavedStat
     private data class UploadedMediaMeta(
         val mimeType: String,
         val dimensions: Pair<Int, Int>? = null,
-        val thumbhash: String? = null
+        val thumbhash: String? = null,
+        val thumbnailUrl: String? = null
     )
 
     /** Image description (NIP-92 imeta `alt`) per uploaded image URL.
@@ -353,16 +399,28 @@ class ComposeViewModel(app: Application, private val savedStateHandle: SavedStat
                     }
                     // Re-extract dimensions from post-pipeline bytes so dim tags match what's uploaded.
                     val dims = extractDimensionsFromBytes(bytes, mime)
-                    val thumbhash = if (mime.startsWith("image/")) createThumbhash(bytes) else null
+                    val videoPosterBytes = if (_galleryMode.value && mime.startsWith("video/")) createVideoPosterBytes(bytes) else null
+                    val videoPosterUrl = videoPosterBytes?.let { poster ->
+                        runCatching { blossomRepo.uploadMedia(poster, "image/jpeg", "jpg", signer) }
+                            .onFailure { android.util.Log.w("PostillaGallery", "Video poster upload failed", it) }
+                            .getOrNull()
+                    }
+                    val thumbhash = when {
+                        mime.startsWith("image/") -> createThumbhash(bytes)
+                        videoPosterBytes != null -> createThumbhash(videoPosterBytes)
+                        else -> null
+                    }
                     val url = blossomRepo.uploadMedia(bytes, mime, ext, signer)
                     _uploadedUrls.value = _uploadedUrls.value + url
                     _uploadedMediaMeta[url] = UploadedMediaMeta(
                         mimeType = mime,
                         dimensions = dims,
-                        thumbhash = thumbhash
+                        thumbhash = thumbhash,
+                        thumbnailUrl = videoPosterUrl
                     )
                     if (_galleryMode.value && mime.startsWith("video/")) {
                         _galleryHasVideo.value = true
+                        updateGalleryVideoKind(Nip71.defaultVideoKind(dims?.first, dims?.second))
                     }
                     // In gallery mode, don't insert URLs into the text — they're shown in the pager
                     if (!_galleryMode.value) {
@@ -380,12 +438,70 @@ class ComposeViewModel(app: Application, private val savedStateHandle: SavedStat
         }
     }
 
+    /**
+     * Replaces the current gallery video only after the replacement has been
+     * uploaded successfully, preserving existing media and metadata on failure.
+     */
+    fun replaceGalleryVideo(uri: Uri, contentResolver: ContentResolver, signer: NostrSigner? = null) {
+        if (!_galleryMode.value || !_galleryHasVideo.value) return
+        if (_uploadProgress.value != null) return
+
+        viewModelScope.launch {
+            try {
+                _uploadProgress.value = "Uploading replacement video..."
+                val (rawBytes, rawMime, rawExt) = readFileFromUri(contentResolver, uri)
+                require(rawMime.startsWith("video/") || rawMime == "image/gif") {
+                    "Choose a video file"
+                }
+                val (bytes, mime, ext) = if (rawMime == "image/gif") {
+                    GifToMp4Converter.convert(rawBytes, getApplication())
+                } else {
+                    Triple(rawBytes, rawMime, rawExt)
+                }
+                val dimensions = extractDimensionsFromBytes(bytes, mime)
+                val posterBytes = createVideoPosterBytes(bytes)
+                val posterUrl = posterBytes?.let { poster ->
+                    runCatching { blossomRepo.uploadMedia(poster, "image/jpeg", "jpg", signer) }.getOrNull()
+                }
+                val thumbhash = posterBytes?.let { createThumbhash(it) }
+                val uploadedUrl = blossomRepo.uploadMedia(bytes, mime, ext, signer)
+
+                _uploadedMediaMeta.keys.toList().forEach { oldUrl ->
+                    if (oldUrl in _uploadedUrls.value) _uploadedMediaMeta.remove(oldUrl)
+                }
+                _altTexts.value = emptyMap()
+                _uploadedUrls.value = listOf(uploadedUrl)
+                _uploadedMediaMeta[uploadedUrl] = UploadedMediaMeta(
+                    mimeType = mime,
+                    dimensions = dimensions,
+                    thumbhash = thumbhash,
+                    thumbnailUrl = posterUrl
+                )
+                _galleryHasVideo.value = true
+                updateGalleryVideoKind(Nip71.defaultVideoKind(dimensions?.first, dimensions?.second))
+                _error.value = null
+            } catch (failure: Exception) {
+                _error.value = "Replacement upload failed: ${failure.message}"
+            } finally {
+                _uploadProgress.value = null
+            }
+        }
+    }
+
     fun removeMediaUrl(url: String) {
         _uploadedUrls.value = _uploadedUrls.value - url
         _uploadedMediaMeta.remove(url)
         _altTexts.value = _altTexts.value - url
-        // Reset video flag if all media removed
-        if (_uploadedUrls.value.isEmpty()) _galleryHasVideo.value = false
+        // Reset video state when the last uploaded media item is removed.
+        if (_uploadedUrls.value.isEmpty()) {
+            _galleryHasVideo.value = false
+            _galleryVideoTitle.value = ""
+            _galleryVideoKind.value = Nip71.KIND_VIDEO_ADDRESSABLE_HORIZONTAL
+            _galleryVideoTags.value = ""
+            savedStateHandle.remove<Int>("gallery_video_kind")
+            savedStateHandle.remove<String>("gallery_video_title")
+            savedStateHandle.remove<String>("gallery_video_tags")
+        }
         if (!_galleryMode.value) {
             val current = _content.value.text
             val newText = current.replace(url, "").replace("\n\n", "\n").trim()
@@ -682,13 +798,15 @@ class ComposeViewModel(app: Application, private val savedStateHandle: SavedStat
         if (_explicit.value) {
             tags.add(listOf("content-warning", ""))
         }
-        val isLongFormArticleReply = replyTo != null &&
-            (replyTo.kind == Nip23.KIND_LONG_FORM || Nip22.longFormRootCoordinate(replyTo) != null)
+        val isAddressableContentReply = replyTo != null &&
+            (replyTo.kind == Nip23.KIND_LONG_FORM ||
+                Nip71.isAddressableVideoKind(replyTo.kind) ||
+                Nip22.addressableRootCoordinate(replyTo) != null)
         if (replyTo != null) {
             when {
-                replyTo.kind == Nip23.KIND_LONG_FORM ->
+                replyTo.kind == Nip23.KIND_LONG_FORM || Nip71.isAddressableVideoKind(replyTo.kind) ->
                     tags.addAll(Nip22.buildAddressableRootCommentTags(replyTo))
-                isLongFormArticleReply ->
+                isAddressableContentReply ->
                     tags.addAll(Nip22.buildAddressableCommentReplyTags(replyTo))
                 else -> {
                     val hint = outboxRouter?.getRelayHint(replyTo.pubkey) ?: ""
@@ -721,7 +839,7 @@ class ComposeViewModel(app: Application, private val savedStateHandle: SavedStat
         // publicly. The compose UI hides the toggle in gallery/poll/schedule/quote modes, so we
         // branch before those tag-building paths and emit just the reply + mentions + hashtags
         // + emojis inside the encrypted rumor.
-        if (replyTo != null && _privateReply.value && !isLongFormArticleReply) {
+        if (replyTo != null && _privateReply.value && !isAddressableContentReply) {
             for (hashtag in _hashtags.value) tags.add(listOf("t", hashtag))
             tags.addAll(Nip30.buildEmojiTagsForContent(content, resolvedEmojis))
             val privateReplyTags = NostrClientTag.apply(tags, interfacePrefs.isClientTagEnabled())
@@ -750,21 +868,54 @@ class ComposeViewModel(app: Application, private val savedStateHandle: SavedStat
                 _publishing.value = false
                 return 0
             }
-            // Detect if media is video or image based on URL extension
-            val videoExts = setOf("mp4", "webm", "mov", "avi", "mkv", "m4v")
-            val isVideo = urls.any { url ->
+            // Detect videos from uploaded MIME metadata first; URL extensions are a fallback.
+            val videoExts = setOf("mp4", "webm", "mov", "avi", "mkv", "m4v", "m3u8")
+            val isVideo = _galleryHasVideo.value || urls.any { url ->
+                val mime = _uploadedMediaMeta[url]?.mimeType.orEmpty()
                 val ext = url.substringAfterLast('.').lowercase().substringBefore('?')
-                ext in videoExts
+                mime.startsWith("video/") || ext in videoExts
             }
             if (isVideo) {
-                val videoUrl = urls.first()
+                val title = _galleryVideoTitle.value.trim()
+                if (title.isBlank()) {
+                    _error.value = getApplication<Application>().getString(R.string.compose_gallery_video_title_required)
+                    _publishing.value = false
+                    return 0
+                }
+                val videoUrl = urls.firstOrNull { url ->
+                    _uploadedMediaMeta[url]?.mimeType?.startsWith("video/") == true ||
+                        url.substringAfterLast('.').lowercase().substringBefore('?') in videoExts
+                } ?: urls.first()
                 val meta = _uploadedMediaMeta[videoUrl]
                 val dims = meta?.dimensions
                 val dimStr = dims?.let { "${it.first}x${it.second}" }
-                val isVertical = dims != null && dims.second > dims.first
-                val videoMeta = listOf(Nip71.VideoMeta(url = videoUrl, mimeType = meta?.mimeType, dim = dimStr))
-                tags.addAll(Nip71.buildVideoTags(title = null, media = videoMeta, hashtags = _hashtags.value))
-                eventKind = if (isVertical) Nip71.KIND_VIDEO_VERTICAL else Nip71.KIND_VIDEO_HORIZONTAL
+                val videoMeta = listOf(Nip71.VideoMeta(
+                    url = videoUrl,
+                    mimeType = meta?.mimeType,
+                    dim = dimStr,
+                    thumbnailUrl = meta?.thumbnailUrl,
+                    thumbhash = meta?.thumbhash
+                ))
+                val publishedAt = if (_scheduleEnabled.value) {
+                    _scheduleTimestamp.value ?: (System.currentTimeMillis() / 1000)
+                } else {
+                    System.currentTimeMillis() / 1000
+                }
+                val selectedKind = _galleryVideoKind.value.takeIf(Nip71::isVideoKind)
+                    ?: Nip71.defaultVideoKind(dims?.first, dims?.second)
+                val dTag = if (Nip71.isAddressableVideoKind(selectedKind)) {
+                    java.util.UUID.randomUUID().toString()
+                } else {
+                    null
+                }
+                tags.addAll(Nip71.buildVideoTags(
+                    title = title,
+                    media = videoMeta,
+                    hashtags = cleanGalleryVideoTags(),
+                    dTag = dTag,
+                    publishedAt = publishedAt
+                ))
+                eventKind = selectedKind
             } else {
                 val altTexts = _altTexts.value
                 val imetaEntries = urls.map { url ->
@@ -810,7 +961,7 @@ class ComposeViewModel(app: Application, private val savedStateHandle: SavedStat
                 eventKind = Nip88.KIND_POLL
             }
         } else {
-            eventKind = if (isLongFormArticleReply) Nip22.KIND_COMMENT else 1
+            eventKind = if (isAddressableContentReply) Nip22.KIND_COMMENT else 1
         }
 
         if (!_galleryMode.value) {
@@ -868,6 +1019,13 @@ class ComposeViewModel(app: Application, private val savedStateHandle: SavedStat
             savedStateHandle.remove<String>("draft_content")
             savedStateHandle.remove<Array<String>>("draft_mentions")
             _uploadedUrls.value = emptyList()
+            _galleryHasVideo.value = false
+            _galleryVideoTitle.value = ""
+            _galleryVideoKind.value = Nip71.KIND_VIDEO_ADDRESSABLE_HORIZONTAL
+            _galleryVideoTags.value = ""
+            savedStateHandle.remove<Int>("gallery_video_kind")
+            savedStateHandle.remove<String>("gallery_video_title")
+            savedStateHandle.remove<String>("gallery_video_tags")
             _uploadedMediaMeta.clear()
             _altTexts.value = emptyMap()
             _error.value = null
@@ -908,6 +1066,13 @@ class ComposeViewModel(app: Application, private val savedStateHandle: SavedStat
             savedStateHandle.remove<String>("draft_content")
             savedStateHandle.remove<Array<String>>("draft_mentions")
             _uploadedUrls.value = emptyList()
+            _galleryHasVideo.value = false
+            _galleryVideoTitle.value = ""
+            _galleryVideoKind.value = Nip71.KIND_VIDEO_ADDRESSABLE_HORIZONTAL
+            _galleryVideoTags.value = ""
+            savedStateHandle.remove<Int>("gallery_video_kind")
+            savedStateHandle.remove<String>("gallery_video_title")
+            savedStateHandle.remove<String>("gallery_video_tags")
             _uploadedMediaMeta.clear()
             _altTexts.value = emptyMap()
             _error.value = null
@@ -972,6 +1137,12 @@ class ComposeViewModel(app: Application, private val savedStateHandle: SavedStat
         _content.value = TextFieldValue()
         savedStateHandle.remove<String>("draft_content")
         _uploadedUrls.value = emptyList()
+        _galleryHasVideo.value = false
+        _galleryVideoTitle.value = ""
+            _galleryVideoKind.value = Nip71.KIND_VIDEO_ADDRESSABLE_HORIZONTAL
+            _galleryVideoTags.value = ""
+        savedStateHandle.remove<String>("gallery_video_title")
+            savedStateHandle.remove<String>("gallery_video_tags")
         _uploadedMediaMeta.clear()
         _altTexts.value = emptyMap()
         _error.value = null
@@ -1026,6 +1197,12 @@ class ComposeViewModel(app: Application, private val savedStateHandle: SavedStat
         savedStateHandle.remove<String>("draft_content")
         savedStateHandle.remove<Array<String>>("draft_mentions")
         _uploadedUrls.value = emptyList()
+        _galleryHasVideo.value = false
+        _galleryVideoTitle.value = ""
+            _galleryVideoKind.value = Nip71.KIND_VIDEO_ADDRESSABLE_HORIZONTAL
+            _galleryVideoTags.value = ""
+        savedStateHandle.remove<String>("gallery_video_title")
+            savedStateHandle.remove<String>("gallery_video_tags")
         _uploadedMediaMeta.clear()
         _altTexts.value = emptyMap()
         _error.value = null
@@ -1100,7 +1277,10 @@ class ComposeViewModel(app: Application, private val savedStateHandle: SavedStat
                         retriever.setDataSource(tmp.absolutePath)
                         val w = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull()
                         val h = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull()
-                        if (w != null && h != null && w > 0 && h > 0) w to h else null
+                        val rotation = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+                        if (w != null && h != null && w > 0 && h > 0) {
+                            if (rotation % 180 != 0) h to w else w to h
+                        } else null
                     } finally {
                         retriever.release()
                     }
@@ -1113,6 +1293,39 @@ class ComposeViewModel(app: Application, private val savedStateHandle: SavedStat
                 if (opts.outWidth > 0 && opts.outHeight > 0) opts.outWidth to opts.outHeight else null
             } else null
         } catch (_: Exception) { null }
+    }
+
+    private fun createVideoPosterBytes(bytes: ByteArray): ByteArray? {
+        val tempFile = runCatching {
+            java.io.File.createTempFile("postilla_video_poster_", ".video", getApplication<Application>().cacheDir)
+        }.getOrNull() ?: return null
+        val retriever = android.media.MediaMetadataRetriever()
+        var extractedFrame: Bitmap? = null
+        var scaledFrame: Bitmap? = null
+        return try {
+            tempFile.writeBytes(bytes)
+            retriever.setDataSource(tempFile.absolutePath)
+            val frame = retriever.getFrameAtTime(1_000_000L, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                ?: retriever.getFrameAtTime(0L, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                ?: return null
+            extractedFrame = frame
+            val scale = minOf(1f, 640f / maxOf(frame.width, frame.height))
+            val bitmap = if (scale < 1f) Bitmap.createScaledBitmap(
+                frame, (frame.width * scale).toInt().coerceAtLeast(1),
+                (frame.height * scale).toInt().coerceAtLeast(1), true
+            ) else frame
+            scaledFrame = bitmap
+            val output = java.io.ByteArrayOutputStream()
+            if (bitmap.compress(Bitmap.CompressFormat.JPEG, 84, output)) output.toByteArray() else null
+        } catch (error: Exception) {
+            android.util.Log.w("PostillaGallery", "Unable to extract video poster", error)
+            null
+        } finally {
+            if (scaledFrame != null && scaledFrame !== extractedFrame) scaledFrame?.recycle()
+            extractedFrame?.recycle()
+            runCatching { retriever.release() }
+            tempFile.delete()
+        }
     }
 
     private fun createThumbhash(bytes: ByteArray): String? {
@@ -1290,6 +1503,11 @@ class ComposeViewModel(app: Application, private val savedStateHandle: SavedStat
         _privateReplyLocked.value = false
         _galleryMode.value = false
         _galleryHasVideo.value = false
+        _galleryVideoTitle.value = ""
+            _galleryVideoKind.value = Nip71.KIND_VIDEO_ADDRESSABLE_HORIZONTAL
+            _galleryVideoTags.value = ""
+        savedStateHandle.remove<String>("gallery_video_title")
+            savedStateHandle.remove<String>("gallery_video_tags")
         _uploadedMediaMeta.clear()
         _altTexts.value = emptyMap()
         _pollEnabled.value = false

@@ -7,8 +7,14 @@ import androidx.activity.SystemBarStyle
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.Modifier
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -16,16 +22,48 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import com.darkwisp.app.repo.InterfacePreferences
+import com.darkwisp.app.repo.PostillaUpdateManager
 import com.darkwisp.app.repo.LocaleRepository
 import com.darkwisp.app.ui.component.LocalMediaSettings
 import com.darkwisp.app.ui.component.MediaSettings
 import com.darkwisp.app.ui.component.PipController
+import com.darkwisp.app.ui.component.PostillaUpdateBanner
 import com.darkwisp.app.ui.theme.PostillaTheme
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import android.os.Build
+import android.provider.Settings
+import android.net.Uri
+import android.widget.Toast
+import kotlinx.coroutines.launch
 
 class MainActivity : FragmentActivity() {
     var deepLinkUri = mutableStateOf<String?>(null)
         private set
+    var deepLinkFocusEventId = mutableStateOf<String?>(null)
+        private set
+    var deepLinkReferencedEventId = mutableStateOf<String?>(null)
+        private set
+    var deepLinkDmPeerPubkey = mutableStateOf<String?>(null)
+        private set
+    var deepLinkDmConversationKey = mutableStateOf<String?>(null)
+        private set
+
+    companion object {
+        const val EXTRA_NOTIFICATION_TARGET_URI =
+            "com.isolabellart.darkwispenhanced.extra.NOTIFICATION_TARGET_URI"
+        const val EXTRA_NOTIFICATION_FOCUS_EVENT_ID =
+            "com.isolabellart.darkwispenhanced.extra.NOTIFICATION_FOCUS_EVENT_ID"
+        const val EXTRA_NOTIFICATION_REFERENCED_EVENT_ID =
+            "com.isolabellart.darkwispenhanced.extra.NOTIFICATION_REFERENCED_EVENT_ID"
+        const val EXTRA_NOTIFICATION_DM_PEER_PUBKEY =
+            "com.isolabellart.darkwispenhanced.extra.NOTIFICATION_DM_PEER_PUBKEY"
+        const val EXTRA_NOTIFICATION_DM_CONVERSATION_KEY =
+            "com.isolabellart.darkwispenhanced.extra.NOTIFICATION_DM_CONVERSATION_KEY"
+    }
 
     override fun attachBaseContext(newBase: Context) {
         val prefs = newBase.getSharedPreferences("wisp_settings", Context.MODE_PRIVATE)
@@ -38,8 +76,39 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         com.darkwisp.app.ui.component.NsecPasteGuard.setActivity(this)
         enableEdgeToEdge()
-        deepLinkUri.value = intent?.data?.toString()
+        deepLinkUri.value = intent?.getStringExtra(EXTRA_NOTIFICATION_TARGET_URI)
+            ?: intent?.data?.toString()
+        deepLinkFocusEventId.value = intent?.getStringExtra(EXTRA_NOTIFICATION_FOCUS_EVENT_ID)
+        deepLinkReferencedEventId.value = intent?.getStringExtra(EXTRA_NOTIFICATION_REFERENCED_EVENT_ID)
+        deepLinkDmPeerPubkey.value = intent?.getStringExtra(EXTRA_NOTIFICATION_DM_PEER_PUBKEY)
+        deepLinkDmConversationKey.value = intent?.getStringExtra(EXTRA_NOTIFICATION_DM_CONVERSATION_KEY)
         setContent {
+            val updateOffer by PostillaUpdateManager.availableUpdate.collectAsState()
+            var updateDownloading by remember { mutableStateOf(false) }
+            val updateScope = rememberCoroutineScope()
+            val lifecycleOwner = LocalLifecycleOwner.current
+
+            // Restore a previously verified offer immediately, then query GitHub
+            // every time the app moves into the foreground. The manager serializes
+            // overlapping checks and forceCheck bypasses the 24-hour background interval.
+            LaunchedEffect(Unit) {
+                PostillaUpdateManager.refreshVisibleUpdate(this@MainActivity)
+            }
+
+            DisposableEffect(lifecycleOwner) {
+                val updateCheckObserver = LifecycleEventObserver { _, event ->
+                    if (event == Lifecycle.Event.ON_START) {
+                        updateScope.launch {
+                            PostillaUpdateManager.checkIfDue(this@MainActivity, forceCheck = true)
+                        }
+                    }
+                }
+                lifecycleOwner.lifecycle.addObserver(updateCheckObserver)
+                onDispose {
+                    lifecycleOwner.lifecycle.removeObserver(updateCheckObserver)
+                }
+            }
+
             val prefs = remember { getSharedPreferences("wisp_settings", Context.MODE_PRIVATE) }
             val interfacePrefs = remember { InterfacePreferences(this@MainActivity) }
             var isDarkTheme by rememberSaveable { mutableStateOf(prefs.getBoolean("dark_theme", true)) }
@@ -76,9 +145,55 @@ class MainActivity : FragmentActivity() {
 
             PostillaTheme(isDarkTheme = isDarkTheme, isLargeText = isLargeText) {
                 CompositionLocalProvider(LocalMediaSettings provides effectiveMediaSettings) {
-                    WispNavHost(
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        updateOffer?.let { offer ->
+                            PostillaUpdateBanner(
+                                versionName = offer.versionName,
+                                releaseNotes = offer.releaseNotes,
+                                isDownloading = updateDownloading,
+                                onLater = { PostillaUpdateManager.remindLater(this@MainActivity) },
+                                onUpdateNow = {
+                                    if (offer.previewOnly) {
+                                        Toast.makeText(this@MainActivity, R.string.postilla_update_preview_only, Toast.LENGTH_LONG).show()
+                                    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                                        !packageManager.canRequestPackageInstalls()
+                                    ) {
+                                        startActivity(
+                                            Intent(
+                                                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                                Uri.parse("package:$packageName")
+                                            )
+                                        )
+                                        Toast.makeText(this@MainActivity, R.string.postilla_update_allow_install, Toast.LENGTH_LONG).show()
+                                    } else if (!updateDownloading) {
+                                        updateScope.launch {
+                                            updateDownloading = true
+                                            try {
+                                                PostillaUpdateManager.downloadAndLaunchInstaller(this@MainActivity, offer)
+                                            } catch (error: Exception) {
+                                                Toast.makeText(this@MainActivity, R.string.postilla_update_failed, Toast.LENGTH_LONG).show()
+                                            } finally {
+                                                updateDownloading = false
+                                            }
+                                        }
+                                    }
+                                }
+                            )
+                        }
+                        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                            WispNavHost(
                         deepLinkUri = deepLinkUri.value,
-                        onDeepLinkConsumed = { deepLinkUri.value = null },
+                        deepLinkFocusEventId = deepLinkFocusEventId.value,
+                        deepLinkReferencedEventId = deepLinkReferencedEventId.value,
+                        deepLinkDmPeerPubkey = deepLinkDmPeerPubkey.value,
+                        deepLinkDmConversationKey = deepLinkDmConversationKey.value,
+                        onDeepLinkConsumed = {
+                            deepLinkUri.value = null
+                            deepLinkFocusEventId.value = null
+                            deepLinkReferencedEventId.value = null
+                            deepLinkDmPeerPubkey.value = null
+                            deepLinkDmConversationKey.value = null
+                        },
                         isDarkTheme = isDarkTheme,
                         onToggleTheme = {
                             isDarkTheme = !isDarkTheme
@@ -93,7 +208,9 @@ class MainActivity : FragmentActivity() {
                                 mediaLayoutStyle = interfacePrefs.getMediaLayoutStyle()
                             )
                         }
-                    )
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -101,6 +218,12 @@ class MainActivity : FragmentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        deepLinkUri.value = intent.data?.toString()
+        setIntent(intent)
+        deepLinkUri.value = intent.getStringExtra(EXTRA_NOTIFICATION_TARGET_URI)
+            ?: intent.data?.toString()
+        deepLinkFocusEventId.value = intent.getStringExtra(EXTRA_NOTIFICATION_FOCUS_EVENT_ID)
+        deepLinkReferencedEventId.value = intent.getStringExtra(EXTRA_NOTIFICATION_REFERENCED_EVENT_ID)
+        deepLinkDmPeerPubkey.value = intent.getStringExtra(EXTRA_NOTIFICATION_DM_PEER_PUBKEY)
+        deepLinkDmConversationKey.value = intent.getStringExtra(EXTRA_NOTIFICATION_DM_CONVERSATION_KEY)
     }
 }

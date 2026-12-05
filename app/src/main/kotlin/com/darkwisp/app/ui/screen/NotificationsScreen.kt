@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.outlined.AlternateEmail
 import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.VisibilityOff
@@ -91,12 +92,15 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.stringResource
 import coil3.compose.AsyncImage
 import com.darkwisp.app.nostr.FlatNotificationItem
+import com.darkwisp.app.nostr.DmProtocol
 import com.darkwisp.app.nostr.Nip10
 import com.darkwisp.app.nostr.Nip99
 import com.darkwisp.app.nostr.Nip30
 import com.darkwisp.app.nostr.Nip69
 import com.darkwisp.app.nostr.Nip88
 import com.darkwisp.app.nostr.NostrEvent
+import com.darkwisp.app.nostr.Stories
+import com.darkwisp.app.nostr.StoryItem
 import com.darkwisp.app.nostr.NotificationSummary
 import com.darkwisp.app.nostr.NotificationType
 import com.darkwisp.app.nostr.ProfileData
@@ -131,6 +135,10 @@ import androidx.compose.foundation.layout.heightIn
 import com.darkwisp.app.nostr.Nip19
 import com.darkwisp.app.repo.MentionCandidate
 import com.darkwisp.app.ui.component.ProfilePicture
+import com.darkwisp.app.ui.component.PostillaNavigationTab
+import com.darkwisp.app.ui.component.horizontalSectionSwipe
+import android.view.HapticFeedbackConstants
+import androidx.compose.ui.platform.LocalView
 import com.darkwisp.app.ui.theme.WispThemeColors
 import com.darkwisp.app.viewmodel.NotificationFilter
 import com.darkwisp.app.viewmodel.NotificationsViewModel
@@ -183,7 +191,7 @@ fun NotificationsScreen(
     onDmReact: (peerPubkey: String, rumorId: String, senderPubkey: String, emoji: String) -> Unit = { _, _, _, _ -> },
     onDmZap: (peerPubkey: String, rumorId: String, senderPubkey: String) -> Unit = { _, _, _ -> },
     dmZapSats: (senderPubkey: String) -> Long = { 0L },
-    onDmConversationClick: (conversationKey: String) -> Unit = {},
+    onDmConversationClick: (conversationKey: String, protocol: DmProtocol) -> Unit = { _, _ -> },
     onPayInvoice: (suspend (String) -> Boolean)? = null,
     onGroupRoom: ((String, String) -> Unit)? = null,
     /** Navigate to a group room and scroll to a specific message (from group notification click). */
@@ -194,6 +202,7 @@ fun NotificationsScreen(
     onAddEmojiSet: ((String, String) -> Unit)? = null,
     onRemoveEmojiSet: ((String, String) -> Unit)? = null,
     isEmojiSetAdded: ((String, String) -> Boolean)? = null,
+    onStoryClick: (String) -> Unit = {},
     onMarketplaceListingClick: ((NostrEvent) -> Unit)? = null
 ) {
     val notifications by viewModel.filteredFlatNotifications.collectAsState()
@@ -205,6 +214,25 @@ fun NotificationsScreen(
     val listState = rememberLazyListState()
     var showFilterSheet by remember { mutableStateOf(false) }
     val profileVersion = eventRepo?.profileVersion?.collectAsState()?.value ?: 0
+    val notificationSwipeFilters = remember {
+        listOf(
+            NotificationFilter.REPLIES,
+            NotificationFilter.REACTIONS,
+            NotificationFilter.ZAPS,
+            NotificationFilter.REPOSTS,
+            NotificationFilter.MENTIONS,
+            NotificationFilter.DMS
+        )
+    }
+    val allNotificationFiltersEnabled =
+        enabledTypes == NotificationFilter.entries.toSet() && chatRoomsEnabled
+    val selectedNotificationSwipeIndex = when {
+        allNotificationFiltersEnabled -> 0
+        enabledTypes.size == 1 -> notificationSwipeFilters.indexOf(enabledTypes.single())
+            .takeIf { it >= 0 }?.plus(1) ?: -1
+        else -> -1
+    }
+    val notificationSwipeHapticView = LocalView.current
 
     // Row expansion lives on the view model, which resolves each row against
     // the current feed style — expanded-by-default, or the one-at-a-time
@@ -318,13 +346,21 @@ fun NotificationsScreen(
             TopAppBar(
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            Icons.Outlined.Notifications,
+                            contentDescription = null,
+                            modifier = Modifier.size(24.dp),
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(Modifier.width(8.dp))
                         Text(
                             stringResource(R.string.nav_notifications),
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.titleLarge,
                             maxLines = 1
                         )
+                        Spacer(Modifier.width(6.dp))
                         Text(
-                            text = " · 24h",
+                            text = stringResource(R.string.postilla_notif_24h),
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                             maxLines = 1,
@@ -369,7 +405,7 @@ fun NotificationsScreen(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
+                    containerColor = MaterialTheme.colorScheme.surface
                 )
             )
         }
@@ -380,6 +416,20 @@ fun NotificationsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .horizontalSectionSwipe(
+                    selectedIndex = selectedNotificationSwipeIndex,
+                    itemCount = notificationSwipeFilters.size + 1,
+                    onSelectionChanged = { index ->
+                        if (index == 0) {
+                            viewModel.enableAll()
+                        } else {
+                            notificationSwipeFilters.getOrNull(index - 1)?.let(viewModel::isolateType)
+                        }
+                    },
+                    onHaptic = {
+                        notificationSwipeHapticView.performHapticFeedback(HapticFeedbackConstants.TEXT_HANDLE_MOVE)
+                    }
+                )
         ) {
         if (notifications.isEmpty()) {
             Column(
@@ -398,12 +448,15 @@ fun NotificationsScreen(
         } else {
             LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 112.dp)
             ) {
                 item(key = "summary_24h", contentType = "summary") {
                     DailySummaryBar(
                         summary = summary,
                         enabledTypes = enabledTypes,
+                        allEnabled = allNotificationFiltersEnabled,
+                        onEnableAll = { viewModel.enableAll() },
                         onFilterSelect = { filter ->
                             if (enabledTypes == setOf(filter)) {
                                 viewModel.enableAll()
@@ -429,8 +482,8 @@ fun NotificationsScreen(
                         postCardParams = postCardParams,
                         resolvedEmojis = resolvedEmojis,
                         onClick = {
-                            if (item.type == NotificationType.DM_REACTION && item.dmPeerPubkey != null) {
-                                onDmConversationClick(item.dmPeerPubkey)
+                            if (item.type in setOf(NotificationType.DM, NotificationType.DM_REACTION, NotificationType.DM_ZAP) && item.dmPeerPubkey != null) {
+                                onDmConversationClick(item.dmPeerPubkey, item.dmProtocol)
                             } else {
                                 viewModel.toggleRowExpansion(item)
                             }
@@ -474,7 +527,8 @@ fun NotificationsScreen(
                         onMentionClear = { viewModel.clearMentionState() },
                         resolveDisplayName = resolveDisplayName,
                         onGroupNotificationClick = onGroupNotificationClick,
-                        resolveGroupMessage = resolveGroupMessage
+                        resolveGroupMessage = resolveGroupMessage,
+                        onStoryClick = onStoryClick
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline, thickness = 0.5.dp)
                 }
@@ -672,7 +726,8 @@ private fun ZenNotificationRow(
     onMentionClear: (() -> Unit)? = null,
     resolveDisplayName: ((String) -> String?)? = null,
     onGroupNotificationClick: ((groupChatId: String, messageId: String) -> Unit)? = null,
-    resolveGroupMessage: ((groupChatId: String, messageId: String) -> Triple<String?, String?, Map<String, String>>)? = null
+    resolveGroupMessage: ((groupChatId: String, messageId: String) -> Triple<String?, String?, Map<String, String>>)? = null,
+    onStoryClick: (String) -> Unit = {}
 ) {
     val profile = remember(profileVersion, item.actorPubkey) { resolveProfile(item.actorPubkey) }
     val displayName = profile?.displayString
@@ -722,7 +777,7 @@ private fun ZenNotificationRow(
                         Spacer(Modifier.width(6.dp))
                         val extra = item.mergedZaps.size
                         Text(
-                            text = "+$extra more",
+                            text = stringResource(R.string.postilla_notif_more, extra),
                             style = MaterialTheme.typography.labelSmall,
                             color = WispThemeColors.zapColor,
                             modifier = Modifier
@@ -748,7 +803,8 @@ private fun ZenNotificationRow(
                     CompactNotificationPreview(
                         item = item,
                         eventRepo = eventRepo,
-                        resolveGroupMessage = resolveGroupMessage
+                        resolveGroupMessage = resolveGroupMessage,
+                        onStoryClick = onStoryClick
                     )
                 }
                 // Show voted option labels for NIP-88 polls
@@ -782,7 +838,7 @@ private fun ZenNotificationRow(
                     }
                     if (optionLabel != null) {
                         Text(
-                            text = "voted: $optionLabel",
+                            text = stringResource(R.string.postilla_notif_voted, optionLabel),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.primary,
                             maxLines = 1,
@@ -899,7 +955,8 @@ private fun ZenNotificationRow(
                 Column(modifier = Modifier.fillMaxWidth()) {
                     NoteExpansion(
                         item = item,
-                        params = postCardParams
+                        params = postCardParams,
+                        onStoryClick = onStoryClick
                     )
                     if (item.type == NotificationType.ZAP && item.mergedZaps.isNotEmpty()) {
                         MergedZapsBreakdown(item = item)
@@ -1080,7 +1137,7 @@ private fun GroupChatExpansion(
                     )
                 } else {
                     Text(
-                        text = "Message not available",
+                        text = stringResource(R.string.postilla_notif_message_unavailable),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontStyle = androidx.compose.ui.text.font.FontStyle.Italic
@@ -1097,7 +1154,8 @@ private fun GroupChatExpansion(
 private fun CompactNotificationPreview(
     item: FlatNotificationItem,
     eventRepo: EventRepository?,
-    resolveGroupMessage: ((groupChatId: String, messageId: String) -> Triple<String?, String?, Map<String, String>>)? = null
+    resolveGroupMessage: ((groupChatId: String, messageId: String) -> Triple<String?, String?, Map<String, String>>)? = null,
+    onStoryClick: (String) -> Unit = {}
 ) {
     // A reply previews the new reply itself; a quote previews the quoting post.
     // Reactions, reposts, zaps and votes preview the post they refer to.
@@ -1179,8 +1237,94 @@ private fun CompactNotificationPreview(
                 overflow = TextOverflow.Ellipsis
             )
         }
+    } else if (event != null && Stories.isStoryEvent(event)) {
+        val story = remember(event.id) { Stories.tryParse(event) }
+        if (story != null) {
+            StoryNotificationPreview(story = story, onClick = onStoryClick)
+        } else {
+            CompactPreviewText(event.content)
+        }
     } else {
         CompactPreviewText(event?.content)
+    }
+}
+
+@Composable
+private fun StoryNotificationPreview(
+    story: StoryItem,
+    onClick: (String) -> Unit
+) {
+    val description = story.title?.takeIf { it.isNotBlank() }
+        ?: story.caption.lineSequence()
+            .map { it.trim() }
+            .firstOrNull { it.isNotBlank() && !it.startsWith("#") }
+    val hashtags = story.hashtags.take(5).joinToString("  ") { "#$it" }
+    val imageUrl = story.media.previewUrl?.takeIf { it.isNotBlank() }
+        ?: story.media.url.takeUnless { story.media.isVideo }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+            .clickable { onClick(story.id) }
+            .padding(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        if (imageUrl != null) {
+            AsyncImage(
+                model = imageUrl,
+                contentDescription = null,
+                modifier = Modifier.size(64.dp).clip(RoundedCornerShape(8.dp)),
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(64.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(MaterialTheme.colorScheme.surface),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = if (story.media.isVideo) "VIDEO" else "STORY",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = stringResource(R.string.notification_story_label),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Text(
+                text = description ?: stringResource(
+                    if (story.media.isVideo) R.string.notification_story_video else R.string.notification_story_photo
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (hashtags.isNotBlank()) {
+                Text(
+                    text = hashtags,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Text(
+                text = stringResource(R.string.notification_story_open),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
     }
 }
 
@@ -1208,7 +1352,8 @@ private fun CompactPreviewText(content: String?) {
 @Composable
 private fun NoteExpansion(
     item: FlatNotificationItem,
-    params: NotifPostCardParams
+    params: NotifPostCardParams,
+    onStoryClick: (String) -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -1223,7 +1368,8 @@ private fun NoteExpansion(
         }
         ReferencedNotePostCard(
             eventId = eventId,
-            params = params
+            params = params,
+            onStoryClick = onStoryClick
         )
     }
 }
@@ -1430,7 +1576,7 @@ private fun ReplyExpansion(
         // Original note (the note being replied to) — compact bordered card
         if (item.referencedEventId.isNotBlank() && postCardParams != null) {
             Text(
-                text = "replying to",
+                text = stringResource(R.string.postilla_notif_replying_to),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier
@@ -1502,7 +1648,8 @@ private fun ReplyExpansion(
 private fun ReferencedNotePostCard(
     eventId: String,
     params: NotifPostCardParams,
-    relayHints: List<String> = emptyList()
+    relayHints: List<String> = emptyList(),
+    onStoryClick: (String) -> Unit = {}
 ) {
     val eventRepo = params.eventRepo ?: return
 
@@ -1528,6 +1675,16 @@ private fun ReferencedNotePostCard(
     if (event == null) {
         Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
             CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+        }
+        return
+    }
+
+    if (Stories.isStoryEvent(event)) {
+        val story = remember(event.id) { Stories.tryParse(event) }
+        if (story != null) {
+            StoryNotificationPreview(story = story, onClick = onStoryClick)
+        } else {
+            CompactPreviewText(event.content)
         }
         return
     }
@@ -1660,6 +1817,8 @@ private fun ReferencedNotePostCard(
                     )
                 } else null
             },
+            translationState = translationState,
+            onTranslate = { params.translationRepo?.translate(event.id, event.content) },
             showDivider = false
         )
     } else {
@@ -1865,7 +2024,7 @@ private fun SentNoteCard(
             )
             Spacer(Modifier.width(8.dp))
             Text(
-                text = "now",
+                text = stringResource(R.string.postilla_notif_now),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -2001,7 +2160,7 @@ private fun InlineReplyComposer(
             ) {
                 Icon(
                     Icons.Outlined.Image,
-                    contentDescription = "Add media",
+                    contentDescription = stringResource(R.string.postilla_notif_add_media),
                     modifier = Modifier.size(20.dp),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -2220,7 +2379,7 @@ private fun NotificationTypeIcon(item: FlatNotificationItem, showSats: Boolean =
         NotificationType.QUOTE -> {
             Icon(
                 Icons.Outlined.FormatQuote,
-                contentDescription = "Quoted",
+                contentDescription = stringResource(R.string.postilla_notif_quoted),
                 modifier = Modifier.size(iconSize),
                 tint = MaterialTheme.colorScheme.primary
             )
@@ -2236,7 +2395,7 @@ private fun NotificationTypeIcon(item: FlatNotificationItem, showSats: Boolean =
         NotificationType.DM -> {
             Icon(
                 Icons.Outlined.MailOutline,
-                contentDescription = "DM",
+                contentDescription = stringResource(R.string.postilla_notif_dm),
                 modifier = Modifier.size(iconSize),
                 tint = MaterialTheme.colorScheme.primary
             )
@@ -2254,7 +2413,7 @@ private fun NotificationTypeIcon(item: FlatNotificationItem, showSats: Boolean =
             } else {
                 Icon(
                     Icons.Outlined.Favorite,
-                    contentDescription = "DM Reaction",
+                    contentDescription = stringResource(R.string.postilla_notif_dm_reaction),
                     modifier = Modifier.size(iconSize),
                     tint = MaterialTheme.colorScheme.primary
                 )
@@ -2273,7 +2432,7 @@ private fun NotificationTypeIcon(item: FlatNotificationItem, showSats: Boolean =
         NotificationType.MARKETPLACE_BOOKMARK -> {
             Icon(
                 Icons.Outlined.BookmarkBorder,
-                contentDescription = "Saved to Marketplace watchlist",
+                contentDescription = stringResource(R.string.postilla_notif_saved_watchlist),
                 modifier = Modifier.size(iconSize),
                 tint = MaterialTheme.colorScheme.primary
             )
@@ -2302,107 +2461,118 @@ private fun actionText(item: FlatNotificationItem): String = when (item.type) {
 private fun DailySummaryBar(
     summary: NotificationSummary,
     enabledTypes: Set<NotificationFilter> = emptySet(),
+    allEnabled: Boolean = false,
+    onEnableAll: () -> Unit = {},
     onFilterSelect: (NotificationFilter) -> Unit = {}
 ) {
-    val isFiltered = enabledTypes.size == 1
+    val context = LocalContext.current
+    val zapLabel = com.darkwisp.app.ui.util.AmountFormatter.formatShort(summary.zapSats, context)
+    val fiatMode = com.darkwisp.app.ui.util.isFiatMode()
+    val useZapBolt = com.darkwisp.app.ui.util.useBoltIcon()
     Surface(
-        color = MaterialTheme.colorScheme.surfaceVariant,
+        color = MaterialTheme.colorScheme.background,
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
+                .padding(horizontal = 5.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(1.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            SummaryStat(Icons.Outlined.ChatBubbleOutline, summary.replyCount.toString(),
-                active = isFiltered && NotificationFilter.REPLIES in enabledTypes,
-                onClick = { onFilterSelect(NotificationFilter.REPLIES) })
-            SummaryStat(Icons.Outlined.FavoriteBorder, summary.reactionCount.toString(),
-                active = isFiltered && NotificationFilter.REACTIONS in enabledTypes,
-                onClick = { onFilterSelect(NotificationFilter.REACTIONS) })
-            run {
-                val useZapBolt = com.darkwisp.app.ui.util.useBoltIcon()
-                val fiatMode = com.darkwisp.app.ui.util.isFiatMode()
-                val zapActive = isFiltered && NotificationFilter.ZAPS in enabledTypes
-                val zapCtx = LocalContext.current
-                val zapLabel = com.darkwisp.app.ui.util.AmountFormatter.formatShort(summary.zapSats, zapCtx)
-                if (fiatMode) {
-                    SummaryStatPainter(painterResource(R.drawable.ic_coin_stack), zapLabel,
-                        active = zapActive, onClick = { onFilterSelect(NotificationFilter.ZAPS) })
-                } else if (useZapBolt) {
-                    SummaryStatPainter(painterResource(R.drawable.ic_bolt), zapLabel,
-                        active = zapActive, onClick = { onFilterSelect(NotificationFilter.ZAPS) })
-                } else {
-                    SummaryStat(Icons.Outlined.CurrencyBitcoin, zapLabel,
-                        active = zapActive, onClick = { onFilterSelect(NotificationFilter.ZAPS) })
+            PostillaNavigationTab(
+                label = stringResource(R.string.tab_all),
+                selected = allEnabled,
+                forcePrimary = true,
+                modifier = Modifier.weight(1f),
+                onClick = onEnableAll
+            ) {
+                Icon(
+                    Icons.Outlined.Notifications,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            }
+            PostillaNavigationTab(
+                label = stringResource(NotificationFilter.REPLIES.labelResId),
+                value = summary.replyCount.toString(),
+                selected = enabledTypes == setOf(NotificationFilter.REPLIES),
+                showLabel = false,
+                forcePrimary = true,
+                modifier = Modifier.weight(1f),
+                onClick = { onFilterSelect(NotificationFilter.REPLIES) }
+            ) {
+                Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = null,
+                    modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+            }
+            PostillaNavigationTab(
+                label = stringResource(NotificationFilter.REACTIONS.labelResId),
+                value = summary.reactionCount.toString(),
+                selected = enabledTypes == setOf(NotificationFilter.REACTIONS),
+                showLabel = false,
+                forcePrimary = true,
+                modifier = Modifier.weight(1f),
+                onClick = { onFilterSelect(NotificationFilter.REACTIONS) }
+            ) {
+                Icon(Icons.Outlined.FavoriteBorder, contentDescription = null,
+                    modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+            }
+            PostillaNavigationTab(
+                label = stringResource(NotificationFilter.ZAPS.labelResId),
+                value = zapLabel,
+                selected = enabledTypes == setOf(NotificationFilter.ZAPS),
+                showLabel = false,
+                forcePrimary = true,
+                modifier = Modifier.weight(1f),
+                onClick = { onFilterSelect(NotificationFilter.ZAPS) }
+            ) {
+                when {
+                    fiatMode -> Icon(painterResource(R.drawable.ic_coin_stack), contentDescription = null,
+                        modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                    useZapBolt -> Icon(painterResource(R.drawable.ic_bolt), contentDescription = null,
+                        modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                    else -> Icon(Icons.Outlined.CurrencyBitcoin, contentDescription = null,
+                        modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
                 }
             }
-            SummaryStat(Icons.Outlined.Repeat, summary.repostCount.toString(),
-                active = isFiltered && NotificationFilter.REPOSTS in enabledTypes,
-                onClick = { onFilterSelect(NotificationFilter.REPOSTS) })
-            SummaryStat(Icons.Outlined.AlternateEmail, (summary.mentionCount + summary.quoteCount).toString(),
-                active = isFiltered && NotificationFilter.MENTIONS in enabledTypes,
-                onClick = { onFilterSelect(NotificationFilter.MENTIONS) })
-            SummaryStat(Icons.Outlined.MailOutline, summary.dmCount.toString(),
-                active = isFiltered && NotificationFilter.DMS in enabledTypes,
-                onClick = { onFilterSelect(NotificationFilter.DMS) })
+            PostillaNavigationTab(
+                label = stringResource(NotificationFilter.REPOSTS.labelResId),
+                value = summary.repostCount.toString(),
+                selected = enabledTypes == setOf(NotificationFilter.REPOSTS),
+                showLabel = false,
+                forcePrimary = true,
+                modifier = Modifier.weight(1f),
+                onClick = { onFilterSelect(NotificationFilter.REPOSTS) }
+            ) {
+                Icon(Icons.Outlined.Repeat, contentDescription = null,
+                    modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+            }
+            PostillaNavigationTab(
+                label = stringResource(NotificationFilter.MENTIONS.labelResId),
+                value = (summary.mentionCount + summary.quoteCount).toString(),
+                selected = enabledTypes == setOf(NotificationFilter.MENTIONS),
+                showLabel = false,
+                forcePrimary = true,
+                modifier = Modifier.weight(1f),
+                onClick = { onFilterSelect(NotificationFilter.MENTIONS) }
+            ) {
+                Icon(Icons.Outlined.AlternateEmail, contentDescription = null,
+                    modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+            }
+            PostillaNavigationTab(
+                label = stringResource(NotificationFilter.DMS.labelResId),
+                value = summary.dmCount.toString(),
+                selected = enabledTypes == setOf(NotificationFilter.DMS),
+                showLabel = false,
+                forcePrimary = true,
+                modifier = Modifier.weight(1f),
+                onClick = { onFilterSelect(NotificationFilter.DMS) }
+            ) {
+                Icon(Icons.Outlined.MailOutline, contentDescription = null,
+                    modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+            }
         }
-    }
-}
-
-@Composable
-private fun SummaryStat(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    value: String,
-    active: Boolean = false,
-    onClick: () -> Unit = {}
-) {
-    val tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick)
-            .then(
-                if (active) Modifier.background(
-                    MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                    RoundedCornerShape(8.dp)
-                ) else Modifier
-            )
-            .padding(horizontal = 6.dp, vertical = 4.dp)
-    ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp), tint = tint)
-        Spacer(Modifier.width(4.dp))
-        Text(text = value, style = MaterialTheme.typography.bodyLarge, color = tint)
-    }
-}
-
-@Composable
-private fun SummaryStatPainter(
-    icon: androidx.compose.ui.graphics.painter.Painter,
-    value: String,
-    active: Boolean = false,
-    onClick: () -> Unit = {}
-) {
-    val tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick)
-            .then(
-                if (active) Modifier.background(
-                    MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                    RoundedCornerShape(8.dp)
-                ) else Modifier
-            )
-            .padding(horizontal = 6.dp, vertical = 4.dp)
-    ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp), tint = tint)
-        Spacer(Modifier.width(4.dp))
-        Text(text = value, style = MaterialTheme.typography.bodyLarge, color = tint)
     }
 }
 

@@ -1,3 +1,4 @@
+# Final Postilla 2.0.0 release-candidate validation branch.
 name: Postilla staging validation
 
 on:
@@ -18,6 +19,8 @@ on:
 
 permissions:
   contents: read
+  id-token: write
+  attestations: write
 
 concurrency:
   group: postilla-staging-${{ github.ref }}
@@ -33,6 +36,7 @@ jobs:
       STORE_PASSWORD: ${{ secrets.DARK_WISP_ENHANCED_STORE_PASSWORD }}
       KEY_ALIAS: ${{ secrets.DARK_WISP_ENHANCED_KEY_ALIAS }}
       KEY_PASSWORD: ${{ secrets.DARK_WISP_ENHANCED_KEY_PASSWORD }}
+      BREEZ_API_KEY: ${{ secrets.BREEZ_API_KEY }}
 
     steps:
       - name: Check required signing secrets
@@ -44,22 +48,57 @@ jobs:
           [[ -z "$STORE_PASSWORD" ]] && missing+=("DARK_WISP_ENHANCED_STORE_PASSWORD")
           [[ -z "$KEY_ALIAS" ]] && missing+=("DARK_WISP_ENHANCED_KEY_ALIAS")
           [[ -z "$KEY_PASSWORD" ]] && missing+=("DARK_WISP_ENHANCED_KEY_PASSWORD")
+          [[ -z "$BREEZ_API_KEY" ]] && missing+=("BREEZ_API_KEY")
           if (( ${#missing[@]} > 0 )); then
             echo "::error::Missing required permanent signing secrets: ${missing[*]}"
             exit 1
           fi
 
+      - name: Validate Breez API key certificate
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$BREEZ_API_KEY" || {
+            echo "::error::Repository secret BREEZ_API_KEY is missing."
+            exit 1
+          }
+          CERT_PATH="$RUNNER_TEMP/breez-api-key.der"
+          printf '%s' "$BREEZ_API_KEY" | base64 --decode > "$CERT_PATH"
+          test -s "$CERT_PATH"
+          ISSUER="$(openssl x509 -inform DER -in "$CERT_PATH" -noout -issuer -nameopt RFC2253)"
+          printf '%s\n' "$ISSUER" | grep -Eq '(^|[=,])CN=Breez([^,]*)($|,)' || {
+            echo "::error::BREEZ_API_KEY is not a Breez-issued DER certificate."
+            exit 1
+          }
+          echo "Breez API key certificate validated."
       - name: Check out source
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Set up JDK 17
+      - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "21"
+
+      - name: Install Android API 37
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$(find "$SDK_ROOT" -type f -name sdkmanager -print -quit)"
+          if [[ -z "$SDKMANAGER" || ! -x "$SDKMANAGER" ]]; then
+            echo "::error::Android sdkmanager was not found below $SDK_ROOT"
+            exit 1
+          fi
+          set +o pipefail
+          yes | "$SDKMANAGER" --licenses >/dev/null
+          set -o pipefail
+          "$SDKMANAGER" --channel=3 "platforms;android-37.0" "build-tools;37.0.0"
+          test -d "$SDK_ROOT/platforms/android-37.0" || { echo "::error::Android API 37.0 platform package was not installed"; exit 1; }
+          test -d "$SDK_ROOT/build-tools/37.0.0" || { echo "::error::Android Build Tools 37.0.0 were not installed"; exit 1; }
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -80,6 +119,23 @@ jobs:
           } >> "$GITHUB_ENV"
           unset KEYSTORE_B64 STORE_PASSWORD KEY_PASSWORD
 
+      - name: Download and verify Mozilla translation engine
+        run: ./gradlew --no-daemon --no-build-cache --max-workers=2 app:downloadFoxletAar
+
+      - name: Audit runtime dependency graph for Google SDKs
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon --no-build-cache --max-workers=2 \
+            app:dependencies --configuration stagingRuntimeClasspath \
+            > "$RUNNER_TEMP/postilla-runtime-dependencies.txt"
+          if grep -E 'com\.google\.android\.gms:|com\.google\.firebase:|com\.google\.mlkit:' \
+              "$RUNNER_TEMP/postilla-runtime-dependencies.txt"; then
+            echo "::error::Google runtime SDK dependency detected in stagingRuntimeClasspath."
+            exit 1
+          fi
+          echo "No Firebase, Google Play Services or ML Kit coordinates found in staging runtime dependencies."
+
       - name: Read expected version from Gradle
         id: version
         shell: bash
@@ -93,11 +149,40 @@ jobs:
           echo "code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
           echo "Expected Postilla version: $VERSION_NAME ($VERSION_CODE)"
 
+      - name: Verify JVM native crypto runtime for unit tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon --no-build-cache --max-workers=2 \
+            app:dependencies --configuration stagingUnitTestRuntimeClasspath \
+            > "$RUNNER_TEMP/postilla-unit-test-dependencies.txt"
+          cat "$RUNNER_TEMP/postilla-unit-test-dependencies.txt" | grep -E 'secp256k1-kmp-jni-(jvm|android)' || true
+          grep -q 'secp256k1-kmp-jni-jvm' "$RUNNER_TEMP/postilla-unit-test-dependencies.txt" || {
+            echo "::error::JVM secp256k1 JNI runtime is missing from unit tests."
+            exit 1
+          }
+          if grep -q 'secp256k1-kmp-jni-android' "$RUNNER_TEMP/postilla-unit-test-dependencies.txt"; then
+            echo "::error::Android secp256k1 JNI runtime leaked into desktop unit tests."
+            exit 1
+          fi
+          echo "Unit-test crypto runtime is isolated to the desktop JVM."
+
       - name: Run staging unit tests
         run: |
           ./gradlew --no-daemon --no-build-cache --max-workers=2 \
             -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" \
             testStagingUnitTest --stacktrace
+
+      - name: Upload staging unit test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: postilla-staging-unit-test-reports
+          path: |
+            app/build/test-results/testStagingUnitTest/
+            app/build/reports/tests/testStagingUnitTest/
+          if-no-files-found: warn
+          retention-days: 14
 
       - name: Build signed staging APK
         run: |
@@ -138,6 +223,30 @@ jobs:
 
           cp "$APK" "Postilla-Preview-v$EXPECTED_VERSION_NAME.apk"
           sha256sum "Postilla-Preview-v$EXPECTED_VERSION_NAME.apk" | tee "$RUNNER_TEMP/postilla-staging-sha256.txt"
+
+      - name: Audit final APK for Google runtime classes
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/staging/app-staging.apk"
+          test -s "$APK"
+          mkdir -p "$RUNNER_TEMP/postilla-dex"
+          DEX_LIST="$(unzip -Z1 "$APK" | grep -E '^classes([0-9]+)?\.dex$')"
+          test -n "$DEX_LIST"
+          : > "$RUNNER_TEMP/postilla-dex-strings.txt"
+          while IFS= read -r dex; do
+            unzip -p "$APK" "$dex" | strings >> "$RUNNER_TEMP/postilla-dex-strings.txt"
+          done <<< "$DEX_LIST"
+          if grep -E 'com/google/android/gms|com/google/firebase|com/google/mlkit' "$RUNNER_TEMP/postilla-dex-strings.txt"; then
+            echo "::error::Google runtime class reference detected in the final staging APK."
+            exit 1
+          fi
+          echo "No Firebase, Google Play Services or ML Kit class references found in APK dex files."
+
+      - name: Attest staging APK build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: Postilla-Preview-v${{ steps.version.outputs.name }}.apk
 
       - name: Upload signed staging APK
         uses: actions/upload-artifact@v4

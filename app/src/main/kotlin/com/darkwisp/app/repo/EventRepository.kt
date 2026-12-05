@@ -4,6 +4,7 @@ import android.util.Log
 import android.util.LruCache
 import com.darkwisp.app.nostr.Nip09
 import com.darkwisp.app.nostr.Nip10
+import com.darkwisp.app.nostr.Nip71
 import com.darkwisp.app.nostr.Nip22
 import com.darkwisp.app.nostr.Nip30
 import com.darkwisp.app.nostr.Nip51
@@ -15,6 +16,8 @@ import com.darkwisp.app.nostr.Nip99
 import com.darkwisp.app.nostr.Nip01EventOrder
 import com.darkwisp.app.nostr.Nip23
 import com.darkwisp.app.nostr.NostrEvent
+import com.darkwisp.app.relay.EventBroadcastFailure
+import com.darkwisp.app.relay.EventBroadcastReport
 import com.darkwisp.app.nostr.NostrEvent.Companion.fromJson
 import com.darkwisp.app.nostr.ProfileData
 import kotlinx.coroutines.CoroutineScope
@@ -35,6 +38,14 @@ import com.darkwisp.app.db.EventPersistence
 import java.util.concurrent.ConcurrentHashMap
 
 private const val ADDRESS_INDEX_CAPACITY = 512
+private const val DITTO_STATS_PUBKEY = "5f68e85ee174102ca8978eef302129f081f03456c884185d5ec1c1224ab633ea"
+
+private data class DittoEventStats(
+    val reactions: Int?,
+    val replies: Int?,
+    val reposts: Int?,
+    val zaps: Int?
+)
 
 /**
  * Resolve which reaction IDs a deletion should remove.
@@ -60,9 +71,17 @@ data class ZapDetail(
     val receiptEventId: String? = null
 )
 
+internal fun passesRelayFeedVisibility(
+    event: NostrEvent,
+    nowEpochSeconds: Long,
+    isVisibleToUser: (NostrEvent) -> Boolean
+): Boolean =
+    event.created_at <= nowEpochSeconds + 30 && isVisibleToUser(event)
+
 class EventRepository(val profileRepo: ProfileRepository? = null, val muteRepo: MuteRepository? = null, val relayHintStore: RelayHintStore? = null) {
     var metadataFetcher: MetadataFetcher? = null
     var deletedEventsRepo: DeletedEventsRepository? = null
+    var storyRepo: StoryRepository? = null
     var currentUserPubkey: String? = null
     var eventPersistence: EventPersistence? = null
     var contactRepo: ContactRepository? = null
@@ -97,6 +116,19 @@ class EventRepository(val profileRepo: ProfileRepository? = null, val muteRepo: 
 
     fun markPrivate(eventId: String) { privateEventIds.add(eventId) }
     fun isPrivate(eventId: String): Boolean = eventId in privateEventIds
+
+    /** The active account's RelayPool is injected here to keep UI cards independent of relay ownership. */
+    @Volatile var eventBroadcastHandler: (suspend (NostrEvent) -> EventBroadcastReport)? = null
+    val isBroadcastAvailable: Boolean get() = eventBroadcastHandler != null
+
+    suspend fun broadcastEvent(event: NostrEvent): EventBroadcastReport {
+        if (isPrivate(event.id) || event.kind in setOf(4, 13, 14, 15, 1059)) {
+            return EventBroadcastReport(event.id, emptyList(), EventBroadcastFailure.PRIVATE_EVENT)
+        }
+        val handler = eventBroadcastHandler
+            ?: return EventBroadcastReport(event.id, emptyList(), EventBroadcastFailure.UNAVAILABLE)
+        return handler(event)
+    }
 
     /** Emits event IDs that were removed (e.g. via NIP-09 deletion). Screens like ThreadScreen
      *  observe this to prune their local state when a deletion arrives on any subscription. */
@@ -330,6 +362,7 @@ class EventRepository(val profileRepo: ProfileRepository? = null, val muteRepo: 
 
     // Reaction tracking: eventId -> map of emoji -> count
     private val reactionCounts = LruCache<String, ConcurrentHashMap<String, Int>>(15000)
+    private val dittoStats = LruCache<String, DittoEventStats>(15000)
     // Track which events the current user has reacted to: "eventId:pubkey" -> (emoji -> reactionEventId)
     private val userReactions = LruCache<String, ConcurrentHashMap<String, String>>(15000)
     private val _reactionVersion = MutableStateFlow(0)
@@ -643,6 +676,13 @@ class EventRepository(val profileRepo: ProfileRepository? = null, val muteRepo: 
         if (muteRepo?.isBlocked(event.pubkey) == true) return false
         if (muteRepo?.isEventMuted(event) == true) return false
         if (deletedEventsRepo?.isEventDeleted(event) == true) return false
+        if (event.kind == 1 || event.kind == Nip22.KIND_COMMENT) {
+            val threadRoot = Nip22.getRootScopeId(event)
+                ?: Nip10.getRootId(event)
+                ?: Nip10.getReplyTarget(event)
+                ?: event.id
+            if (muteRepo?.isThreadMuted(threadRoot) == true) return false
+        }
         return !isWotFiltered(event.pubkey, event.kind)
     }
 
@@ -651,11 +691,14 @@ class EventRepository(val profileRepo: ProfileRepository? = null, val muteRepo: 
             val isNew = event.id !in seenEventIds
             Log.d("POLL", "[EventRepo] addEvent kind=1018 id=${event.id.take(12)} isNew=$isNew pubkey=${event.pubkey.take(8)}")
         }
-        if (event.kind in intArrayOf(20, 21, 22)) {
+        if (event.kind in intArrayOf(20, 21, 22, Nip71.KIND_VIDEO_ADDRESSABLE_HORIZONTAL, Nip71.KIND_VIDEO_ADDRESSABLE_VERTICAL)) {
             Log.d("GALLERY", "[EventRepo] addEvent kind=${event.kind} id=${event.id.take(12)} pubkey=${event.pubkey.take(8)} alreadySeen=${event.id in seenEventIds}")
         }
         if (!seenEventIds.add(event.id)) {
             insertReplyFeedEvent(event)
+            if (Nip71.isAddressableVideoKind(event.kind)) {
+                syncLatestNip71VideoRevisionInFeed(event, countAsNewIfFirstRevision = false)
+            }
             // A Marketplace revision can be hydrated through a cache/detail path
             // before the relay feed delivers it. Still enforce a newer Hidden revision
             // against older public copies already displayed in the feed.
@@ -671,7 +714,7 @@ class EventRepository(val profileRepo: ProfileRepository? = null, val muteRepo: 
         }
         if (event.created_at > System.currentTimeMillis() / 1000 + 30) return  // reject future-dated notes (30s grace for clock skew)
         if (muteRepo?.isBlocked(event.pubkey) == true) return
-        if ((event.kind == 1 || event.kind == Nip22.KIND_COMMENT || event.kind == 30023 || Nip99.isMarketplaceKind(event.kind) || event.kind == 20 || event.kind == 21 || event.kind == 22 || event.kind == Nip69.KIND_ZAP_POLL) && muteRepo?.isEventMuted(event) == true) return
+        if ((event.kind == 1 || event.kind == Nip22.KIND_COMMENT || event.kind == 30023 || Nip99.isMarketplaceKind(event.kind) || event.kind == 20 || event.kind == 21 || event.kind == 22 || Nip71.isAddressableVideoKind(event.kind) || event.kind == Nip69.KIND_ZAP_POLL) && muteRepo?.isEventMuted(event) == true) return
         if (event.kind == 1 || event.kind == Nip22.KIND_COMMENT) {
             // NIP-22 replies-to-comments reference the thread root only via
             // uppercase E scope — prefer it over the lowercase-e parent.
@@ -682,7 +725,7 @@ class EventRepository(val profileRepo: ProfileRepository? = null, val muteRepo: 
         if (isWotFiltered(event.pubkey, event.kind)) return
         // Track liveness: only count followed authors with recent active-content kinds,
         // so historical fetches, profile metadata, and strangers don't inflate the online count.
-        if (event.kind == 1 || event.kind == 6 || event.kind == 7 || event.kind == Nip22.KIND_COMMENT || event.kind == 30023 || event.kind == 20 || event.kind == 21 || event.kind == 22) {
+        if (event.kind == 1 || event.kind == 6 || event.kind == 7 || event.kind == Nip22.KIND_COMMENT || event.kind == 30023 || event.kind == 20 || event.kind == 21 || event.kind == 22 || Nip71.isAddressableVideoKind(event.kind)) {
             val eventTimeMs = event.created_at * 1000L
             val cutoff = System.currentTimeMillis() - 10 * 60 * 1000L
             if (eventTimeMs >= cutoff && (contactRepo?.isFollowing(event.pubkey) == true || event.pubkey == currentUserPubkey)) {
@@ -739,10 +782,23 @@ class EventRepository(val profileRepo: ProfileRepository? = null, val muteRepo: 
                     binaryInsert(event, fromFeed = true)
                 }
             }
-            20, 21, 22 -> {
+            com.darkwisp.app.nostr.Stories.KIND_STORY -> {
+                storyRepo?.ingestEvent(event)
+            }
+            20, 22 -> {
+                if (com.darkwisp.app.nostr.Stories.isStoryEvent(event)) {
+                    storyRepo?.ingestEvent(event)
+                } else {
+                    Log.d("GALLERY", "[EventRepo] routing kind ${event.kind} to binaryInsert id=${event.id.take(12)}")
+                    binaryInsert(event, fromFeed = true)
+                }
+            }
+            21 -> {
                 Log.d("GALLERY", "[EventRepo] routing kind ${event.kind} to binaryInsert id=${event.id.take(12)}")
                 binaryInsert(event, fromFeed = true)
             }
+            Nip71.KIND_VIDEO_ADDRESSABLE_HORIZONTAL, Nip71.KIND_VIDEO_ADDRESSABLE_VERTICAL ->
+                syncLatestNip71VideoRevisionInFeed(event, countAsNewIfFirstRevision = true)
             6 -> {
                 // Repost: reconcile metadata, then insert its embedded event into the feed.
                 val inner = recordRepostIfEligible(event) ?: return
@@ -787,6 +843,7 @@ class EventRepository(val profileRepo: ProfileRepository? = null, val muteRepo: 
                 }
             }
             5 -> {
+                storyRepo?.onDeletionEvent(event)
                 val deletedIds = Nip09.getDeletedEventIds(event)
                 for (id in deletedIds) {
                     val reactionRecord = reactionRecordsById.get(id)
@@ -1227,6 +1284,37 @@ class EventRepository(val profileRepo: ProfileRepository? = null, val muteRepo: 
      * Old event objects remain in cache/persistence; only duplicate feed cards are
      * replaced. This also handles out-of-order relay delivery and cache-first paths.
      */
+    private fun removeNip71VideoAddressFromFeed(kind: Int, author: String, dTag: String): Boolean {
+        if (!Nip71.isAddressableVideoKind(kind) || author.isBlank() || dTag.isBlank()) return false
+        val removedIds = mutableSetOf<String>()
+        synchronized(feedList) {
+            val iterator = feedList.iterator()
+            while (iterator.hasNext()) {
+                val candidate = iterator.next()
+                if (candidate.kind == kind && candidate.pubkey == author && Nip71.getDTag(candidate) == dTag) {
+                    removedIds.add(candidate.id)
+                    iterator.remove()
+                }
+            }
+            if (removedIds.isNotEmpty()) {
+                feedIds.removeAll(removedIds)
+                filteredFeed.removeAll { it.id in removedIds }
+                filteredFeedIds.removeAll(removedIds)
+            }
+        }
+        if (removedIds.isNotEmpty()) feedInserted.trySend(Unit)
+        return removedIds.isNotEmpty()
+    }
+
+    private fun syncLatestNip71VideoRevisionInFeed(event: NostrEvent, countAsNewIfFirstRevision: Boolean) {
+        if (!Nip71.isAddressableVideo(event)) return
+        val dTag = Nip71.getDTag(event)?.takeIf(String::isNotBlank) ?: return
+        val latest = addressSnapshot(addressKey(event.kind, event.pubkey, dTag)) ?: return
+        if (latest.id != event.id) return
+        val replacedPreviousRevision = removeNip71VideoAddressFromFeed(event.kind, event.pubkey, dTag)
+        binaryInsert(latest, fromFeed = countAsNewIfFirstRevision && !replacedPreviousRevision)
+    }
+
     private fun syncLatestArticleRevisionInFeed(event: NostrEvent, countAsNewIfFirstRevision: Boolean) {
         if (event.kind != Nip23.KIND_LONG_FORM) return
         val dTag = Nip23.dTag(event)
@@ -1249,7 +1337,7 @@ class EventRepository(val profileRepo: ProfileRepository? = null, val muteRepo: 
         var filteredChanged = false
         synchronized(feedList) {
             if (!feedIds.add(event.id)) {
-                if (event.kind in intArrayOf(20, 21, 22)) {
+                if (event.kind in intArrayOf(20, 21, 22, Nip71.KIND_VIDEO_ADDRESSABLE_HORIZONTAL, Nip71.KIND_VIDEO_ADDRESSABLE_VERTICAL)) {
                     Log.d("GALLERY", "[EventRepo] binaryInsert DEDUP kind=${event.kind} id=${event.id.take(12)} — already in feedIds")
                 }
                 return  // already in feed
@@ -1262,7 +1350,7 @@ class EventRepository(val profileRepo: ProfileRepository? = null, val muteRepo: 
             }
             feedList.add(low, event)
             if (passesFilter(event)) filteredChanged = filteredInsert(event, sortTime)
-            if (event.kind in intArrayOf(20, 21, 22)) {
+            if (event.kind in intArrayOf(20, 21, 22, Nip71.KIND_VIDEO_ADDRESSABLE_HORIZONTAL, Nip71.KIND_VIDEO_ADDRESSABLE_VERTICAL)) {
                 Log.d("GALLERY", "[EventRepo] binaryInsert SUCCESS kind=${event.kind} id=${event.id.take(12)} at pos=$low feedSize=${feedList.size}")
             }
         }
@@ -1558,7 +1646,8 @@ class EventRepository(val profileRepo: ProfileRepository? = null, val muteRepo: 
      */
     fun seedFromObjectBox(events: List<NostrEvent>) {
         for (event in events) {
-            if (event.kind != 0 && event.kind != 1 && event.kind != Nip22.KIND_COMMENT && event.kind != 20 && event.kind != 21 && event.kind != 22 && event.kind != 1068 && event.kind != 6969 && event.kind != 30023) continue
+            if (event.kind != 0 && event.kind != 1 && event.kind != Nip22.KIND_COMMENT && event.kind != 20 && event.kind != 21 && event.kind != 22 &&
+                !Nip71.isAddressableVideoKind(event.kind) && event.kind != 1068 && event.kind != 6969 && event.kind != 30023) continue
             if (muteRepo?.isBlocked(event.pubkey) == true) continue
             if (!seenEventIds.add(event.id)) continue
             eventCache[event.id] = event
@@ -1662,6 +1751,31 @@ class EventRepository(val profileRepo: ProfileRepository? = null, val muteRepo: 
         metadataFetcher?.addToPendingProfiles(pubkey, relayHints)
     }
 
+    /** RelayPool verifies NIP-85 signatures before emission; pin the publisher again here. */
+    fun updateDittoEventStats(event: NostrEvent): Boolean {
+        if (event.kind != 30383 || event.pubkey != DITTO_STATS_PUBKEY) return false
+        val targetId = event.tags.firstOrNull { it.size >= 2 && it[0] == "d" }?.get(1)
+            ?.takeIf { it.length == 64 } ?: return false
+        fun count(name: String): Int? =
+            event.tags.firstOrNull { it.size >= 2 && it[0] == name }?.get(1)?.toIntOrNull()?.takeIf { it >= 0 }
+
+        val stats = DittoEventStats(
+            reactions = count("reaction_cnt"),
+            replies = count("comment_cnt"),
+            reposts = count("repost_cnt"),
+            zaps = count("zap_cnt")
+        )
+        if (stats.reactions == null && stats.replies == null && stats.reposts == null && stats.zaps == null) return false
+        dittoStats.put(targetId, stats)
+        _reactionVersion.value++
+        _replyCountVersion.value++
+        _repostVersion.value++
+        _zapVersion.value++
+        return true
+    }
+
+    fun getDittoZapCount(eventId: String): Int = dittoStats.get(eventId)?.zaps ?: 0
+
     fun getReactionCount(eventId: String): Int {
         val addressKey = reactionTargetKeys(eventId)
             .firstOrNull { it.substringBefore(':').toIntOrNull()?.let(Nip99::isMarketplaceKind) == true }
@@ -1669,7 +1783,10 @@ class EventRepository(val profileRepo: ProfileRepository? = null, val muteRepo: 
             val authors = countedMarketplaceReactionAuthors.get(addressKey) ?: return 0
             return synchronized(authors) { authors.size }
         }
-        return reactionCounts.get(eventId)?.values?.sum() ?: 0
+        return maxOf(
+            reactionCounts.get(eventId)?.values?.sum() ?: 0,
+            dittoStats.get(eventId)?.reactions ?: 0
+        )
     }
 
     /**
@@ -1859,7 +1976,8 @@ class EventRepository(val profileRepo: ProfileRepository? = null, val muteRepo: 
         return true
     }
 
-    fun getReplyCount(eventId: String): Int = replyCounts.get(eventId) ?: 0
+    fun getReplyCount(eventId: String): Int =
+        maxOf(replyCounts.get(eventId) ?: 0, dittoStats.get(eventId)?.replies ?: 0)
 
     /** Returns the current user's most recent reply to [eventId], if cached. */
     fun getMyReplyTo(eventId: String, myPubkey: String): NostrEvent? {
@@ -1936,7 +2054,7 @@ class EventRepository(val profileRepo: ProfileRepository? = null, val muteRepo: 
         if (muteRepo?.isBlocked(repostEvent.pubkey) == true) return null
 
         return try {
-            val inner = fromJson(repostEvent.content)
+            val inner = NostrEvent.parseVerifiedOrNull(repostEvent.content) ?: return null
             if (muteRepo?.isBlocked(inner.pubkey) == true) return null
             if (muteRepo?.isEventMuted(inner) == true) return null
             if (isWotFiltered(repostEvent.pubkey, 6) && isWotFiltered(inner.pubkey, 1)) return null
@@ -2024,9 +2142,8 @@ class EventRepository(val profileRepo: ProfileRepository? = null, val muteRepo: 
             if (deletedEventsRepo?.isDeleted(repostEvent.id) == true) return@forEach
             val targetId = repostEvent.tags.firstOrNull { it.size >= 2 && it[0] == "e" }?.get(1)
             if (targetId == eventId) {
-                try {
-                    recordRepost(repostEvent, fromJson(repostEvent.content))
-                } catch (_: Exception) {
+                NostrEvent.parseVerifiedOrNull(repostEvent.content)?.let { inner ->
+                    recordRepost(repostEvent, inner)
                 }
             }
         }
@@ -2064,7 +2181,10 @@ class EventRepository(val profileRepo: ProfileRepository? = null, val muteRepo: 
 
     /** Counts individual repost events; author lists remain deduplicated for avatars. */
     fun getRepostCount(eventId: String): Int =
-        repostEvents.get(eventId)?.size ?: repostAuthors.get(eventId)?.size ?: 0
+        maxOf(
+            repostEvents.get(eventId)?.size ?: repostAuthors.get(eventId)?.size ?: 0,
+            dittoStats.get(eventId)?.reposts ?: 0
+        )
 
     fun getRepostTime(eventId: String): Long? = feedSortTime.get(eventId)
 
@@ -2250,11 +2370,21 @@ class EventRepository(val profileRepo: ProfileRepository? = null, val muteRepo: 
             .filter { it.kind == Nip23.KIND_LONG_FORM && Nip23.dTag(it).isNotBlank() }
             .groupBy { it.pubkey to Nip23.dTag(it) }
             .mapValues { (_, revisions) -> Nip01EventOrder.newest(revisions)?.id }
+        val latestNip71VideoIds = snapshot.values
+            .asSequence()
+            .filter { Nip71.isAddressableVideoKind(it.kind) && !Nip71.getDTag(it).isNullOrBlank() }
+            .groupBy { Triple(it.kind, it.pubkey, Nip71.getDTag(it).orEmpty()) }
+            .mapValues { (_, revisions) -> Nip01EventOrder.newest(revisions)?.id }
         var inserted = 0
         for ((_, event) in snapshot) {
-            if (event.kind != 1 && event.kind != 20 && event.kind != 21 && event.kind != 22 && event.kind != 1068 && event.kind != 6969 && event.kind != Nip23.KIND_LONG_FORM) continue
+            if (event.kind != 1 && event.kind != 20 && event.kind != 21 && event.kind != 22 &&
+                !Nip71.isAddressableVideoKind(event.kind) && event.kind != 1068 && event.kind != 6969 && event.kind != Nip23.KIND_LONG_FORM) continue
+            if (com.darkwisp.app.nostr.Stories.isStoryEvent(event)) continue
             if (event.kind == Nip23.KIND_LONG_FORM &&
                 latestArticleIds[event.pubkey to Nip23.dTag(event)] != event.id
+            ) continue
+            if (Nip71.isAddressableVideoKind(event.kind) &&
+                latestNip71VideoIds[Triple(event.kind, event.pubkey, Nip71.getDTag(event).orEmpty())] != event.id
             ) continue
             if (event.created_at < sinceTimestamp) continue
             if (event.created_at > System.currentTimeMillis() / 1000 + 30) continue  // skip future-dated (scheduled) notes
@@ -2328,9 +2458,8 @@ class EventRepository(val profileRepo: ProfileRepository? = null, val muteRepo: 
     }
 
     fun addRelayFeedEvent(event: NostrEvent) {
-        if (event.created_at > System.currentTimeMillis() / 1000 + 30) return
-        if (muteRepo?.isBlocked(event.pubkey) == true) return
-        if (deletedEventsRepo?.isDeleted(event.id) == true) return
+        if (com.darkwisp.app.nostr.Stories.isStoryEvent(event)) return
+        if (!passesRelayFeedVisibility(event, System.currentTimeMillis() / 1000, ::isEventVisibleToUser)) return
 
         when (event.kind) {
             1 -> {
@@ -2353,7 +2482,8 @@ class EventRepository(val profileRepo: ProfileRepository? = null, val muteRepo: 
                 relayHintStore?.extractHintsFromTags(event)
                 relayFeedBinaryInsert(event)
             }
-            20, 21, 22 -> {
+            20, 21, 22,
+            Nip71.KIND_VIDEO_ADDRESSABLE_HORIZONTAL, Nip71.KIND_VIDEO_ADDRESSABLE_VERTICAL -> {
                 eventCache[event.id] = event
                 relayHintStore?.extractHintsFromTags(event)
                 relayFeedBinaryInsert(event)
@@ -2361,9 +2491,8 @@ class EventRepository(val profileRepo: ProfileRepository? = null, val muteRepo: 
             6 -> {
                 if (event.content.isNotBlank()) {
                     try {
-                        val inner = NostrEvent.fromJson(event.content)
-                        if (muteRepo?.isBlocked(inner.pubkey) == true) return
-                        if (muteRepo?.isEventMuted(inner) == true) return
+                        val inner = NostrEvent.parseVerifiedOrNull(event.content) ?: return
+                        if (!isEventVisibleToUser(inner)) return
                         // Track repost metadata for badges
                         recordRepost(event, inner)
                         val isReply = Nip10.isReply(inner)
@@ -2380,9 +2509,8 @@ class EventRepository(val profileRepo: ProfileRepository? = null, val muteRepo: 
     }
 
     fun addTrendingFeedEvent(event: NostrEvent) {
-        if (event.created_at > System.currentTimeMillis() / 1000 + 30) return
-        if (muteRepo?.isBlocked(event.pubkey) == true) return
-        if (deletedEventsRepo?.isDeleted(event.id) == true) return
+        if (com.darkwisp.app.nostr.Stories.isStoryEvent(event)) return
+        if (!passesRelayFeedVisibility(event, System.currentTimeMillis() / 1000, ::isEventVisibleToUser)) return
 
         when (event.kind) {
             1 -> {
@@ -2405,7 +2533,8 @@ class EventRepository(val profileRepo: ProfileRepository? = null, val muteRepo: 
                 relayHintStore?.extractHintsFromTags(event)
                 trendingFeedAppend(event)
             }
-            20, 21, 22 -> {
+            20, 21, 22,
+            Nip71.KIND_VIDEO_ADDRESSABLE_HORIZONTAL, Nip71.KIND_VIDEO_ADDRESSABLE_VERTICAL -> {
                 eventCache[event.id] = event
                 relayHintStore?.extractHintsFromTags(event)
                 trendingFeedAppend(event)
@@ -2413,9 +2542,8 @@ class EventRepository(val profileRepo: ProfileRepository? = null, val muteRepo: 
             6 -> {
                 if (event.content.isNotBlank()) {
                     try {
-                        val inner = NostrEvent.fromJson(event.content)
-                        if (muteRepo?.isBlocked(inner.pubkey) == true) return
-                        if (muteRepo?.isEventMuted(inner) == true) return
+                        val inner = NostrEvent.parseVerifiedOrNull(event.content) ?: return
+                        if (!isEventVisibleToUser(inner)) return
                         recordRepost(event, inner)
                         val isReply = Nip10.isReply(inner)
                         if (!isReply) {
@@ -2493,6 +2621,7 @@ class EventRepository(val profileRepo: ProfileRepository? = null, val muteRepo: 
         repostEvents.evictAll()
         repostTargetsByEventId.evictAll()
         reactionCounts.evictAll()
+        dittoStats.evictAll()
         userReactions.evictAll()
         reactionDetails.evictAll()
         reactionEmojiUrls.evictAll()

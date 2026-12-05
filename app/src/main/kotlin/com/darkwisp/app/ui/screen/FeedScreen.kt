@@ -8,6 +8,10 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
+import com.darkwisp.app.ui.component.horizontalSectionSwipe
+import com.darkwisp.app.ui.component.PostillaNavigationTab
+import android.view.HapticFeedbackConstants
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Canvas
 import coil3.compose.AsyncImage
@@ -50,7 +54,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
+import com.darkwisp.app.ui.component.PostillaDropdownMenu as DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -72,6 +76,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -130,7 +137,6 @@ import com.darkwisp.app.viewmodel.RelayFeedStatus
 import com.darkwisp.app.viewmodel.TrendingMetric
 import com.darkwisp.app.viewmodel.TrendingMode
 import com.darkwisp.app.viewmodel.TrendingTimeframe
-import com.darkwisp.app.viewmodel.buildTrendingRelayUrl
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.graphics.graphicsLayer
@@ -143,15 +149,20 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.lazy.itemsIndexed
 import com.darkwisp.app.ui.theme.WispThemeColors
 import androidx.compose.material.icons.automirrored.outlined.Reply
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.automirrored.outlined.Article
 import androidx.compose.material.icons.outlined.CurrencyBitcoin
-import androidx.compose.material.icons.outlined.Dashboard
+import androidx.compose.material.icons.outlined.FormatListBulleted
+import androidx.compose.material.icons.outlined.WifiTethering
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.HowToVote
+import androidx.compose.material.icons.outlined.MenuBook
+import androidx.compose.material.icons.outlined.AutoStories
+import androidx.compose.material.icons.outlined.LiveTv
 import androidx.compose.material.icons.outlined.Photo
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Hub
@@ -159,6 +170,10 @@ import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Tag
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.Schedule
 import com.darkwisp.app.ui.component.PostillaBrandMark
 import com.darkwisp.app.ui.component.PostillaWordmark
 import androidx.compose.material.icons.outlined.Repeat
@@ -169,11 +184,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import com.darkwisp.app.nostr.ProfileData
 import com.darkwisp.app.repo.AccountInfo
 import com.darkwisp.app.ui.component.FollowButton
-import com.darkwisp.app.viewmodel.TRENDING_USERS_RELAY_URL
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -187,9 +203,9 @@ fun FeedScreen(
     onRelays: () -> Unit,
     onProfileEdit: () -> Unit = {},
     onProfileClick: (String) -> Unit = {},
-    onMarketplace: () -> Unit = {},
     onMyStorefront: () -> Unit = {},
     onMarketplaceWatchlist: () -> Unit = {},
+    onCommunities: () -> Unit = {},
     marketplaceWatchlistPriceTracker: com.darkwisp.app.repo.MarketplaceWatchlistPriceTracker? = null,
     onListingClick: (NostrEvent) -> Unit = {},
     onDms: () -> Unit = {},
@@ -217,7 +233,9 @@ fun FeedScreen(
     onRelayHealth: () -> Unit = {},
     onKeys: () -> Unit = {},
     onPowSettings: () -> Unit = {},
+    onSettings: () -> Unit = {},
     onInterfaceSettings: () -> Unit = {},
+    onFeedChromeVisibilityChanged: (Boolean) -> Unit = {},
     onAddToList: (String) -> Unit = {},
     onRelayDetail: (String) -> Unit = {},
     onHashtagClick: ((String) -> Unit)? = null,
@@ -236,21 +254,37 @@ fun FeedScreen(
     walletConfigured: Boolean = false,
     walletBalanceMsats: Long? = null,
     onWalletRefresh: () -> Unit = {},
+    onCurationClick: ((String, String, List<String>) -> Unit)? = null,
+    onSendStoryDm: (suspend (String, String) -> Result<Unit>)? = null,
 ) {
     val feed by viewModel.feed.collectAsState()
     val feedType by viewModel.feedType.collectAsState()
     val contentFilter by viewModel.feedContentFilter.collectAsState()
+    // Apply the same category selection to relay/trending feeds too; the repository's
+    // kind filter directly rebuilds the standard feed, while these sources are separate.
+    val visibleFeed = remember(feed, feedType, contentFilter) {
+        if (feedType == FeedType.WITH_REPLIES) feed
+        else contentFilter.postKinds?.let { kinds -> feed.filter { it.kind in kinds } } ?: feed
+    }
+    val sectionOnlyFilter = feedType != FeedType.WITH_REPLIES &&
+        contentFilter in setOf(FeedContentFilter.STORIES_ONLY, FeedContentFilter.LIVE_STREAMS_ONLY)
 
     val drawerPrefsContext = LocalContext.current.applicationContext
     val interfacePrefs = remember(drawerPrefsContext) { InterfacePreferences(drawerPrefsContext) }
     var drawerOnRight by remember { mutableStateOf(interfacePrefs.isDrawerOnRight()) }
+    var storiesHidden by remember { mutableStateOf(interfacePrefs.isStoriesHidden()) }
+    var liveStreamsHidden by remember { mutableStateOf(interfacePrefs.isLiveStreamsHidden()) }
+    var autoDeleteStoriesDefault by remember { mutableStateOf(interfacePrefs.isAutoDeleteExpiredStories()) }
     val drawerSharedPreferences = remember(drawerPrefsContext) {
         drawerPrefsContext.getSharedPreferences("wisp_settings", android.content.Context.MODE_PRIVATE)
     }
     DisposableEffect(drawerSharedPreferences) {
         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (key == InterfacePreferences.KEY_DRAWER_ON_RIGHT) {
-                drawerOnRight = interfacePrefs.isDrawerOnRight()
+            when (key) {
+                InterfacePreferences.KEY_DRAWER_ON_RIGHT -> drawerOnRight = interfacePrefs.isDrawerOnRight()
+                InterfacePreferences.KEY_STORIES_HIDDEN -> storiesHidden = interfacePrefs.isStoriesHidden()
+                InterfacePreferences.KEY_LIVE_STREAMS_HIDDEN -> liveStreamsHidden = interfacePrefs.isLiveStreamsHidden()
+                "delete_expired_stories" -> autoDeleteStoriesDefault = interfacePrefs.isAutoDeleteExpiredStories()
             }
         }
         drawerSharedPreferences.registerOnSharedPreferenceChangeListener(listener)
@@ -265,8 +299,73 @@ fun FeedScreen(
     val statusVersion by viewModel.eventRepo.statusVersion.collectAsState()
     val connectedCount by viewModel.relayPool.connectedCount.collectAsState()
     val liveNowStreams by viewModel.liveNowStreams.collectAsState()
+    val storyGroups by viewModel.storyGroups.collectAsState()
+    val trackedOwnStories by viewModel.trackedOwnStories.collectAsState()
+    val showStoriesStrip = (feedType != FeedType.WITH_REPLIES && contentFilter == FeedContentFilter.STORIES_ONLY) ||
+        (contentFilter == FeedContentFilter.ALL && !storiesHidden && feedType != FeedType.TRENDING)
+    val showLiveStreamsStrip = (feedType != FeedType.WITH_REPLIES && contentFilter == FeedContentFilter.LIVE_STREAMS_ONLY) ||
+        (contentFilter == FeedContentFilter.ALL && !liveStreamsHidden)
+    var viewingStoryAuthorPubkey by remember { mutableStateOf<String?>(null) }
+    var viewingStoryId by remember { mutableStateOf<String?>(null) }
+    var storyShareEvent by remember { mutableStateOf<NostrEvent?>(null) }
+    var showStoryComposer by remember { mutableStateOf(false) }
+    var storyComposerQuotedEvent by remember { mutableStateOf<NostrEvent?>(null) }
+    var showStoryManager by remember { mutableStateOf(false) }
+    val storyReplyPrefix = stringResource(R.string.story_reply_prefix)
     val anonMode by viewModel.anonMode.collectAsState()
+    var autoHideFeedChrome by remember { mutableStateOf(interfacePrefs.isFeedChromeAutoHideEnabled()) }
+    var feedChromeVisible by rememberSaveable { mutableStateOf(true) }
     val listState = rememberLazyListState()
+    val chromeDensity = LocalDensity.current
+    val hideChromeThresholdPx = with(chromeDensity) { 112.dp.toPx() }
+    val showChromeThresholdPx = with(chromeDensity) { 72.dp.toPx() }
+    LaunchedEffect(listState, autoHideFeedChrome) {
+        if (!autoHideFeedChrome) {
+            feedChromeVisible = true
+            return@LaunchedEffect
+        }
+        var previousIndex = listState.firstVisibleItemIndex
+        var previousOffset = listState.firstVisibleItemScrollOffset
+        var downDistance = 0f
+        var upDistance = 0f
+        snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
+            .distinctUntilChanged()
+            .collect { current ->
+                val atTop = current.first == 0 && current.second == 0
+                if (atTop) {
+                    downDistance = 0f
+                    upDistance = 0f
+                    feedChromeVisible = true
+                } else {
+                    val down = current.first > previousIndex ||
+                        (current.first == previousIndex && current.second > previousOffset)
+                    val up = current.first < previousIndex ||
+                        (current.first == previousIndex && current.second < previousOffset)
+                    val movement = if (current.first != previousIndex) {
+                        kotlin.math.abs(current.first - previousIndex) * with(chromeDensity) { 80.dp.toPx() }
+                    } else {
+                        kotlin.math.abs(current.second - previousOffset).toFloat()
+                    }
+                    when {
+                        down -> {
+                            downDistance += movement
+                            upDistance = 0f
+                            if (downDistance >= hideChromeThresholdPx) feedChromeVisible = false
+                        }
+                        up -> {
+                            upDistance += movement
+                            downDistance = 0f
+                            if (upDistance >= showChromeThresholdPx) feedChromeVisible = true
+                        }
+                    }
+                }
+                previousIndex = current.first
+                previousOffset = current.second
+            }
+    }
+    LaunchedEffect(autoHideFeedChrome, feedChromeVisible) {
+        onFeedChromeVisibilityChanged(!autoHideFeedChrome || feedChromeVisible)
+    }
 
     var handledScrollTrigger by rememberSaveable { mutableStateOf(scrollToTopTrigger) }
     LaunchedEffect(scrollToTopTrigger) {
@@ -369,12 +468,29 @@ fun FeedScreen(
     var showRelayDropdown by remember { mutableStateOf(false) }
     var showOnlineSheet by remember { mutableStateOf(false) }
     val onlinePubkeys by viewModel.eventRepo.onlinePubkeys.collectAsState()
-    val globalOnlineCount by viewModel.globalOnlineCount.collectAsState()
     var showFeedTypeDropdown by remember { mutableStateOf(false) }
     var showContentFilterDropdown by remember { mutableStateOf(false) }
     var showSocialGraphDialog by remember { mutableStateOf(false) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
+    var settingsExpanded by rememberSaveable { mutableStateOf(false) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    // Drawer destinations are real navigation destinations: close the drawer
+    // and keep it closed while the user visits settings and their sub-pages.
+    val closeSettingsDrawerForNavigation = {
+        settingsExpanded = false
+        scope.launch { drawerState.close() }
+    }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                autoHideFeedChrome = interfacePrefs.isFeedChromeAutoHideEnabled()
+                feedChromeVisible = true
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     val myProfileVersion by remember(viewModel, userPubkey) {
         userPubkey?.let { viewModel.eventRepo.profileVersionFor(it) } ?: MutableStateFlow(0)
     }.collectAsState(initial = 0)
@@ -432,7 +548,7 @@ fun FeedScreen(
     val noteActions = remember(
         viewModel, userPubkey, followList, onReply, onReact, onRepost, onQuote,
         onProfileClick, onQuotedNoteClick, onListingClick, onAddToList, onHashtagClick,
-        onArticleClick, onGroupRoom, onLiveStreamClick, fetchGroupPreview
+        onArticleClick, onCurationClick, onGroupRoom, onLiveStreamClick, fetchGroupPreview
     ) {
         NoteActions(
             onReply = onReply,
@@ -466,6 +582,7 @@ fun FeedScreen(
                 viewModel.setFeedType(FeedType.RELAY)
             },
             onArticleClick = onArticleClick,
+            onCurationClick = onCurationClick,
             onPayInvoice = { bolt11 -> viewModel.payInvoice(bolt11) },
             onGroupRoom = onGroupRoom,
             onLiveStreamClick = onLiveStreamClick,
@@ -548,20 +665,7 @@ fun FeedScreen(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                 }
-                if (globalOnlineCount != null) {
-                    Spacer(Modifier.height(4.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        androidx.compose.foundation.Canvas(modifier = Modifier.size(8.dp)) {
-                            drawCircle(color = greenColor)
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            stringResource(R.string.online_all_nostr, globalOnlineCount ?: 0),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
+
                 Spacer(Modifier.height(16.dp))
                 FlowRow(
                     modifier = Modifier
@@ -741,15 +845,15 @@ fun FeedScreen(
                             strokeWidth = 2.dp
                         )
                         Spacer(modifier = androidx.compose.ui.Modifier.width(12.dp))
-                        Text("Checking relays for an existing follow list...")
+                        Text(stringResource(R.string.postilla_follow_list_checking))
                     }
                 } else {
-                    Text("No existing follow list was found on your relays. If you follow this person, your follow list will start at 1. If you believe this is wrong, rebroadcast your follow list from another client first, then try again.")
+                    Text(stringResource(R.string.postilla_follow_list_not_found))
                 }
             },
             confirmButton = {
                 if (firstFollowCheckDone) {
-                    TextButton(onClick = { viewModel.confirmFirstFollow() }) { Text("Follow anyway") }
+                    TextButton(onClick = { viewModel.confirmFirstFollow() }) { Text(stringResource(R.string.postilla_follow_anyway)) }
                 }
             },
             dismissButton = {
@@ -788,9 +892,9 @@ fun FeedScreen(
         val torState by TorManager.state.collectAsState()
         AlertDialog(
             onDismissRequest = { showAnonTorDialog = false },
-            title = { Text("Enable Tor?") },
+            title = { Text(stringResource(R.string.postilla_tor_enable_title)) },
             text = {
-                Text("Anon Mode works best with Tor. Route your anonymous traffic through the Tor network?")
+                Text(stringResource(R.string.postilla_tor_enable_message))
             },
             confirmButton = {
                 TextButton(onClick = {
@@ -801,7 +905,7 @@ fun FeedScreen(
                     scope.launch { drawerState.close() }
                     onEnterAnonMode()
                 }) {
-                    Text("Enable Tor")
+                    Text(stringResource(R.string.postilla_tor_enable_action))
                 }
             },
             dismissButton = {
@@ -810,7 +914,7 @@ fun FeedScreen(
                     scope.launch { drawerState.close() }
                     onEnterAnonMode()
                 }) {
-                    Text("No Thanks")
+                    Text(stringResource(R.string.postilla_tor_enable_decline))
                 }
             }
         )
@@ -836,6 +940,7 @@ fun FeedScreen(
     ) {
     ModalNavigationDrawer(
         drawerState = drawerState,
+        gesturesEnabled = true,
         drawerContent = {
             val torState by TorManager.state.collectAsState()
             val torContext = LocalContext.current
@@ -846,6 +951,13 @@ fun FeedScreen(
             ) {}
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             WispDrawerContent(
+                onSettings = {
+                    settingsExpanded = false
+                    scope.launch { drawerState.close() }
+                    onSettings()
+                },
+                settingsExpanded = settingsExpanded,
+                onSettingsExpandedChange = { settingsExpanded = it },
                 profile = userProfile,
                 pubkey = userPubkey,
                 isDarkTheme = isDarkTheme,
@@ -871,10 +983,6 @@ fun FeedScreen(
                 onFeed = {
                     scope.launch { drawerState.close() }
                 },
-                onMarketplace = {
-                    scope.launch { drawerState.close() }
-                    onMarketplace()
-                },
                 onMyStorefront = {
                     scope.launch { drawerState.close() }
                     onMyStorefront()
@@ -882,6 +990,10 @@ fun FeedScreen(
                 onMarketplaceWatchlist = {
                     scope.launch { drawerState.close() }
                     onMarketplaceWatchlist()
+                },
+                onCommunities = {
+                    scope.launch { drawerState.close() }
+                    onCommunities()
                 },
                 marketplaceWatchlistExists = marketplaceWatchlist != null,
                 marketplaceWatchlistCount = marketplaceWatchlistCount,
@@ -907,47 +1019,47 @@ fun FeedScreen(
                     onDrafts()
                 },
                 onMediaServers = {
-                    scope.launch { drawerState.close() }
+                    closeSettingsDrawerForNavigation()
                     onMediaServers()
                 },
                 onSocialGraph = {
-                    scope.launch { drawerState.close() }
+                    closeSettingsDrawerForNavigation()
                     onSocialGraph()
                 },
                 onSafety = {
-                    scope.launch { drawerState.close() }
+                    closeSettingsDrawerForNavigation()
                     onSafety()
                 },
                 onCustomEmojis = {
-                    scope.launch { drawerState.close() }
+                    closeSettingsDrawerForNavigation()
                     onCustomEmojis()
                 },
                 onPaymentTargets = {
-                    scope.launch { drawerState.close() }
+                    closeSettingsDrawerForNavigation()
                     onPaymentTargets()
                 },
                 onKeys = {
-                    scope.launch { drawerState.close() }
+                    closeSettingsDrawerForNavigation()
                     onKeys()
                 },
                 onPowSettings = {
-                    scope.launch { drawerState.close() }
+                    closeSettingsDrawerForNavigation()
                     onPowSettings()
                 },
                 onConsole = {
-                    scope.launch { drawerState.close() }
+                    closeSettingsDrawerForNavigation()
                     onConsole()
                 },
                 onRelayHealth = {
-                    scope.launch { drawerState.close() }
+                    closeSettingsDrawerForNavigation()
                     onRelayHealth()
                 },
                 onRelaySettings = {
-                    scope.launch { drawerState.close() }
+                    closeSettingsDrawerForNavigation()
                     onRelays()
                 },
                 onInterfaceSettings = {
-                    scope.launch { drawerState.close() }
+                    closeSettingsDrawerForNavigation()
                     onInterfaceSettings()
                 },
                 onLogout = {
@@ -989,10 +1101,11 @@ fun FeedScreen(
                             DropdownMenuItem(
                                 text = {
                                     Text(
-                                        "No relays connected",
+                                        stringResource(R.string.postilla_no_relays_connected),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 },
+                                leadingIcon = { Icon(Icons.Outlined.Hub, contentDescription = null) },
                                 onClick = {}
                             )
                         } else {
@@ -1007,6 +1120,7 @@ fun FeedScreen(
                                     text = {
                                         Text(label, style = MaterialTheme.typography.bodyMedium)
                                     },
+                                    leadingIcon = { Icon(Icons.Outlined.Hub, contentDescription = null) },
                                     onClick = {
                                         showRelayDropdown = false
                                         viewModel.setSelectedRelay(url)
@@ -1033,12 +1147,13 @@ fun FeedScreen(
         Scaffold(
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             topBar = {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .windowInsetsPadding(WindowInsets.statusBars)
-                        .background(MaterialTheme.colorScheme.background)
-                ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.surface)
+                            .windowInsetsPadding(WindowInsets.statusBars)
+                    ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1100,6 +1215,7 @@ fun FeedScreen(
                             ) {
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.tab_all)) },
+                                    leadingIcon = { Icon(Icons.Outlined.GridView, contentDescription = null) },
                                     onClick = {
                                         viewModel.setFeedContentFilter(FeedContentFilter.ALL)
                                         showContentFilterDropdown = false
@@ -1110,6 +1226,7 @@ fun FeedScreen(
                                 )
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.tab_text)) },
+                                    leadingIcon = { Icon(Icons.AutoMirrored.Outlined.Article, contentDescription = null) },
                                     onClick = {
                                         viewModel.setFeedContentFilter(FeedContentFilter.TEXT_ONLY)
                                         showContentFilterDropdown = false
@@ -1120,7 +1237,19 @@ fun FeedScreen(
                                 )
                                 if (feedType != FeedType.WITH_REPLIES) {
                                     DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.tab_articles)) },
+                                        leadingIcon = { Icon(Icons.Outlined.MenuBook, contentDescription = null) },
+                                        onClick = {
+                                            viewModel.setFeedContentFilter(FeedContentFilter.ARTICLES_ONLY)
+                                            showContentFilterDropdown = false
+                                        },
+                                        trailingIcon = if (contentFilter == FeedContentFilter.ARTICLES_ONLY) {{
+                                            Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        }} else null
+                                    )
+                                    DropdownMenuItem(
                                         text = { Text(stringResource(R.string.tab_gallery)) },
+                                        leadingIcon = { Icon(Icons.Outlined.Photo, contentDescription = null) },
                                         onClick = {
                                             viewModel.setFeedContentFilter(FeedContentFilter.GALLERY_ONLY)
                                             showContentFilterDropdown = false
@@ -1131,11 +1260,45 @@ fun FeedScreen(
                                     )
                                     DropdownMenuItem(
                                         text = { Text(stringResource(R.string.tab_polls)) },
+                                        leadingIcon = { Icon(Icons.Outlined.HowToVote, contentDescription = null) },
                                         onClick = {
                                             viewModel.setFeedContentFilter(FeedContentFilter.POLLS_ONLY)
                                             showContentFilterDropdown = false
                                         },
                                         trailingIcon = if (contentFilter == FeedContentFilter.POLLS_ONLY) {{
+                                            Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        }} else null
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.tab_marketplace)) },
+                                        leadingIcon = { Icon(Icons.Outlined.Storefront, contentDescription = null) },
+                                        onClick = {
+                                            viewModel.setFeedContentFilter(FeedContentFilter.MARKETPLACE_ONLY)
+                                            showContentFilterDropdown = false
+                                        },
+                                        trailingIcon = if (contentFilter == FeedContentFilter.MARKETPLACE_ONLY) {{
+                                            Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        }} else null
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.tab_stories)) },
+                                        leadingIcon = { Icon(Icons.Outlined.AutoStories, contentDescription = null) },
+                                        onClick = {
+                                            viewModel.setFeedContentFilter(FeedContentFilter.STORIES_ONLY)
+                                            showContentFilterDropdown = false
+                                        },
+                                        trailingIcon = if (contentFilter == FeedContentFilter.STORIES_ONLY) {{
+                                            Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        }} else null
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.tab_live)) },
+                                        leadingIcon = { Icon(Icons.Outlined.LiveTv, contentDescription = null) },
+                                        onClick = {
+                                            viewModel.setFeedContentFilter(FeedContentFilter.LIVE_STREAMS_ONLY)
+                                            showContentFilterDropdown = false
+                                        },
+                                        trailingIcon = if (contentFilter == FeedContentFilter.LIVE_STREAMS_ONLY) {{
                                             Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                                         }} else null
                                     )
@@ -1153,11 +1316,13 @@ fun FeedScreen(
                             }
                         }
                     }
+                    }
 
+                    AnimatedVisibility(visible = !autoHideFeedChrome || feedChromeVisible) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(76.dp)
+                            .height(64.dp)
                             .padding(horizontal = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(0.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -1200,6 +1365,7 @@ fun FeedScreen(
                             ) {
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.tab_trending)) },
+                                    leadingIcon = { Icon(Icons.Outlined.FavoriteBorder, contentDescription = null) },
                                     onClick = {
                                         showFeedTypeDropdown = false
                                         viewModel.setFeedType(FeedType.TRENDING)
@@ -1210,6 +1376,7 @@ fun FeedScreen(
                                 )
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.tab_relay)) },
+                                    leadingIcon = { Icon(Icons.Outlined.WifiTethering, contentDescription = null) },
                                     onClick = {
                                         showFeedTypeDropdown = false
                                         showRelayPicker = true
@@ -1220,6 +1387,7 @@ fun FeedScreen(
                                 )
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.tab_list)) },
+                                    leadingIcon = { Icon(Icons.Outlined.FormatListBulleted, contentDescription = null) },
                                     onClick = {
                                         showFeedTypeDropdown = false
                                         showListPicker = true
@@ -1230,6 +1398,7 @@ fun FeedScreen(
                                 )
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.tab_hashtags)) },
+                                    leadingIcon = { Icon(Icons.Outlined.Tag, contentDescription = null) },
                                     onClick = {
                                         showFeedTypeDropdown = false
                                         showHashtagPicker = true
@@ -1237,6 +1406,7 @@ fun FeedScreen(
                                 )
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.tab_extended)) },
+                                    leadingIcon = { Icon(Icons.Outlined.Hub, contentDescription = null) },
                                     onClick = {
                                         showFeedTypeDropdown = false
                                         if (viewModel.extendedNetworkRepo.cachedNetwork.value == null) {
@@ -1252,6 +1422,8 @@ fun FeedScreen(
                             }
                         }
                     }
+                    }
+
                     HorizontalDivider(
                         thickness = 0.5.dp,
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
@@ -1271,16 +1443,40 @@ fun FeedScreen(
                     onClick = onCompose,
                     shape = CircleShape,
                     containerColor = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.graphicsLayer { alpha = fabAlpha }
+                    // The feed intentionally draws behind the floating bottom navigation.
+                    // Keep the compose action above that translucent bar instead of underneath it.
+                    modifier = Modifier
+                        .offset(y = (-96).dp)
+                        .graphicsLayer { alpha = fabAlpha }
                 ) {
-                    Icon(Icons.Default.Edit, contentDescription = "New post")
+                    Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.postilla_new_post))
                 }
             }
         ) { padding ->
+            val feedSectionIndex = if (showFeedTypeDropdown) 3 else when (feedType) {
+                FeedType.FOR_YOU -> 0
+                FeedType.FOLLOWS -> 1
+                FeedType.WITH_REPLIES -> 2
+                else -> 3
+            }
+            val hapticView = LocalView.current
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding)
+                    .horizontalSectionSwipe(
+                        selectedIndex = feedSectionIndex,
+                        itemCount = 4,
+                        onSelectionChanged = { index ->
+                            when (index) {
+                                0 -> { showFeedTypeDropdown = false; viewModel.setFeedType(FeedType.FOR_YOU) }
+                                1 -> { showFeedTypeDropdown = false; viewModel.setFeedType(FeedType.FOLLOWS) }
+                                2 -> { showFeedTypeDropdown = false; viewModel.setFeedType(FeedType.WITH_REPLIES) }
+                                3 -> { showFeedTypeDropdown = true }
+                            }
+                        },
+                        onHaptic = { hapticView.performHapticFeedback(HapticFeedbackConstants.TEXT_HANDLE_MOVE) }
+                    )
             ) {
             // Relay feed header bar
             if (feedType == FeedType.RELAY && selectedRelay != null) {
@@ -1315,7 +1511,7 @@ fun FeedScreen(
             Box(
                 modifier = Modifier.fillMaxSize()
             ) {
-                if (feedType == FeedType.TRENDING && trendingMode == TrendingMode.USERS) {
+                if (feedType == FeedType.TRENDING && trendingMode == TrendingMode.USERS && contentFilter == FeedContentFilter.ALL) {
                     TrendingUsersContent(
                         users = trendingUsers,
                         isLoading = trendingUsersLoading,
@@ -1326,7 +1522,7 @@ fun FeedScreen(
                         onFollowAll = { viewModel.followAll(it) },
                         onRetry = { viewModel.setTrendingMode(TrendingMode.USERS) }
                     )
-                } else if (feed.isEmpty()) {
+                } else if (visibleFeed.isEmpty() && !sectionOnlyFilter) {
                     Box(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center
@@ -1334,7 +1530,7 @@ fun FeedScreen(
                         when {
                             feedType == FeedType.FOLLOWS && viewModel.contactRepo.getFollowList().isEmpty() -> {
                                 Text(
-                                    "Follow some people to see their posts here",
+                                    stringResource(R.string.postilla_feed_empty_follow),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
@@ -1343,7 +1539,7 @@ fun FeedScreen(
                                 // but handle it as a fallback
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                     Text(
-                                        "Compute your social graph to see posts from friends-of-friends",
+                                        stringResource(R.string.postilla_feed_empty_wot),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         textAlign = TextAlign.Center
                                     )
@@ -1355,13 +1551,13 @@ fun FeedScreen(
                             }
                             feedType == FeedType.LIST && selectedList == null -> {
                                 Text(
-                                    "Select a list to see posts",
+                                    stringResource(R.string.postilla_feed_select_list),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                             feedType == FeedType.LIST && selectedList != null && selectedList!!.members.isEmpty() -> {
                                 Text(
-                                    "This list is empty",
+                                    stringResource(R.string.postilla_feed_list_empty),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
@@ -1375,28 +1571,32 @@ fun FeedScreen(
                             feedType == FeedType.TRENDING -> {
                                 RelayFeedEmptyState(
                                     status = relayFeedStatus,
-                                    relayUrl = buildTrendingRelayUrl(trendingMetric, trendingTimeframe),
+                                    relayUrl = "Nostr.wine",
                                     onRetry = { viewModel.setFeedType(FeedType.TRENDING) }
                                 )
                             }
                             initLoadingState != InitLoadingState.Done -> {
                                 FeedSkeleton()
                             }
-                            contentFilter != FeedContentFilter.ALL -> {
+                            contentFilter != FeedContentFilter.ALL && feedType != FeedType.WITH_REPLIES -> {
                                 // Content filter active but no matching posts
                                 Text(
                                     when (contentFilter) {
-                                        FeedContentFilter.GALLERY_ONLY -> "No gallery posts in your feed yet"
-                                        FeedContentFilter.POLLS_ONLY -> "No polls in your feed yet"
-                                        FeedContentFilter.TEXT_ONLY -> "No notes in your feed yet"
-                                        else -> "No posts yet"
+                                        FeedContentFilter.GALLERY_ONLY -> stringResource(R.string.postilla_feed_no_gallery)
+                                        FeedContentFilter.POLLS_ONLY -> stringResource(R.string.postilla_feed_no_polls)
+                                        FeedContentFilter.TEXT_ONLY -> stringResource(R.string.postilla_feed_no_notes)
+                                        FeedContentFilter.ARTICLES_ONLY -> stringResource(R.string.postilla_feed_no_articles)
+                                        FeedContentFilter.MARKETPLACE_ONLY -> stringResource(R.string.postilla_feed_no_marketplace)
+                                        FeedContentFilter.STORIES_ONLY -> stringResource(R.string.postilla_feed_no_stories)
+                                        FeedContentFilter.LIVE_STREAMS_ONLY -> stringResource(R.string.postilla_feed_no_live)
+                                        FeedContentFilter.ALL -> stringResource(R.string.postilla_feed_no_posts)
                                     },
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                             else -> {
                                 Text(
-                                    "No posts yet",
+                                    stringResource(R.string.postilla_feed_no_posts),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
@@ -1405,7 +1605,10 @@ fun FeedScreen(
                 } else {
                     PullToRefreshBox(
                         isRefreshing = isRefreshing,
-                        onRefresh = { viewModel.refreshFeed() },
+                        onRefresh = {
+                            viewModel.refreshFeed()
+                            viewModel.refreshStories()
+                        },
                         modifier = Modifier.fillMaxSize()
                     ) {
                         LazyColumn(
@@ -1427,13 +1630,13 @@ fun FeedScreen(
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
-                                                text = "Anon Mode",
+                                                text = stringResource(R.string.postilla_anon_mode),
                                                 style = MaterialTheme.typography.labelMedium,
                                                 color = anonAccent
                                             )
                                             val anonName = anonMode?.name ?: ""
                                             Text(
-                                                text = "Posting as $anonName — tap to exit",
+                                                text = stringResource(R.string.postilla_anon_mode_exit, anonName),
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
@@ -1441,13 +1644,29 @@ fun FeedScreen(
                                         TextButton(onClick = {
                                             onExitAnonMode()
                                         }) {
-                                            Text("Exit", color = anonAccent)
+                                            Text(stringResource(R.string.postilla_exit), color = anonAccent)
                                         }
                                     }
                                 }
                             }
-                            if (liveNowStreams.isNotEmpty() && onLiveStreamClick != null && !viewModel.interfacePrefs.isLiveStreamsHidden()) {
-                                item(key = "live-now", contentType = "live-now") {
+                            if (showStoriesStrip) {
+                                item(key = "home-stories-strip", contentType = "stories-strip") {
+                                    com.darkwisp.app.ui.component.StoryRail(
+                                        storyGroups = storyGroups,
+                                        trackedOwnStories = trackedOwnStories,
+                                        currentUserPubkey = userPubkey,
+                                        eventRepo = viewModel.eventRepo,
+                                        onOpenGroup = { group -> viewingStoryAuthorPubkey = group.pubkey },
+                                        onAddStory = {
+                                            storyComposerQuotedEvent = null
+                                            showStoryComposer = true
+                                        },
+                                        onOpenManager = { showStoryManager = true }
+                                    )
+                                }
+                            }
+                            if (showLiveStreamsStrip && liveNowStreams.isNotEmpty() && onLiveStreamClick != null) {
+                                item(key = "home-live-strip", contentType = "live-now") {
                                     com.darkwisp.app.ui.component.LiveNowRow(
                                         streams = liveNowStreams,
                                         eventRepo = viewModel.eventRepo,
@@ -1455,7 +1674,25 @@ fun FeedScreen(
                                     )
                                 }
                             }
-                            items(items = feed, key = { it.id }, contentType = {
+                            if (contentFilter == FeedContentFilter.STORIES_ONLY && storyGroups.isEmpty() && userPubkey == null) {
+                                item(key = "stories-empty", contentType = "empty-state") {
+                                    Text(
+                                        stringResource(R.string.postilla_feed_no_stories),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 20.dp)
+                                    )
+                                }
+                            }
+                            if (contentFilter == FeedContentFilter.LIVE_STREAMS_ONLY && (liveNowStreams.isEmpty() || onLiveStreamClick == null)) {
+                                item(key = "live-empty", contentType = "empty-state") {
+                                    Text(
+                                        stringResource(R.string.postilla_feed_no_live),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 20.dp)
+                                    )
+                                }
+                            }
+                            items(items = visibleFeed, key = { it.id }, contentType = {
                                 when (it.kind) {
                                     30023 -> "article"
                                     Nip99.KIND_LISTING, Nip99.KIND_LEGACY_PRODUCT -> "marketplace-listing"
@@ -1492,6 +1729,9 @@ fun FeedScreen(
                                         onReact = itemOnReact,
                                         onRepost = itemOnRepost,
                                         onQuote = itemOnQuote,
+                                        onShareAsStory = {
+                                            storyShareEvent = event
+                                        },
                                         onZap = itemOnZap,
                                         onAddToList = itemOnAddToList,
                                         onOpenEmojiLibrary = itemOnOpenEmojiLibrary
@@ -1514,6 +1754,9 @@ fun FeedScreen(
                                     onReact = itemOnReact,
                                     onRepost = itemOnRepost,
                                     onQuote = itemOnQuote,
+                                    onShareAsStory = {
+                                        storyShareEvent = event
+                                    },
                                     onZap = itemOnZap,
                                     onZapLongPress = { noteActions.onZapInstant(event) },
                                     onAddToList = itemOnAddToList,
@@ -1530,7 +1773,7 @@ fun FeedScreen(
                                 )
                                 }
                             }
-                            if (initialLoadDone) {
+                            if (initialLoadDone && !sectionOnlyFilter) {
                                 item(key = "load-more", contentType = "loader") {
                                     Box(
                                         modifier = Modifier
@@ -1556,11 +1799,11 @@ fun FeedScreen(
 
                         // Keys exclude headers/loaders and stay correct when the displayed feed changes.
                         LaunchedEffect(
-                            listState, viewModel, feed, feedType, contentFilter,
+                            listState, viewModel, visibleFeed, feedType, contentFilter,
                             selectedList, selectedRelay, selectedRelaySet,
                             trendingMetric, trendingTimeframe, trendingMode
                         ) {
-                            val eventIds = feed.mapTo(HashSet()) { it.id }
+                            val eventIds = visibleFeed.mapTo(HashSet()) { it.id }
                             snapshotFlow {
                                 val layout = listState.layoutInfo
                                 layout.visibleItemsInfo.mapNotNull { item ->
@@ -1602,6 +1845,139 @@ fun FeedScreen(
     }
     } // Drawer layout-direction provider
 
+    val storyAuthor = viewingStoryAuthorPubkey
+    if (storyAuthor != null) {
+        if (storyGroups.any { it.pubkey == storyAuthor }) {
+            com.darkwisp.app.ui.component.StoryViewerDialog(
+                groups = storyGroups,
+                initialAuthorPubkey = storyAuthor,
+                currentUserPubkey = userPubkey,
+                eventRepo = viewModel.eventRepo,
+                onMarkSeen = { storyId -> viewModel.markStorySeen(storyId) },
+                onReact = { event, emoji -> viewModel.toggleReaction(event, emoji) },
+                onQuickReply = { authorPubkey, storyId, text ->
+                    val nevent = runCatching {
+                        com.darkwisp.app.nostr.Nip19.neventEncode(
+                            eventId = storyId.hexToByteArray(),
+                            author = authorPubkey.hexToByteArray()
+                        )
+                    }.getOrNull()
+                    val message = if (nevent != null) storyReplyPrefix.format(nevent) + "\n" + text else text
+                    onSendStoryDm?.invoke(authorPubkey, message)
+                        ?: Result.failure(IllegalStateException("NIP-17 story replies are unavailable"))
+                },
+                onZap = { storyEvent -> zapTargetEvent = storyEvent },
+                onOpenProfile = { pk ->
+                    viewingStoryAuthorPubkey = null
+                    onProfileClick(pk)
+                },
+                onOpenQuotedEvent = { eventId, relayHint ->
+                    val targetGroup = storyGroups.firstOrNull { group ->
+                        group.stories.any { it.id == eventId }
+                    }
+                    if (targetGroup != null) {
+                        viewingStoryAuthorPubkey = targetGroup.pubkey
+                        viewingStoryId = eventId
+                    } else {
+                        viewingStoryAuthorPubkey = null
+                        viewingStoryId = null
+                        scope.launch {
+                            viewModel.eventRepo.requestQuotedEvent(
+                                eventId = eventId,
+                                relayHints = listOfNotNull(relayHint)
+                            )
+                            withTimeoutOrNull(12_000L) {
+                                viewModel.eventRepo.observeEvent(eventId).first { it != null }
+                            }
+                            onQuotedNoteClick?.invoke(eventId)
+                        }
+                    }
+                },
+                onDeleteStory = { storyId -> viewModel.deleteStoryNow(storyId) },
+                onToggleKeep = { storyId, keep -> viewModel.setStoryKeepOverride(storyId, keep) },
+                onDismiss = {
+                    viewingStoryAuthorPubkey = null
+                    viewingStoryId = null
+                },
+                initialStoryId = viewingStoryId,
+                onShareStory = { sharedStory ->
+                    viewingStoryAuthorPubkey = null
+                    viewingStoryId = null
+                    storyShareEvent = sharedStory
+                }
+            )
+        } else {
+            viewingStoryAuthorPubkey = null
+        }
+    }
+
+    storyShareEvent?.let { sharedEvent ->
+        com.darkwisp.app.ui.component.StoryShareSheet(
+            event = sharedEvent,
+            contacts = followList,
+            eventRepo = viewModel.eventRepo,
+            onSendToRecipient = { recipientPubkey, message ->
+                onSendStoryDm?.invoke(recipientPubkey, message)
+                    ?: Result.failure(IllegalStateException("NIP-17 story sharing is unavailable"))
+            },
+            onAddToOwnStory = {
+                storyComposerQuotedEvent = sharedEvent
+                storyShareEvent = null
+                showStoryComposer = true
+            },
+            onDismiss = { storyShareEvent = null }
+        )
+    }
+
+    if (showStoryComposer) {
+        com.darkwisp.app.ui.component.StoryComposerDialog(
+            eventRepo = viewModel.eventRepo,
+            defaultAutoDelete = autoDeleteStoriesDefault,
+            initialQuotedEvent = storyComposerQuotedEvent,
+            onPublish = { rawBytes, sourceMime, isVideo, dim, durationSeconds, caption, title, contentWarning, overlays, link, keepStory ->
+                viewModel.publishStory(
+                    rawBytes = rawBytes,
+                    sourceMime = sourceMime,
+                    isVideo = isVideo,
+                    dim = dim,
+                    durationSeconds = durationSeconds,
+                    caption = caption,
+                    title = title,
+                    contentWarning = contentWarning,
+                    overlays = overlays,
+                    link = link,
+                    keepStory = keepStory
+                )
+            },
+            onPublished = {
+                showStoryComposer = false
+                storyComposerQuotedEvent = null
+                viewModel.refreshStories()
+            },
+            onDismiss = {
+                showStoryComposer = false
+                storyComposerQuotedEvent = null
+            }
+        )
+    }
+
+    if (showStoryManager) {
+        com.darkwisp.app.ui.component.StoryManagementSheet(
+            trackedStories = trackedOwnStories,
+            autoDeleteDefault = autoDeleteStoriesDefault,
+            onToggleAutoDeleteDefault = { enabled ->
+                autoDeleteStoriesDefault = enabled
+                interfacePrefs.setAutoDeleteExpiredStories(enabled)
+            },
+            onSetKeepOverride = { storyId, keep ->
+                viewModel.setStoryKeepOverride(storyId, keep)
+            },
+            onDeleteNow = { storyId -> viewModel.deleteStoryNow(storyId) },
+            onCleanAllExpired = { viewModel.runExpiredStoriesCleanup() },
+            onDismiss = { showStoryManager = false }
+        )
+    }
+
     if (showEmojiLibrary) {
         val sheetUnicodeEmojis by viewModel.customEmojiRepo.unicodeEmojis.collectAsState()
         EmojiLibrarySheet(
@@ -1640,6 +2016,7 @@ private fun FeedItem(
     onReact: (String) -> Unit,
     onRepost: () -> Unit,
     onQuote: () -> Unit,
+    onShareAsStory: (() -> Unit)? = null,
     onZap: () -> Unit,
     onZapLongPress: (() -> Unit)? = null,
     onAddToList: () -> Unit = {},
@@ -1752,6 +2129,7 @@ private fun FeedItem(
             userReactionEmojis = userEmojis,
             onRepost = onRepost,
             onQuote = onQuote,
+            onShareAsStory = onShareAsStory,
             hasUserReposted = hasUserReposted,
             repostCount = repostCount,
             onZap = onZap,
@@ -1785,6 +2163,8 @@ private fun FeedItem(
             onPin = onPin,
             isPinned = isPinned,
             onDelete = onDelete,
+            translationState = translationState,
+            onTranslate = onTranslateCb,
             nip05Repo = viewModel.nip05Repo
         )
     } else {
@@ -1799,6 +2179,7 @@ private fun FeedItem(
             userReactionEmojis = userEmojis,
             onRepost = onRepost,
             onQuote = onQuote,
+            onShareAsStory = onShareAsStory,
             hasUserReposted = hasUserReposted,
             repostCount = repostCount,
             onZap = onZap,
@@ -1945,6 +2326,7 @@ private fun FeedArticleItem(
     onReact: (String) -> Unit,
     onRepost: () -> Unit,
     onQuote: () -> Unit,
+    onShareAsStory: (() -> Unit)? = null,
     onZap: () -> Unit,
     onAddToList: () -> Unit = {},
     onOpenEmojiLibrary: (() -> Unit)? = null
@@ -2043,7 +2425,7 @@ private fun FeedArticleItem(
                         modifier = Modifier.padding(end = 8.dp)
                     ) {
                         Text(
-                            text = "ARTICLE",
+                            text = stringResource(R.string.article_draft_label).uppercase(),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -2076,6 +2458,7 @@ private fun FeedArticleItem(
                 userReactionEmojis = userEmojis,
                 onRepost = onRepost,
                 onQuote = onQuote,
+                onShareAsStory = onShareAsStory,
                 hasUserReposted = hasUserReposted,
                 onZap = onZap,
                 hasUserZapped = hasUserZapped,
@@ -2469,12 +2852,12 @@ private fun ListPickerDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surface,
-        title = { Text("Select List") },
+        title = { Text(stringResource(R.string.postilla_select_list_title)) },
         text = {
             Column {
                 if (lists.isEmpty()) {
                     Text(
-                        "No lists yet. Create one below.",
+                        stringResource(R.string.postilla_feed_no_lists),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(bottom = 8.dp)
                     )
@@ -2514,7 +2897,7 @@ private fun ListPickerDialog(
                     androidx.compose.material3.OutlinedTextField(
                         value = newListName,
                         onValueChange = { newListName = it },
-                        placeholder = { Text("New list name") },
+                        placeholder = { Text(stringResource(R.string.postilla_list_name_hint)) },
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
@@ -2528,7 +2911,7 @@ private fun ListPickerDialog(
                         },
                         enabled = newListName.isNotBlank()
                     ) {
-                        Text("Create")
+                        Text(stringResource(R.string.postilla_list_create))
                     }
                 }
             }
@@ -2602,7 +2985,7 @@ private fun HashtagPickerDialog(
                         CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
                         Spacer(Modifier.size(12.dp))
                         Text(
-                            "Loading interest sets\u2026",
+                            stringResource(R.string.postilla_feed_loading_interests),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -2971,6 +3354,7 @@ private fun NewNotesButton(
             ) {
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.new_notes_hide_temporary)) },
+                    leadingIcon = { Icon(Icons.Outlined.VisibilityOff, contentDescription = null) },
                     onClick = {
                         showMenu = false
                         onHide(false)
@@ -2978,6 +3362,7 @@ private fun NewNotesButton(
                 )
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.new_notes_hide_forever)) },
+                    leadingIcon = { Icon(Icons.Outlined.Block, contentDescription = null) },
                     onClick = {
                         showMenu = false
                         onHide(true)
@@ -3020,7 +3405,7 @@ private fun TrendingFilterBar(
                 FilterChip(
                     selected = mode == TrendingMode.USERS,
                     onClick = { onModeChange(TrendingMode.USERS) },
-                    label = { Icon(Icons.Outlined.Person, contentDescription = "People", modifier = Modifier.size(16.dp)) },
+                    label = { Icon(Icons.Outlined.Person, contentDescription = stringResource(R.string.postilla_people), modifier = Modifier.size(16.dp)) },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = MaterialTheme.colorScheme.primary,
                         selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
@@ -3071,7 +3456,7 @@ private fun TrendingFilterBar(
                                 Spacer(Modifier.width(2.dp))
                                 Icon(
                                     Icons.Default.ArrowDropDown,
-                                    contentDescription = "Change timeframe",
+                                    contentDescription = stringResource(R.string.postilla_change_timeframe),
                                     modifier = Modifier.size(18.dp),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -3084,6 +3469,7 @@ private fun TrendingFilterBar(
                             TrendingTimeframe.entries.forEach { t ->
                                 DropdownMenuItem(
                                     text = { Text(t.label) },
+                                    leadingIcon = { Icon(Icons.Outlined.Schedule, contentDescription = null) },
                                     onClick = {
                                         showTimeframeDropdown = false
                                         onTimeframeChange(t)
@@ -3130,7 +3516,7 @@ private fun TrendingUsersContent(
         ) {
             RelayFeedEmptyState(
                 status = relayFeedStatus,
-                relayUrl = TRENDING_USERS_RELAY_URL,
+                relayUrl = "Nostr.wine",
                 onRetry = onRetry
             )
         }
@@ -3155,7 +3541,7 @@ private fun TrendingUsersContent(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    "Up & Coming",
+                    stringResource(R.string.postilla_feed_trending),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -3163,7 +3549,7 @@ private fun TrendingUsersContent(
                     FilledTonalButton(
                         onClick = { onFollowAll(unfollowedPubkeys) }
                     ) {
-                        Text("Follow All (${unfollowedPubkeys.size})")
+                        Text(stringResource(R.string.postilla_follow_all, unfollowedPubkeys.size))
                     }
                 }
             }
@@ -3255,8 +3641,11 @@ private fun RelayFeedBar(
 ) {
     val info = remember(relayUrl) { relayInfoRepo.getInfo(relayUrl) }
     val iconUrl = remember(relayUrl) { relayInfoRepo.getIconUrl(relayUrl) }
-    val domain = remember(relayUrl) {
-        relayUrl.removePrefix("wss://").removePrefix("ws://").removeSuffix("/")
+    val sourceName = remember(relayUrl) {
+        relayUrl.removePrefix("wss://").removePrefix("ws://")
+            .removePrefix("https://").removePrefix("http://")
+            .substringBefore("/").substringBefore("?")
+            .ifBlank { relayUrl }
     }
     var showSetPicker by remember { mutableStateOf(false) }
     var newSetName by remember { mutableStateOf("") }
@@ -3302,7 +3691,7 @@ private fun RelayFeedBar(
                 Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = info?.name ?: domain,
+                        text = info?.name ?: sourceName,
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
@@ -3310,7 +3699,7 @@ private fun RelayFeedBar(
                     )
                     if (info?.name != null) {
                         Text(
-                            text = domain,
+                            text = sourceName,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1
@@ -3509,7 +3898,7 @@ private fun RelayFeedEmptyState(
                 )
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    "Connecting to $domain...",
+                    stringResource(R.string.postilla_source_contacting, domain),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodyMedium
                 )
@@ -3521,39 +3910,39 @@ private fun RelayFeedEmptyState(
                 )
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    "Connected. Waiting for events...",
+                    stringResource(R.string.postilla_source_loading, domain),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodyMedium
                 )
             }
             is RelayFeedStatus.NoEvents -> {
                 Text(
-                    "No events found on this relay",
+                    stringResource(R.string.postilla_source_no_results, domain),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodyMedium
                 )
             }
             is RelayFeedStatus.TimedOut -> {
                 Text(
-                    "Connection timed out",
+                    stringResource(R.string.postilla_source_timeout),
                     color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodyMedium
                 )
                 Spacer(Modifier.height(8.dp))
-                TextButton(onClick = onRetry) { Text("Retry") }
+                TextButton(onClick = onRetry) { Text(stringResource(R.string.postilla_source_retry)) }
             }
             is RelayFeedStatus.RateLimited -> {
                 Text(
-                    "This relay is rate limiting you",
+                    stringResource(R.string.postilla_source_rate_limited),
                     color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodyMedium
                 )
                 Spacer(Modifier.height(8.dp))
-                TextButton(onClick = onRetry) { Text("Retry") }
+                TextButton(onClick = onRetry) { Text(stringResource(R.string.postilla_source_retry)) }
             }
             is RelayFeedStatus.BadRelay -> {
                 Text(
-                    "This relay has been marked unreliable",
+                    stringResource(R.string.postilla_source_unreliable),
                     color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodyMedium
                 )
@@ -3564,11 +3953,11 @@ private fun RelayFeedEmptyState(
                     style = MaterialTheme.typography.bodySmall
                 )
                 Spacer(Modifier.height(8.dp))
-                TextButton(onClick = onRetry) { Text("Try anyway") }
+                TextButton(onClick = onRetry) { Text(stringResource(R.string.postilla_source_try_anyway)) }
             }
             is RelayFeedStatus.Cooldown -> {
                 Text(
-                    "Relay on cooldown",
+                    stringResource(R.string.postilla_source_cooldown),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodyMedium
                 )
@@ -3581,7 +3970,7 @@ private fun RelayFeedEmptyState(
             }
             is RelayFeedStatus.ConnectionFailed -> {
                 Text(
-                    "Connection failed",
+                    stringResource(R.string.postilla_source_connection_failed),
                     color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodyMedium
                 )
@@ -3592,16 +3981,16 @@ private fun RelayFeedEmptyState(
                     style = MaterialTheme.typography.bodySmall
                 )
                 Spacer(Modifier.height(8.dp))
-                TextButton(onClick = onRetry) { Text("Retry") }
+                TextButton(onClick = onRetry) { Text(stringResource(R.string.postilla_source_retry)) }
             }
             is RelayFeedStatus.Disconnected -> {
                 Text(
-                    "Relay disconnected",
+                    stringResource(R.string.postilla_source_disconnected),
                     color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodyMedium
                 )
                 Spacer(Modifier.height(8.dp))
-                TextButton(onClick = onRetry) { Text("Reconnect") }
+                TextButton(onClick = onRetry) { Text(stringResource(R.string.postilla_source_reconnect)) }
             }
             is RelayFeedStatus.Streaming, is RelayFeedStatus.Idle -> {
                 // Streaming with empty feed shouldn't normally happen, show spinner
@@ -3727,15 +4116,13 @@ private fun PostillaFeedModeTab(
         MaterialTheme.colorScheme.onSurfaceVariant
     }
 
-    Column(
-        modifier = modifier
-            .height(72.dp)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 2.dp, vertical = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+    PostillaNavigationTab(
+        label = label,
+        selected = selected,
+        modifier = modifier,
+        onClick = onClick
     ) {
-        Canvas(Modifier.size(28.dp)) {
+        Canvas(Modifier.size(22.dp)) {
             val u = size.minDimension / 28f
             val stroke = Stroke(
                 width = 1.9f * u,
@@ -3852,27 +4239,6 @@ private fun PostillaFeedModeTab(
                 }
             }
         }
-
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge.copy(
-                fontSize = 13.sp,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
-            ),
-            color = tint,
-            maxLines = 1,
-            softWrap = false
-        )
-        if (selected) {
-            Spacer(Modifier.height(2.dp))
-            Box(
-                modifier = Modifier
-                    .width(28.dp)
-                    .height(2.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary)
-            )
-        }
     }
 }
 
@@ -3886,8 +4252,12 @@ private fun FeedContentFilterIconTab(
     val (icon, description) = when (filter) {
         FeedContentFilter.ALL -> Icons.Outlined.GridView to stringResource(R.string.tab_all)
         FeedContentFilter.TEXT_ONLY -> Icons.AutoMirrored.Outlined.Article to stringResource(R.string.tab_text)
+        FeedContentFilter.ARTICLES_ONLY -> Icons.Outlined.MenuBook to stringResource(R.string.tab_articles)
         FeedContentFilter.GALLERY_ONLY -> Icons.Outlined.Photo to stringResource(R.string.tab_gallery)
         FeedContentFilter.POLLS_ONLY -> Icons.Outlined.HowToVote to stringResource(R.string.tab_polls)
+        FeedContentFilter.MARKETPLACE_ONLY -> Icons.Outlined.Storefront to stringResource(R.string.tab_marketplace)
+        FeedContentFilter.STORIES_ONLY -> Icons.Outlined.AutoStories to stringResource(R.string.tab_stories)
+        FeedContentFilter.LIVE_STREAMS_ONLY -> Icons.Outlined.LiveTv to stringResource(R.string.tab_live)
     }
     Column(
         modifier = modifier

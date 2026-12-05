@@ -71,6 +71,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.darkwisp.app.nostr.DmMessage
+import com.darkwisp.app.nostr.DmProtocol
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -88,6 +89,7 @@ import com.darkwisp.app.relay.RelayPool
 import com.darkwisp.app.repo.EventRepository
 import com.darkwisp.app.repo.RelayInfoRepository
 import com.darkwisp.app.repo.TranslationRepository
+import com.darkwisp.app.repo.InterfacePreferences
 import com.darkwisp.app.repo.TranslationState
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
@@ -121,6 +123,7 @@ fun DmConversationScreen(
     onNoteClick: ((String) -> Unit)? = null,
     peerPubkey: String? = null,
     participants: List<String> = emptyList(),
+    protocol: DmProtocol = DmProtocol.NIP17,
     signer: NostrSigner? = null,
     socialActionManager: SocialActionManager? = null,
     isWalletConnected: Boolean = false,
@@ -131,7 +134,8 @@ fun DmConversationScreen(
     unicodeEmojis: List<String> = emptyList(),
     onOpenEmojiLibrary: (() -> Unit)? = null,
     onEmojiUsed: ((String) -> Unit)? = null,
-    fetchPaymentTargets: (suspend (String) -> List<com.darkwisp.app.nostr.NipA3.PaymentTarget>)? = null
+    fetchPaymentTargets: (suspend (String) -> List<com.darkwisp.app.nostr.NipA3.PaymentTarget>)? = null,
+    ensureRecipientDmRelays: suspend (String) -> Boolean = { false }
 ) {
     val messages by viewModel.messages.collectAsState()
     val messageText by viewModel.messageText.collectAsState()
@@ -146,10 +150,20 @@ fun DmConversationScreen(
     val selectedMessageId by viewModel.selectedMessageId.collectAsState()
     val translationVersion by translationRepo?.version?.collectAsState() ?: remember { mutableStateOf(0) }
     val isGroup = participants.size > 1
+    val isLegacyDm = protocol == DmProtocol.NIP04
     val listState = rememberLazyListState()
     var showRelayInfo by remember { mutableStateOf(false) }
     var debugMessage by remember { mutableStateOf<DmMessage?>(null) }
     var zapTargetMessage by remember { mutableStateOf<DmMessage?>(null) }
+    var canPrivateZap by remember { mutableStateOf(false) }
+    LaunchedEffect(zapTargetMessage?.senderPubkey, isLegacyDm) {
+        val recipient = zapTargetMessage?.senderPubkey
+        canPrivateZap = false
+        if (isLegacyDm && !recipient.isNullOrBlank()) {
+            ensureRecipientDmRelays(recipient)
+            canPrivateZap = viewModel.canSendPrivateZap(relayPool)
+        }
+    }
     var zapPendingSats by remember { mutableLongStateOf(0L) }
     var lastZappedMessage by remember { mutableStateOf<DmMessage?>(null) }
     val zapSatsMap = remember { mutableStateMapOf<String, Long>() }
@@ -169,11 +183,15 @@ fun DmConversationScreen(
     val totalRelayCount = (allParticipantRelays.values.sumOf { it.urls.size } + userDmRelays.size)
         .coerceAtLeast(peerDelivery.urls.size + userDmRelays.size)
     val context = LocalContext.current
+    val interfacePrefs = remember(context) { InterfacePreferences(context) }
+    var pendingCloudTranslation by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickMultipleVisualMedia()
     ) { uris ->
-        if (uris.isNotEmpty()) viewModel.uploadMedia(uris, context.contentResolver, relayPool, signer)
+        if (uris.isNotEmpty()) {
+            viewModel.uploadMedia(if (isLegacyDm) uris.take(1) else uris, context.contentResolver, relayPool, signer)
+        }
     }
 
     // Auto-scroll to bottom when new messages arrive
@@ -257,7 +275,7 @@ fun DmConversationScreen(
                                 Box {
                                     Icon(
                                         Icons.Outlined.Cloud,
-                                        contentDescription = "DM relays",
+                                        contentDescription = stringResource(R.string.cd_dm_relays),
                                         tint = if (showRelayInfo) MaterialTheme.colorScheme.primary
                                         else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -413,10 +431,18 @@ fun DmConversationScreen(
                             eventRepo = eventRepo,
                             relayIcons = icons,
                             translationState = translationState,
-                            onTranslate = { translationRepo?.translateWithDeepL(translationKey, msg.content) },
+                            onTranslate = {
+                                if (interfacePrefs.getTranslationEngine() == InterfacePreferences.TranslationEngine.DEEPL) {
+                                    // A private message is sent to DeepL only after an explicit,
+                                    // per-message confirmation by the user.
+                                    pendingCloudTranslation = translationKey to msg.content
+                                } else {
+                                    translationRepo?.translate(translationKey, msg.content)
+                                }
+                            },
                             onSelect = { viewModel.selectMessage(msg.id) },
                             onReply = { viewModel.setReplyingTo(it) },
-                            onReact = { m, emoji -> viewModel.sendReaction(m.rumorId, emoji, relayPool, signer, resolvedEmojis); onEmojiUsed?.invoke(emoji) },
+                            onReact = { m, emoji -> viewModel.sendReaction(if (isLegacyDm) m.id else m.rumorId, emoji, relayPool, signer, resolvedEmojis); onEmojiUsed?.invoke(emoji) },
                             onZap = { m -> zapTargetMessage = m },
                             isZapInProgress = msg.senderPubkey in zapInProgress,
                             zapSats = msg.zaps.sumOf { it.sats }.coerceAtLeast(zapSatsMap[msg.id] ?: 0L),
@@ -521,7 +547,7 @@ fun DmConversationScreen(
                                 )
                                 Icon(
                                     Icons.Outlined.Close,
-                                    contentDescription = "Cancel reply",
+                                    contentDescription = stringResource(R.string.postilla_dm_cancel_reply),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier
                                         .size(14.dp)
@@ -545,7 +571,7 @@ fun DmConversationScreen(
                             Surface(
                                 onClick = {
                                     photoPickerLauncher.launch(
-                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
+                                        PickVisualMediaRequest(if (isLegacyDm) ActivityResultContracts.PickVisualMedia.ImageOnly else ActivityResultContracts.PickVisualMedia.ImageAndVideo)
                                     )
                                 },
                                 enabled = uploadProgress == null && !sending,
@@ -600,7 +626,7 @@ fun DmConversationScreen(
                                     verticalArrangement = Arrangement.Center
                                 ) {
                                     CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                                    Text("Mining…", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 7.sp)
+                                    Text(stringResource(R.string.postilla_dm_mining), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 7.sp)
                                 }
                             } else if (sending) {
                                 Box(modifier = Modifier.size(32.dp), contentAlignment = Alignment.Center) {
@@ -628,6 +654,28 @@ fun DmConversationScreen(
         }
     }
 
+
+    pendingCloudTranslation?.let { (messageId, content) ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { pendingCloudTranslation = null },
+            title = { Text(stringResource(R.string.dm_translation_cloud_title)) },
+            text = { Text(stringResource(R.string.dm_translation_cloud_message)) },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    pendingCloudTranslation = null
+                    translationRepo?.translate(messageId, content)
+                }) {
+                    Text(stringResource(R.string.dm_translation_cloud_confirm))
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { pendingCloudTranslation = null }) {
+                    Text(stringResource(android.R.string.cancel))
+                }
+            }
+        )
+    }
+
     debugMessage?.let { msg ->
         DmDebugDialog(message = msg, onDismiss = { debugMessage = null })
     }
@@ -636,18 +684,28 @@ fun DmConversationScreen(
         ZapDialog(
             isWalletConnected = isWalletConnected,
             onDismiss = { zapTargetMessage = null },
-            onZap = { amountMsats, message, isAnonymous, _ ->
+            forcePrivate = isLegacyDm,
+            onZap = { amountMsats, message, isAnonymous, isPrivate ->
                 val target = zapTargetMessage ?: return@ZapDialog
                 zapPendingSats = amountMsats
                 lastZappedMessage = target
                 zapTargetMessage = null
-                socialActionManager?.sendZapToPubkey(target.senderPubkey, amountMsats, message, isAnonymous, rumorId = target.rumorId.ifEmpty { null })
+                socialActionManager?.sendZapToPubkey(
+                    target.senderPubkey,
+                    amountMsats,
+                    message,
+                    isAnonymous,
+                    rumorId = if (isLegacyDm) target.id else target.rumorId.ifEmpty { null },
+                    isPrivate = isPrivate,
+                    eventCreatedAt = target.createdAt
+                )
             },
             onGoToWallet = {
                 zapTargetMessage = null
                 onGoToWallet()
             },
             zapPrefsRepo = zapPrefs,
+            canPrivateZap = canPrivateZap,
             recipientPubkey = zapTargetMessage?.senderPubkey,
             recipientHasLud16 = zapTargetMessage?.senderPubkey
                 ?.let { pk -> eventRepo?.getProfileData(pk)?.let { !it.lud16.isNullOrBlank() } } ?: true,
@@ -661,7 +719,7 @@ fun DmConversationScreen(
 private fun DmDebugDialog(message: DmMessage, onDismiss: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var tab by remember { mutableIntStateOf(0) }
-    val json = if (tab == 0) message.debugGiftWrapJson ?: "(not available)" else message.debugRumorJson ?: "(not available)"
+    val json = if (tab == 0) message.debugGiftWrapJson ?: context.getString(R.string.postilla_not_available) else message.debugRumorJson ?: context.getString(R.string.postilla_not_available)
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onDismiss,
         title = {
@@ -685,10 +743,10 @@ private fun DmDebugDialog(message: DmMessage, onDismiss: () -> Unit) {
             androidx.compose.material3.TextButton(onClick = {
                 val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                 clipboard.setPrimaryClip(android.content.ClipData.newPlainText("dm_debug", json))
-            }) { Text("Copy") }
+            }) { Text(stringResource(R.string.postilla_dm_debug_copy)) }
         },
         dismissButton = {
-            androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Close") }
+            androidx.compose.material3.TextButton(onClick = onDismiss) { Text(stringResource(R.string.postilla_dm_debug_close)) }
         }
     )
 }

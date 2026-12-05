@@ -44,12 +44,14 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -129,12 +131,14 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import com.darkwisp.app.ui.component.WithdrawOnchainSheet
+import com.darkwisp.app.ui.component.PostillaNavigationTab
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -163,14 +167,18 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import com.darkwisp.app.ui.theme.WispThemeColors
+import com.darkwisp.app.ui.theme.PostillaPalette
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
-import com.google.mlkit.vision.barcode.BarcodeScannerOptions
-import com.google.mlkit.vision.barcode.BarcodeScanning
-import com.google.mlkit.vision.barcode.common.Barcode
-import com.google.mlkit.vision.common.InputImage
 import com.google.zxing.BarcodeFormat
+import com.google.zxing.BinaryBitmap
+import com.google.zxing.DecodeHintType
+import com.google.zxing.MultiFormatReader
+import com.google.zxing.NotFoundException
+import com.google.zxing.RGBLuminanceSource
+import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.qrcode.QRCodeWriter
 import com.darkwisp.app.BuildConfig
 import com.darkwisp.app.R
@@ -195,6 +203,9 @@ import com.darkwisp.app.viewmodel.WalletPage
 import com.darkwisp.app.viewmodel.WalletState
 import com.darkwisp.app.viewmodel.WalletViewModel
 import com.darkwisp.app.repo.TransactionStatus
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 // Full-screen wallet bottom sheets (Transactions, Send, Receive) expand all
 // the way to the top of the window — push the grab handle below the status
@@ -278,7 +289,23 @@ fun WalletScreen(
         topBar = {
             if (!hideAppBar) {
                 TopAppBar(
-                    title = { Text(stringResource(R.string.title_wallet)) },
+                    title = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                Icons.Outlined.AccountBalanceWallet,
+                                contentDescription = null,
+                                modifier = Modifier.size(24.dp),
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                stringResource(R.string.title_wallet),
+                                style = MaterialTheme.typography.titleLarge
+                            )
+                        }
+                    },
                     navigationIcon = {
                         IconButton(onClick = {
                             if (!viewModel.navigateBack()) {
@@ -289,7 +316,7 @@ fun WalletScreen(
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.background
+                        containerColor = MaterialTheme.colorScheme.surface
                     )
                 )
             }
@@ -427,6 +454,7 @@ fun WalletScreen(
                             onReceive = {
                                 viewModel.navigateTo(WalletPage.ReceiveAmount)
                             },
+                            onScanQR = { viewModel.navigateTo(WalletPage.ScanQR) },
                             onTransactions = {
                                 viewModel.loadTransactions()
                                 viewModel.navigateTo(WalletPage.Transactions)
@@ -474,6 +502,7 @@ fun WalletScreen(
                             backupMissing = viewModel.backupMissing.collectAsState().value,
                             onSend = {},
                             onReceive = { viewModel.navigateTo(WalletPage.ReceiveAmount) },
+                            onScanQR = { viewModel.navigateTo(WalletPage.ScanQR) },
                             onTransactions = {
                                 viewModel.loadTransactions()
                                 viewModel.navigateTo(WalletPage.Transactions)
@@ -512,6 +541,7 @@ fun WalletScreen(
                             backupMissing = viewModel.backupMissing.collectAsState().value,
                             onSend = { viewModel.navigateTo(WalletPage.SendInput) },
                             onReceive = {},
+                            onScanQR = { viewModel.navigateTo(WalletPage.ScanQR) },
                             onTransactions = {
                                 viewModel.loadTransactions()
                                 viewModel.navigateTo(WalletPage.Transactions)
@@ -548,6 +578,7 @@ fun WalletScreen(
                             backupMissing = viewModel.backupMissing.collectAsState().value,
                             onSend = { viewModel.navigateTo(WalletPage.SendInput) },
                             onReceive = { viewModel.navigateTo(WalletPage.ReceiveAmount) },
+                            onScanQR = { viewModel.navigateTo(WalletPage.ScanQR) },
                             onTransactions = {},
                             onRefresh = { viewModel.refreshBalance() },
                             onSettings = { viewModel.navigateTo(WalletPage.Settings) },
@@ -675,6 +706,7 @@ fun WalletScreen(
                             backupMissing = viewModel.backupMissing.collectAsState().value,
                             onSend = { viewModel.navigateTo(WalletPage.SendInput) },
                             onReceive = { viewModel.navigateTo(WalletPage.ReceiveAmount) },
+                            onScanQR = { viewModel.navigateTo(WalletPage.ScanQR) },
                             onTransactions = {
                                 viewModel.loadTransactions()
                                 viewModel.navigateTo(WalletPage.Transactions)
@@ -1272,6 +1304,7 @@ private fun WalletHomeContent(
     backupMissing: Boolean = false,
     onSend: () -> Unit,
     onReceive: () -> Unit,
+    onScanQR: () -> Unit,
     onTransactions: () -> Unit,
     onRefresh: () -> Unit,
     onSettings: () -> Unit,
@@ -1306,97 +1339,123 @@ private fun WalletHomeContent(
     val balanceMutedColor = if (isDarkTheme) Color(0xFFBDBDBD) else MaterialTheme.colorScheme.onSurfaceVariant
 
     Column(
-        modifier = modifier
-            .fillMaxSize()
-            .statusBarsPadding()
-            .padding(horizontal = 16.dp),
+        modifier = modifier.fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // ── Top bar ─────────────────────────────────────────────────
-        Row(
+        // Full-width raised section header, extending behind the system status bar.
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+                .background(MaterialTheme.colorScheme.surface)
+                .statusBarsPadding()
         ) {
-            if (walletMode == WalletMode.SPARK) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Image(
-                        painter = painterResource(R.drawable.ic_spark_wordmark),
-                        contentDescription = "Spark",
-                        modifier = Modifier.height(18.dp),
-                        colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(
-                            MaterialTheme.colorScheme.onSurface
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            Icons.Outlined.AccountBalanceWallet,
+                            contentDescription = null,
+                            modifier = Modifier.size(24.dp),
+                            tint = MaterialTheme.colorScheme.primary
                         )
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        "+",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Image(
-                        painter = painterResource(R.drawable.ic_breez_logo),
-                        contentDescription = "Breez",
-                        modifier = Modifier.height(16.dp),
-                        colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(
-                            MaterialTheme.colorScheme.onSurface
-                        )
-                    )
-                }
-            } else {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    // Native NWC brand colors — no colorFilter so the
-                    // baked-in palette renders.
-                    Image(
-                        painter = painterResource(R.drawable.ic_nwc_logo),
-                        contentDescription = "NWC",
-                        modifier = Modifier.height(22.dp)
-                    )
-                    if (!nwcNodeAlias.isNullOrBlank()) {
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            nwcNodeAlias,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            stringResource(R.string.title_wallet),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (walletMode == WalletMode.SPARK) {
+                            Image(
+                                painter = painterResource(R.drawable.ic_spark_wordmark),
+                                contentDescription = "Spark",
+                                modifier = Modifier.height(16.dp),
+                                colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(
+                                    MaterialTheme.colorScheme.onSurface
+                                )
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                "+",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Image(
+                                painter = painterResource(R.drawable.ic_breez_logo),
+                                contentDescription = "Breez",
+                                modifier = Modifier.height(14.dp),
+                                colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(
+                                    MaterialTheme.colorScheme.onSurface
+                                )
+                            )
+                        } else {
+                            Image(
+                                painter = painterResource(R.drawable.ic_nwc_logo),
+                                contentDescription = "NWC",
+                                modifier = Modifier.height(18.dp)
+                            )
+                            if (!nwcNodeAlias.isNullOrBlank()) {
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    nwcNodeAlias,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
                 }
-            }
 
-            Row {
-                IconButton(onClick = onRefresh) {
-                    Icon(
-                        Icons.Default.Refresh,
-                        contentDescription = stringResource(R.string.cd_refresh_balance),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                IconButton(onClick = onSettings) {
-                    Box {
+                Row {
+                    IconButton(onClick = onRefresh) {
                         Icon(
-                            Icons.Default.Settings,
-                            contentDescription = "Settings",
+                            Icons.Default.Refresh,
+                            contentDescription = stringResource(R.string.cd_refresh_balance),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        if (showSettingsAlert) {
-                            Box(
-                                modifier = Modifier
-                                    .size(8.dp)
-                                    .background(Color(0xFFD32F2F), CircleShape)
-                                    .align(Alignment.TopEnd)
+                    }
+                    IconButton(onClick = onSettings) {
+                        Box {
+                            Icon(
+                                Icons.Default.Settings,
+                                contentDescription = "Settings",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            if (showSettingsAlert) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .background(Color(0xFFD32F2F), CircleShape)
+                                        .align(Alignment.TopEnd)
+                                )
+                            }
                         }
                     }
                 }
             }
         }
 
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight()
+                .padding(horizontal = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
         // ── Banner row ──────────────────────────────────────────────
         if (walletMode == WalletMode.SPARK && backupMissing) {
             Card(
@@ -1467,8 +1526,6 @@ private fun WalletHomeContent(
             Spacer(Modifier.height(8.dp))
         }
 
-        Spacer(Modifier.weight(1f))
-
         // ── Balance ─────────────────────────────────────────────────
         // Tap to cycle sats → fiat → hidden. `fiat` is wallet-screen-
         // scoped: it renders the balance in the user's currently-set
@@ -1481,13 +1538,39 @@ private fun WalletHomeContent(
         // sats/BTC/⚡/fiat/hidden cycle. One-line variants center vertically
         // within the reserved height; two-line variants (sats + subtitle,
         // hidden + "tap to reveal") fill it naturally.
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 2.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                stringResource(R.string.wallet_balance_label).uppercase(),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = balanceMutedColor
+            )
+            Spacer(Modifier.width(8.dp))
+            val balanceUnitLabel = when {
+                balanceDisplay == WalletBalanceDisplayMode.HIDDEN -> "••••"
+                balanceDisplay == WalletBalanceDisplayMode.FIAT || fiatMode -> fiatCurrency.uppercase()
+                balanceUnit == BalanceUnit.SATS -> stringResource(R.string.wallet_sats).uppercase()
+                balanceUnit == BalanceUnit.BITCOIN -> "BTC"
+                else -> "LIGHTNING"
+            }
+            Text(
+                "· $balanceUnitLabel",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = accent
+            )
+        }
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 112.dp)
-                .background(if (isDarkTheme) Color(0xFF242424) else Color.Transparent, RoundedCornerShape(24.dp))
+                .background(Color.Transparent, RoundedCornerShape(24.dp))
                 .clickable {
                     balanceDisplay = balanceDisplay.next()
                     WalletBalanceDisplayMode.write(prefs, pubkey, balanceDisplay)
@@ -1677,102 +1760,123 @@ private fun WalletHomeContent(
             }
         }
 
-        // ── Send / Receive ─────────────────────────────────────────
-        Spacer(Modifier.height(20.dp))
+        // ── Recent payments: scroll independently, actions stay anchored ──
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(top = 18.dp)
+        ) {
+            if (recentTransactions.isNotEmpty()) {
+                Column(
+                    modifier = Modifier.fillMaxWidth()
+                        .pointerInput(onTransactions) {
+                            var totalDrag = 0f
+                            detectVerticalDragGestures(
+                                onDragStart = { totalDrag = 0f },
+                                onDragEnd = { totalDrag = 0f },
+                                onDragCancel = { totalDrag = 0f }
+                            ) { change, delta ->
+                                totalDrag += delta
+                                if (totalDrag < -40f) {
+                                    totalDrag = 0f
+                                    change.consume()
+                                    onTransactions()
+                                }
+                            }
+                        }
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(onClick = onTransactions)
+                            .padding(vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            stringResource(R.string.wallet_recent).uppercase(),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                stringResource(R.string.wallet_view_all),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = accent
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Icon(
+                                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = accent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                    )
+                    recentTransactions.take(20).forEach { tx ->
+                        TransactionRow(tx, profileLookup, balanceDisplay)
+                        HorizontalDivider(
+                            modifier = Modifier.padding(start = 56.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f)
+                        )
+                    }
+                }
+            } else {
+                Spacer(Modifier.height(12.dp))
+            }
+        }
+
+        // Fixed bottom actions restored to the original large Send / QR / Receive layout.
+        val actionAccent = MaterialTheme.colorScheme.primary
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(top = 12.dp, bottom = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
             WalletActionButton(
                 icon = Icons.Default.ArrowUpward,
                 label = stringResource(R.string.wallet_send),
-                tint = accent,
+                tint = PostillaPalette.OrangeDark,
                 highlighted = true,
                 modifier = Modifier.weight(1f),
                 onClick = onSend
             )
+            Surface(
+                modifier = Modifier
+                    .size(58.dp)
+                    .clickable(role = Role.Button, onClick = onScanQR),
+                shape = RoundedCornerShape(15.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                border = BorderStroke(1.5.dp, actionAccent.copy(alpha = 0.9f)),
+                contentColor = actionAccent
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        Icons.Default.QrCode,
+                        contentDescription = stringResource(R.string.wallet_scan_qr_code),
+                        tint = actionAccent,
+                        modifier = Modifier.size(27.dp)
+                    )
+                }
+            }
             WalletActionButton(
                 icon = Icons.Default.ArrowDownward,
                 label = stringResource(R.string.wallet_receive),
-                tint = accent,
+                tint = actionAccent,
                 highlighted = false,
                 modifier = Modifier.weight(1f),
                 onClick = onReceive
             )
         }
-
-        Spacer(Modifier.weight(1f))
-
-        // ── Recent transactions inline footer ──────────────────────
-        if (recentTransactions.isNotEmpty()) {
-            Column(
-                modifier = Modifier.fillMaxWidth()
-                    .pointerInput(onTransactions) {
-                        var totalDrag = 0f
-                        detectVerticalDragGestures(
-                            onDragStart = { totalDrag = 0f },
-                            onDragEnd = { totalDrag = 0f },
-                            onDragCancel = { totalDrag = 0f }
-                        ) { change, delta ->
-                            totalDrag += delta
-                            if (totalDrag < -40f) {
-                                totalDrag = 0f
-                                change.consume()
-                                onTransactions()
-                            }
-                        }
-                    }
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(onClick = onTransactions)
-                        .padding(vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        stringResource(R.string.wallet_recent).uppercase(),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            stringResource(R.string.wallet_view_all),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Icon(
-                            Icons.Default.KeyboardArrowUp,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                }
-                HorizontalDivider(
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
-                )
-                // Match iOS — show recent transactions inline, "View all"
-                // expands to the full screen. Row count scales with the
-                // device's available height so a compact phone (e.g.
-                // ~640dp tall) doesn't crowd out the balance + Send/
-                // Receive controls, while bigger displays still get up
-                // to 5 rows like iOS.
-                val screenHeightDp = LocalConfiguration.current.screenHeightDp
-                val txCount = when {
-                    screenHeightDp >= 800 -> 5
-                    screenHeightDp >= 720 -> 4
-                    screenHeightDp >= 640 -> 3
-                    else -> 2
-                }
-                recentTransactions.take(txCount).forEach { tx ->
-                    TransactionRow(tx, profileLookup, balanceDisplay)
-                }
-            }
-        } else {
-            Spacer(Modifier.height(12.dp))
         }
     }
 }
@@ -1789,7 +1893,7 @@ private fun WalletActionButton(
     Surface(
         modifier = modifier
             .height(56.dp)
-            .clickable(onClick = onClick),
+            .clickable(role = Role.Button, onClick = onClick),
         shape = RoundedCornerShape(16.dp),
         color = if (highlighted) tint else MaterialTheme.colorScheme.surfaceVariant,
         contentColor = if (highlighted) Color.White else MaterialTheme.colorScheme.onSurface,
@@ -1833,39 +1937,65 @@ private fun SendInputContent(
     val clipboardManager = LocalClipboardManager.current
     val context = LocalContext.current
 
-    // Gallery image picker → decode QR from image
+    val decodeScope = rememberCoroutineScope()
+
+    // Gallery image picker → decode QR locally with ZXing.
     val galleryLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
         uri ?: return@rememberLauncherForActivityResult
-        try {
-            val bitmap = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri))
-            } else {
-                @Suppress("DEPRECATION")
-                MediaStore.Images.Media.getBitmap(context.contentResolver, uri)
-            }
-            val image = InputImage.fromBitmap(bitmap, 0)
-            val options = BarcodeScannerOptions.Builder()
-                .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
-                .build()
-            val scanner = BarcodeScanning.getClient(options)
-            scanner.process(image)
-                .addOnSuccessListener { barcodes ->
-                    val value = barcodes.firstOrNull()?.rawValue
-                    if (value != null) {
-                        // Strip common URI prefixes
-                        val cleaned = value
-                            .removePrefix("lightning:")
-                            .removePrefix("LIGHTNING:")
-                            .removePrefix("bitcoin:")
-                            .removePrefix("BITCOIN:")
-                        onInputChange(cleaned)
+        decodeScope.launch {
+            val value = withContext(Dispatchers.IO) {
+                try {
+                    val bitmap = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri))
+                    } else {
+                        @Suppress("DEPRECATION")
+                        MediaStore.Images.Media.getBitmap(context.contentResolver, uri)
                     }
+                    try {
+                        val width = bitmap.width
+                        val height = bitmap.height
+                        val pixels = IntArray(width * height)
+                        bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+                        val luminance = RGBLuminanceSource(width, height, pixels)
+                        val hints = mapOf(
+                            DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE),
+                            DecodeHintType.TRY_HARDER to true
+                        )
+                        val reader = MultiFormatReader()
+                        try {
+                            try {
+                                reader.decode(BinaryBitmap(HybridBinarizer(luminance)), hints).text
+                            } catch (_: NotFoundException) {
+                                reader.reset()
+                                reader.decode(
+                                    BinaryBitmap(HybridBinarizer(luminance.rotateCounterClockwise())),
+                                    hints
+                                ).text
+                            }
+                        } finally {
+                            reader.reset()
+                        }
+                    } finally {
+                        bitmap.recycle()
+                    }
+                } catch (e: Exception) {
+                    Log.e("WalletScreen", "Failed to decode QR from image with ZXing", e)
+                    null
                 }
-                .addOnCompleteListener { scanner.close() }
-        } catch (e: Exception) {
-            Log.e("WalletScreen", "Failed to decode QR from image", e)
+            }
+            if (!value.isNullOrBlank()) {
+                // Strip common URI prefixes.
+                val cleaned = value
+                    .removePrefix("lightning:")
+                    .removePrefix("LIGHTNING:")
+                    .removePrefix("bitcoin:")
+                    .removePrefix("BITCOIN:")
+                onInputChange(cleaned)
+            } else {
+                Toast.makeText(context, R.string.wallet_qr_not_found, Toast.LENGTH_SHORT).show()
+            }
         }
     }
 
@@ -3170,11 +3300,7 @@ private fun TransactionRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 4.dp)
-            .background(
-                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f),
-                RoundedCornerShape(14.dp)
-            )
+            .padding(horizontal = 8.dp, vertical = 2.dp)
             .then(if (expandable) Modifier.clickable { expanded = !expanded } else Modifier)
             .padding(horizontal = 12.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -3212,8 +3338,8 @@ private fun TransactionRow(
                 modifier = Modifier
                     .size(40.dp)
                     .background(
-                        if (isIncoming) Color(0xFF2E7D32).copy(alpha = 0.1f)
-                        else MaterialTheme.colorScheme.error.copy(alpha = 0.1f),
+                        if (isIncoming) WispThemeColors.zapColor.copy(alpha = 0.14f)
+                        else MaterialTheme.colorScheme.surfaceVariant,
                         CircleShape
                     ),
                 contentAlignment = Alignment.Center
@@ -3221,7 +3347,7 @@ private fun TransactionRow(
                 Icon(
                     if (isIncoming) Icons.Default.ArrowDownward else Icons.Default.ArrowUpward,
                     contentDescription = if (isIncoming) stringResource(R.string.wallet_received) else stringResource(R.string.wallet_sent),
-                    tint = if (isIncoming) Color(0xFF2E7D32) else MaterialTheme.colorScheme.error,
+                    tint = if (isIncoming) WispThemeColors.zapColor else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -3293,8 +3419,8 @@ private fun TransactionRow(
                 // the +/- still shows which leg of the swap it is.
                 val signColor = when {
                     tx.isConversion -> MaterialTheme.colorScheme.onSurface
-                    isIncoming -> Color(0xFF2E7D32)
-                    else -> MaterialTheme.colorScheme.error
+                    isIncoming -> WispThemeColors.zapColor
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
                 }
                 when {
                     isHidden -> Text(
@@ -3996,7 +4122,7 @@ private fun SparkRestoreSeedContent(
         OutlinedTextField(
             value = restoreMnemonic,
             onValueChange = { new -> if (!NsecPasteGuard.blockIfNsec(restoreMnemonic, new)) onRestoreMnemonicChange(new) },
-            label = { Text("Recovery phrase") },
+            label = { Text(stringResource(R.string.postilla_wallet_recovery_phrase)) },
             placeholder = { Text("Enter 12 or 24 words...") },
             modifier = Modifier.fillMaxWidth(),
             singleLine = false,
@@ -4019,7 +4145,7 @@ private fun SparkRestoreSeedContent(
             modifier = Modifier.fillMaxWidth(),
             enabled = restoreMnemonic.isNotBlank() && !isConnecting
         ) {
-            Text("Restore Wallet")
+            Text(stringResource(R.string.postilla_wallet_restore))
         }
 
         if (isConnecting) {
@@ -4130,7 +4256,7 @@ private fun SparkBackupContent(
             ) {
                 Icon(
                     Icons.Outlined.Visibility,
-                    contentDescription = "Reveal recovery phrase",
+                    contentDescription = stringResource(R.string.postilla_wallet_reveal_phrase),
                     modifier = Modifier.size(32.dp),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -4757,7 +4883,7 @@ private fun LightningAddressSetupContent(
             OutlinedTextField(
                 value = username,
                 onValueChange = { username = it.lowercase().filter { c -> c.isLetterOrDigit() || c == '_' || c == '-' } },
-                label = { Text("Username") },
+                label = { Text(stringResource(R.string.postilla_wallet_username)) },
                 placeholder = { Text("satoshi") },
                 modifier = Modifier.weight(1f),
                 singleLine = true
@@ -4824,7 +4950,7 @@ private fun LightningAddressSetupContent(
                 modifier = Modifier.fillMaxWidth(),
                 enabled = username.length >= 3
             ) {
-                Text("Check Availability")
+                Text(stringResource(R.string.postilla_wallet_check_availability))
             }
 
             Spacer(Modifier.height(8.dp))
@@ -4834,7 +4960,7 @@ private fun LightningAddressSetupContent(
                 modifier = Modifier.fillMaxWidth(),
                 enabled = addressAvailable == true && username.length >= 3
             ) {
-                Text("Register")
+                Text(stringResource(R.string.postilla_wallet_register))
             }
         }
     }
@@ -4843,16 +4969,16 @@ private fun LightningAddressSetupContent(
     if (showBioPrompt) {
         AlertDialog(
             onDismissRequest = onDismissBioPrompt,
-            title = { Text("Update Nostr Profile?") },
-            text = { Text("Add this lightning address to your Nostr profile so others can zap you?") },
+            title = { Text(stringResource(R.string.postilla_wallet_update_profile_title)) },
+            text = { Text(stringResource(R.string.postilla_wallet_update_profile_message)) },
             confirmButton = {
                 TextButton(onClick = onAddToBio) {
-                    Text("Yes")
+                    Text(stringResource(R.string.postilla_wallet_yes))
                 }
             },
             dismissButton = {
                 TextButton(onClick = onDismissBioPrompt) {
-                    Text("No")
+                    Text(stringResource(R.string.postilla_wallet_no))
                 }
             }
         )
@@ -4902,7 +5028,7 @@ private fun LightningAddressQRContent(
         if (qrBitmap != null) {
             Image(
                 bitmap = qrBitmap.asImageBitmap(),
-                contentDescription = "Lightning Address QR Code",
+                contentDescription = stringResource(R.string.postilla_wallet_lightning_qr),
                 modifier = Modifier
                     .size(280.dp)
                     .background(Color.White, RoundedCornerShape(12.dp))
@@ -4956,7 +5082,7 @@ private fun LightningAddressQRContent(
         ) {
             Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            Text("Share")
+            Text(stringResource(R.string.postilla_wallet_share))
         }
 
         Spacer(Modifier.height(32.dp))
@@ -5034,7 +5160,7 @@ private fun DeleteWalletConfirmContent(
             OutlinedTextField(
                 value = confirmText,
                 onValueChange = { new -> if (!NsecPasteGuard.blockIfNsec(confirmText, new)) onConfirmTextChange(new) },
-                label = { Text("Type DELETE to confirm") },
+                label = { Text(stringResource(R.string.postilla_wallet_delete_confirm)) },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true
             )
@@ -5124,7 +5250,7 @@ private fun BackupToRelayContent(
                     onClick = onBackup,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Backup Now")
+                    Text(stringResource(R.string.postilla_wallet_backup_now))
                 }
             }
             is BackupStatus.InProgress -> {
@@ -5190,7 +5316,7 @@ private fun BackupToRelayContent(
                     onClick = onBackup,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Try Again")
+                    Text(stringResource(R.string.postilla_wallet_try_again))
                 }
 
                 Spacer(Modifier.height(8.dp))
@@ -5251,7 +5377,7 @@ private fun RestoreFromRelayContent(
                     onClick = onSearch,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Search Relays")
+                    Text(stringResource(R.string.postilla_wallet_search_relays))
                 }
 
                 Spacer(Modifier.height(12.dp))
@@ -5324,7 +5450,7 @@ private fun RestoreFromRelayContent(
                     onClick = onRestore,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Restore This Wallet")
+                    Text(stringResource(R.string.postilla_wallet_restore_this))
                 }
 
                 Spacer(Modifier.height(8.dp))
@@ -5401,7 +5527,7 @@ private fun RestoreFromRelayContent(
                     onClick = onSearch,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Search Again")
+                    Text(stringResource(R.string.postilla_wallet_search_again))
                 }
 
                 Spacer(Modifier.height(8.dp))
@@ -5427,7 +5553,7 @@ private fun RestoreFromRelayContent(
                     onClick = onSearch,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Try Again")
+                    Text(stringResource(R.string.postilla_wallet_try_again))
                 }
 
                 Spacer(Modifier.height(8.dp))
