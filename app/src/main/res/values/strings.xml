@@ -1613,6 +1613,7 @@
     <string name="story_zap">Zap</string>
     <string name="story_reply_hint">Reply…</string>
     <string name="story_send_dm">Send as a private message</string>
+    <string name="story_reply_sent">Reply sent</string>
     <string name="story_reply_prefix">Replying to your story nostr:%1$s</string>
     <string name="story_delete_confirm_title">Delete this story?</string>
     <string name="story_delete_confirm_body">Postilla will ask the relays to delete it (NIP-09) and remove its file from the media server (Blossom). Deletion is a request: a relay or another app may keep a copy.</string>
