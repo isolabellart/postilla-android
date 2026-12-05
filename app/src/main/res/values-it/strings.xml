@@ -1604,6 +1604,7 @@
     <string name="story_reply_hint">Rispondi…</string>
     <string name="story_send_dm">Invia come messaggio privato</string>
     <string name="story_reply_sent">Risposta inviata</string>
+    <string name="story_reply_delivery_unconfirmed">Consegna non confermata. La risposta è conservata qui: controlla i relay di ricezione NIP-17 del destinatario e riprova.</string>
     <string name="story_reply_prefix">In risposta alla tua storia nostr:%1$s</string>
     <string name="story_delete_confirm_title">Eliminare questa storia?</string>
     <string name="story_delete_confirm_body">Postilla chiederà ai relay di eliminarla (NIP-09) e rimuoverà il file dal server media (Blossom). L’eliminazione è una richiesta: un relay o un’altra app potrebbe conservarne una copia.</string>
