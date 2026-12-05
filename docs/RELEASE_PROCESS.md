@@ -22,10 +22,11 @@
 1. Create a verified backup branch at the approved staging commit.
 2. Create `release/postilla-vX.Y.Z` from that exact commit.
 3. Update `versionName` and `versionCode` in `app/build.gradle.kts` before the candidate is tested; never change application code or build inputs after staging approval.
-4. Confirm the release tag `vX.Y.Z` does not already exist.
-5. Dispatch `.github/workflows/postilla-release.yml` manually from the versioned release branch, with the exact new tag.
+4. Prepare `docs/releases/vX.Y.Z.md` with the actual English and Italian highlights, fixes and known limitations in that candidate. Do not copy generic notes from an earlier version.
+5. Confirm the release tag `vX.Y.Z` does not already exist.
+6. Dispatch `.github/workflows/postilla-release.yml` manually from the versioned release branch, with the exact new tag. The workflow refuses to build or publish when the version-specific notes file is missing.
 
-The workflow builds the signed production APK, verifies its package ID, version, version code and permanent signing fingerprint, then creates the stable GitHub Release with the asset named `Postilla-vX.Y.Z.apk`. GitHub Release creation uses the job-scoped `GITHUB_TOKEN` (`contents: write`); no long-lived release PAT is required.
+The workflow first requires the matching `docs/releases/vX.Y.Z.md` file, then builds the signed production APK, verifies its package ID, version, version code and permanent signing fingerprint, and creates the stable GitHub Release with the asset named `Postilla-vX.Y.Z.apk`. The English and Italian notes are copied verbatim from that versioned file; the workflow appends the measured APK hash and signing details. GitHub Release creation uses the job-scoped `GITHUB_TOKEN` (`contents: write`); no long-lived release PAT is required.
 
 After that job succeeds, the same Actions run invokes `zapstore-publish.yml` as a reusable workflow. This direct job dependency is the normal publication path; it does not depend on GitHub emitting a second `release` event. Stable releases continue to Zapstore automatically. Pre-releases do not.
 
