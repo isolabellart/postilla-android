@@ -1722,4 +1722,16 @@
     <string name="notification_story_open">Apri storia</string>
     <string name="notification_story_photo">Storia fotografica</string>
     <string name="notification_story_video">Storia video</string>
+    <string name="notification_action_reply">ha risposto al tuo post</string>
+    <string name="notification_action_comment">ha commentato il tuo post</string>
+    <string name="notification_action_mention">ti ha menzionato</string>
+    <string name="notification_action_quote">ha citato un tuo contenuto</string>
+    <string name="notification_action_repost">ha ripubblicato il tuo post</string>
+    <string name="notification_action_reaction">ha reagito al tuo post</string>
+    <string name="notification_action_zap">ti ha inviato uno zap</string>
+    <string name="notification_action_dm">ti ha inviato un messaggio diretto</string>
+    <string name="notification_action_group">ha scritto in un gruppo che segui</string>
+    <string name="notification_actor_unknown">Una persona su Nostr</string>
+    <string name="notification_zap_amount">⚡ %1$s sats</string>
+    <string name="notification_private_preview">Nuova attività</string>
 </resources>

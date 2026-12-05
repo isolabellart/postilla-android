@@ -1732,4 +1732,16 @@
     <string name="notification_story_open">Open story</string>
     <string name="notification_story_photo">Photo story</string>
     <string name="notification_story_video">Video story</string>
+    <string name="notification_action_reply">replied to your post</string>
+    <string name="notification_action_comment">commented on your post</string>
+    <string name="notification_action_mention">mentioned you</string>
+    <string name="notification_action_quote">quoted your content</string>
+    <string name="notification_action_repost">reposted your post</string>
+    <string name="notification_action_reaction">reacted to your post</string>
+    <string name="notification_action_zap">sent you a zap</string>
+    <string name="notification_action_dm">sent you a direct message</string>
+    <string name="notification_action_group">posted in a group you follow</string>
+    <string name="notification_actor_unknown">Someone on Nostr</string>
+    <string name="notification_zap_amount">⚡ %1$s sats</string>
+    <string name="notification_private_preview">New activity</string>
 </resources>

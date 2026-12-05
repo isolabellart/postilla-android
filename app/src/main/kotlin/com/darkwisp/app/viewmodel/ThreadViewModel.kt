@@ -157,9 +157,11 @@ class ThreadViewModel : ViewModel() {
         spamClassifier: NSpamClassifier? = null,
         spamAuthorCache: SpamAuthorCache? = null,
         safetyPrefs: SafetyPreferences? = null,
-        contactRepo: ContactRepository? = null
+        contactRepo: ContactRepository? = null,
+        focusEventId: String? = null
     ) {
         seedEventId = eventId
+        scrollTargetId = null
         this.muteRepo = muteRepo
         this.spamClassifier = spamClassifier
         this.spamAuthorCache = spamAuthorCache
@@ -217,7 +219,8 @@ class ThreadViewModel : ViewModel() {
                 ?: Nip10.getReplyTarget(cached)
                 ?: eventId
             rootId = resolvedRoot
-            scrollTargetId = if (resolvedRoot != eventId) eventId else null
+            scrollTargetId = focusEventId?.takeIf { it != resolvedRoot }
+                ?: if (resolvedRoot != eventId) eventId else null
             threadEvents[cached.id] = cached
 
             if (resolvedRoot != eventId) {
@@ -231,6 +234,7 @@ class ThreadViewModel : ViewModel() {
             }
         } else {
             rootId = eventId
+            scrollTargetId = focusEventId?.takeIf { it != eventId }
         }
 
         // Seed from cache: BFS walks nested replies (getCachedThreadEvents already filters deletions)
@@ -343,7 +347,11 @@ class ThreadViewModel : ViewModel() {
             // Phase 1: Fetch root if not cached
             val needsFetchRoot = _rootEvent.value == null || _rootEvent.value?.id != rootId
             if (needsFetchRoot) {
-                relayPool.sendToAll(ClientMessage.req("thread-root", Filter(ids = listOf(rootId))))
+                val rootRequest = ClientMessage.req("thread-root", Filter(ids = listOf(rootId)))
+                relayPool.sendToAll(rootRequest)
+                for (url in topRelayUrls.distinct().take(8)) {
+                    relayPool.sendToRelayOrEphemeral(url, rootRequest)
+                }
                 subManager.awaitEoseWithTimeout("thread-root", 5_000)
             }
 

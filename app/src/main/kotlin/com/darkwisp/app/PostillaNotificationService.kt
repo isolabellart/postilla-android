@@ -6,12 +6,15 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.util.Log
+import android.util.LruCache
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import com.darkwisp.app.repo.NotificationServiceController
@@ -19,6 +22,9 @@ import com.darkwisp.app.repo.KeyRepository
 import com.darkwisp.app.repo.SigningMode
 import com.darkwisp.app.nostr.NostrEvent
 import com.darkwisp.app.nostr.Nip19
+import com.darkwisp.app.nostr.Nip10
+import com.darkwisp.app.nostr.Nip22
+import com.darkwisp.app.nostr.NotificationEventLink
 import com.darkwisp.app.nostr.hexToByteArray
 import com.darkwisp.app.nostr.toHex
 import com.darkwisp.app.nostr.validateRemoteSignedEvent
@@ -33,6 +39,8 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import com.darkwisp.app.repo.PostillaNotificationConfig
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -41,6 +49,8 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.util.LinkedHashMap
 import java.util.LinkedHashSet
 import java.util.concurrent.TimeUnit
 import kotlin.math.min
@@ -61,6 +71,46 @@ class PostillaNotificationService : Service() {
     private var foregroundReady = false
     @Volatile private var connectionGeneration = 0L
     private val relayAuthStates = mutableMapOf<String, Nip42RelayAuthState>()
+
+    private data class NotificationPayload(
+        val eventId: String,
+        val kind: Int,
+        val actorPubkey: String?,
+        val timestamp: Long,
+        val actionResId: Int,
+        val preview: String?,
+        val zapSats: Long,
+        val targetUri: String?,
+        val focusEventId: String?
+    )
+
+    private data class NotificationProfile(
+        val displayName: String,
+        val pictureUrl: String?
+    )
+
+    private data class PendingProfileLookup(
+        val relayUrl: String,
+        val subscriptionId: String,
+        val notifications: MutableList<NotificationPayload>
+    )
+
+    private data class PendingAvatarNotification(
+        val payload: NotificationPayload,
+        val profile: NotificationProfile
+    )
+
+    private val notificationProfiles = LruCache<String, NotificationProfile>(MAX_PROFILE_CACHE_ENTRIES)
+    private val avatarBitmaps = object : LruCache<String, Bitmap>(MAX_AVATAR_CACHE_BYTES) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
+    }
+    private val profileLookups = LinkedHashMap<String, PendingProfileLookup>()
+    private val profileLookupTimeouts = mutableMapOf<String, Runnable>()
+    private val avatarLoads = mutableSetOf<String>()
+    private val avatarDownloadSemaphore = Semaphore(MAX_PARALLEL_AVATAR_DOWNLOADS)
+    private val pendingAvatarNotifications =
+        LinkedHashMap<String, MutableList<PendingAvatarNotification>>()
+    private var nextProfileSubscriptionId = 0L
 
     override fun onCreate() {
         super.onCreate()
@@ -111,6 +161,7 @@ class PostillaNotificationService : Service() {
     override fun onDestroy() {
         stopped = true
         connectionGeneration++
+        clearProfileLookups()
         serviceScope.cancel()
         reconnectCallbacks.values.forEach(handler::removeCallbacks)
         reconnectCallbacks.clear()
@@ -133,6 +184,7 @@ class PostillaNotificationService : Service() {
 
     private fun reconnectAll() {
         stopped = true
+        clearProfileLookups()
         connectionGeneration++
         val generation = connectionGeneration
         closeConnections()
@@ -230,13 +282,19 @@ class PostillaNotificationService : Service() {
         if (config.mentions || config.replies) {
             filters.put(JSONObject().put("kinds", JSONArray().put(1).put(1111))
                 .put("#p", JSONArray().put(config.userPubkey)).put("since", sinceSocial))
+            if (config.replies) {
+                // NIP-22 root authors are identified by uppercase P; this must
+                // be a separate REQ filter so relays OR it with the #p filter.
+                filters.put(JSONObject().put("kinds", JSONArray().put(1111))
+                    .put("#P", JSONArray().put(config.userPubkey)).put("since", sinceSocial))
+            }
         }
         if (config.reactions) {
             filters.put(JSONObject().put("kinds", JSONArray().put(7))
                 .put("#p", JSONArray().put(config.userPubkey)).put("since", sinceSocial))
         }
         if (config.reposts) {
-            filters.put(JSONObject().put("kinds", JSONArray().put(6))
+            filters.put(JSONObject().put("kinds", JSONArray().put(6).put(16))
                 .put("#p", JSONArray().put(config.userPubkey)).put("since", sinceSocial))
         }
         if (config.zaps) {
@@ -289,6 +347,13 @@ class PostillaNotificationService : Service() {
                     return
                 }
                 "CLOSED" -> {
+                    if (frame.length() >= 2) {
+                        val subscriptionId = frame.optString(1)
+                        if (subscriptionId.startsWith(PROFILE_SUBSCRIPTION_PREFIX)) {
+                            handler.post { finishProfileLookup(relayUrl, subscriptionId, closeRelaySubscription = false) }
+                            return
+                        }
+                    }
                     if (frame.length() >= 3) {
                         val subscriptionId = frame.optString(1)
                         val reason = frame.optString(2)
@@ -313,6 +378,13 @@ class PostillaNotificationService : Service() {
                     return
                 }
                 "EOSE" -> {
+                    if (frame.length() >= 2) {
+                        val subscriptionId = frame.optString(1)
+                        if (subscriptionId.startsWith(PROFILE_SUBSCRIPTION_PREFIX)) {
+                            handler.post { finishProfileLookup(relayUrl, subscriptionId, closeRelaySubscription = true) }
+                            return
+                        }
+                    }
                     if (frame.length() >= 3) {
                         val subscriptionId = frame.optString(1)
                         val hints = frame.optJSONArray(2)
@@ -366,49 +438,18 @@ class PostillaNotificationService : Service() {
                 else -> return
             }
             if (frame.length() < 3) return
-            val event = frame.optJSONObject(2) ?: return
+            val subscriptionId = frame.optString(1)
+            val eventObject = frame.optJSONObject(2) ?: return
             // Direct relay sockets bypass RelayPool, so verify the event ID and
-            // Schnorr signature here before trusting any tag or notifying.
-            val verifiedEvent = runCatching { NostrEvent.fromJson(event.toString()) }.getOrNull()
+            // Schnorr signature before trusting metadata, tags or notifications.
+            val verifiedEvent = runCatching { NostrEvent.fromJson(eventObject.toString()) }.getOrNull()
                 ?: return
             if (!verifiedEvent.verifySignature()) return
-            val eventId = verifiedEvent.id
-            val author = verifiedEvent.pubkey
-            val kind = verifiedEvent.kind
-            val timestamp = verifiedEvent.created_at
-            if (eventId.isBlank() || author == config.userPubkey || !rememberEventId(eventId)) return
-            val tags = event.optJSONArray("tags") ?: JSONArray()
-            val pTagged = tags.anyTag("p", config.userPubkey)
-            val groupId = tags.firstTagValue("h")
-
-            val message = when (kind) {
-                1, 1111 -> when {
-                    !pTagged -> null
-                    tags.hasReplyReference() && config.replies -> "Qualcuno ha risposto a un tuo messaggio."
-                    tags.hasReplyReference() -> null
-                    config.mentions -> "Qualcuno ti ha menzionato."
-                    else -> null
-                }
-                6 -> if (config.reposts && pTagged) "Qualcuno ha ripubblicato un tuo contenuto." else null
-                7 -> {
-                    val configuredGroupReaction = config.notifiedNip29Groups.any {
-                        it.first == relayUrl && it.second == groupId
-                    }
-                    if (config.reactions && (pTagged || configuredGroupReaction)) {
-                        "Qualcuno ha reagito a un tuo contenuto."
-                    } else null
-                }
-                9735 -> if (config.zaps && pTagged) "Hai ricevuto uno zap." else null
-                4, 1059 -> if (config.directMessages && pTagged) "Hai ricevuto un messaggio diretto." else null
-                9 -> {
-                    val configuredGroup = config.notifiedNip29Groups.any {
-                        it.first == relayUrl && it.second == groupId
-                    }
-                    if (configuredGroup && groupId.isNotBlank()) "Nuovo messaggio in un gruppo NIP-29." else null
-                }
-                else -> null
+            if (subscriptionId.startsWith(PROFILE_SUBSCRIPTION_PREFIX)) {
+                handler.post { acceptProfileEvent(relayUrl, subscriptionId, verifiedEvent) }
+                return
             }
-            if (message != null) postNotification(eventId, kind, message, timestamp)
+            handler.post { processNotificationEvent(relayUrl, verifiedEvent) }
         } catch (error: Exception) {
             Log.d(TAG, "Ignoring malformed notification relay frame", error)
         }
@@ -571,35 +612,372 @@ class PostillaNotificationService : Service() {
         return true
     }
 
-    private fun postNotification(eventId: String, kind: Int, message: String, timestamp: Long) {
-        val manager = getSystemService(NotificationManager::class.java) ?: return
-        val pendingIntent = PendingIntent.getActivity(
-            this, eventId.hashCode(),
-            Intent(this, MainActivity::class.java).addFlags(
-                Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            ),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val title = when (kind) {
-            6 -> "Postilla · Repost"
-            7 -> "Postilla · Reazione"
-            9735 -> "Postilla · Zap"
-            4, 1059 -> "Postilla · Messaggio diretto"
-            9 -> "Postilla · Gruppo NIP-29"
-            else -> "Postilla · Attività"
+    private fun processNotificationEvent(relayUrl: String, event: NostrEvent) {
+        val eventId = event.id
+        val kind = event.kind
+        if (eventId.isBlank() || event.pubkey == config.userPubkey || !rememberEventId(eventId)) return
+
+        val pTagged = event.tags.any { it.size >= 2 && it[0] == "p" && it[1] == config.userPubkey }
+        val bigPTagged = event.kind == Nip22.KIND_COMMENT &&
+            event.tags.any { it.size >= 2 && it[0] == "P" && it[1] == config.userPubkey }
+        val groupId = event.tags.firstOrNull { it.size >= 2 && it[0] == "h" }?.get(1).orEmpty()
+        val isReply = when (kind) {
+            1 -> Nip10.isReply(event)
+            Nip22.KIND_COMMENT -> bigPTagged || pTagged ||
+                Nip22.getRootScopeId(event) != null || Nip22.getParentCommentId(event) != null
+            else -> false
         }
-        val notification = NotificationCompat.Builder(this, MESSAGE_CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentTitle(title)
-            .setContentText(message)
+        val isQuote = kind == 1 && event.tags.any { it.size >= 2 && it[0] == "q" }
+
+        val zapRequest = if (kind == 9735) parseZapRequest(event) else null
+        val actionResId = when (kind) {
+            1 -> when {
+                !pTagged -> null
+                isReply && config.replies -> R.string.notification_action_reply
+                isReply -> null
+                isQuote && config.mentions -> R.string.notification_action_quote
+                config.mentions -> R.string.notification_action_mention
+                else -> null
+            }
+            Nip22.KIND_COMMENT -> when {
+                !(pTagged || bigPTagged) -> null
+                config.replies -> R.string.notification_action_comment
+                else -> null
+            }
+            6, 16 -> if (config.reposts && pTagged) R.string.notification_action_repost else null
+            7 -> {
+                val configuredGroupReaction = config.notifiedNip29Groups.any {
+                    it.first == relayUrl && it.second == groupId
+                }
+                if (config.reactions && (pTagged || configuredGroupReaction)) {
+                    R.string.notification_action_reaction
+                } else null
+            }
+            9735 -> if (config.zaps && pTagged) R.string.notification_action_zap else null
+            4, 1059 -> if (config.directMessages && pTagged) R.string.notification_action_dm else null
+            9 -> {
+                val configuredGroup = config.notifiedNip29Groups.any {
+                    it.first == relayUrl && it.second == groupId
+                }
+                if (configuredGroup && groupId.isNotBlank()) R.string.notification_action_group else null
+            }
+            else -> null
+        } ?: return
+
+        val isPrivateMessage = kind == 4 || kind == 1059
+        val target = if (isPrivateMessage || kind == 9) null
+        else NotificationEventLink.resolve(event, relayUrl, zapRequest)
+        val actorPubkey = when {
+            kind == 9735 -> zapRequest?.pubkey
+            kind == 1059 -> null // A Gift Wrap author is not the sender's identity.
+            else -> event.pubkey
+        }
+        val previewSource = when (kind) {
+            1, Nip22.KIND_COMMENT, 7 -> event.content
+            9735 -> zapRequest?.content
+            else -> null // Never expose encrypted DM content in Android notifications.
+        }
+        val payload = NotificationPayload(
+            eventId = eventId,
+            kind = kind,
+            actorPubkey = actorPubkey,
+            timestamp = event.created_at,
+            actionResId = actionResId,
+            preview = previewSource.toNotificationPreview(),
+            zapSats = zapRequest?.let(::zapAmountSats) ?: 0L,
+            targetUri = target?.nostrUri,
+            focusEventId = target?.focusEventId
+        )
+        showNotificationForActor(relayUrl, payload)
+    }
+
+    private fun parseZapRequest(receipt: NostrEvent): NostrEvent? {
+        val description = receipt.tags.firstOrNull { it.size >= 2 && it[0] == "description" }
+            ?.get(1)
+            ?.takeIf { it.isNotBlank() && it.length <= MAX_ZAP_REQUEST_JSON_LENGTH }
+            ?: return null
+        val request = runCatching { NostrEvent.fromJson(description) }.getOrNull() ?: return null
+        if (request.kind != 9734 || !request.verifySignature()) return null
+        if (request.tags.none {
+                it.size >= 2 && it[0] == "p" && it[1] == config.userPubkey
+            }
+        ) return null
+        return request
+    }
+
+    private fun zapAmountSats(request: NostrEvent): Long {
+        val millisats = request.tags.firstOrNull { it.size >= 2 && it[0] == "amount" }
+            ?.get(1)?.toLongOrNull() ?: return 0L
+        return (millisats / 1000L).coerceIn(0L, MAX_NOTIFICATION_ZAP_SATS)
+    }
+
+    private fun String?.toNotificationPreview(): String? = this
+        ?.replace(Regex("[\\r\\n\\t]+"), " ")
+        ?.replace(Regex("\\s{2,}"), " ")
+        ?.trim()
+        ?.takeIf { it.isNotBlank() }
+        ?.take(MAX_NOTIFICATION_PREVIEW_CHARS)
+
+    private fun showNotificationForActor(relayUrl: String, payload: NotificationPayload) {
+        val pubkey = payload.actorPubkey
+        if (pubkey.isNullOrBlank()) {
+            postNativeNotification(payload, profile = null, isUpdate = false)
+            return
+        }
+        val cached = notificationProfiles.get(pubkey)
+        if (cached != null) {
+            postNativeNotification(payload, cached, isUpdate = false)
+            return
+        }
+
+        // Do not delay delivery while fetching kind-0: show a useful fallback first.
+        postNativeNotification(payload, profile = null, isUpdate = false)
+        requestProfileMetadata(relayUrl, pubkey, payload)
+    }
+
+    private fun requestProfileMetadata(relayUrl: String, pubkey: String, payload: NotificationPayload) {
+        val existing = profileLookups[pubkey]
+        if (existing != null) {
+            if (existing.notifications.size < MAX_PENDING_NOTIFICATIONS_PER_PROFILE &&
+                existing.notifications.none { it.eventId == payload.eventId }
+            ) existing.notifications.add(payload)
+            return
+        }
+        if (profileLookups.size >= MAX_PROFILE_LOOKUPS) return
+        val socket = sockets[relayUrl] ?: return
+
+        nextProfileSubscriptionId++
+        val subscriptionId = PROFILE_SUBSCRIPTION_PREFIX + nextProfileSubscriptionId
+        val lookup = PendingProfileLookup(relayUrl, subscriptionId, mutableListOf(payload))
+        profileLookups[pubkey] = lookup
+        val timeout = Runnable { closeProfileLookup(pubkey) }
+        profileLookupTimeouts[pubkey] = timeout
+        handler.postDelayed(timeout, PROFILE_LOOKUP_TIMEOUT_MS)
+
+        val filter = JSONObject()
+            .put("kinds", JSONArray().put(0))
+            .put("authors", JSONArray().put(pubkey))
+            .put("limit", 1)
+        val request = JSONArray().put("REQ").put(subscriptionId).put(filter)
+        if (!socket.send(request.toString())) closeProfileLookup(pubkey)
+    }
+
+    private fun findProfileLookup(relayUrl: String, subscriptionId: String): Pair<String, PendingProfileLookup>? =
+        profileLookups.entries.firstOrNull {
+            it.value.relayUrl == relayUrl && it.value.subscriptionId == subscriptionId
+        }?.let { it.key to it.value }
+
+    private fun finishProfileLookup(pubkey: String): PendingProfileLookup? {
+        profileLookupTimeouts.remove(pubkey)?.let(handler::removeCallbacks)
+        return profileLookups.remove(pubkey)
+    }
+
+    private fun finishProfileLookup(relayUrl: String, subscriptionId: String, closeRelaySubscription: Boolean) {
+        val lookup = findProfileLookup(relayUrl, subscriptionId) ?: return
+        finishProfileLookup(lookup.first)
+        if (closeRelaySubscription) {
+            sockets[relayUrl]?.send(JSONArray().put("CLOSE").put(subscriptionId).toString())
+        }
+    }
+
+    private fun closeProfileLookup(pubkey: String) {
+        val lookup = finishProfileLookup(pubkey) ?: return
+        sockets[lookup.relayUrl]?.send(
+            JSONArray().put("CLOSE").put(lookup.subscriptionId).toString()
+        )
+    }
+
+    private fun clearProfileLookups() {
+        profileLookupTimeouts.values.forEach(handler::removeCallbacks)
+        profileLookupTimeouts.clear()
+        profileLookups.values.forEach { lookup ->
+            sockets[lookup.relayUrl]?.send(
+                JSONArray().put("CLOSE").put(lookup.subscriptionId).toString()
+            )
+        }
+        profileLookups.clear()
+        pendingAvatarNotifications.clear()
+        avatarLoads.clear()
+    }
+
+    private fun acceptProfileEvent(relayUrl: String, subscriptionId: String, event: NostrEvent) {
+        val (pubkey, lookup) = findProfileLookup(relayUrl, subscriptionId) ?: return
+        if (event.kind != 0 || event.pubkey != pubkey) return
+        val metadata = runCatching { JSONObject(event.content) }.getOrNull() ?: return
+        val displayName = sequenceOf(
+            metadata.optString("display_name"),
+            metadata.optString("name")
+        ).map { it.trim().replace(Regex("\\s+"), " ").take(48) }
+            .firstOrNull { it.isNotBlank() } ?: "@${pubkey.take(10)}"
+        val pictureUrl = metadata.optString("picture").trim().takeIf { raw ->
+            raw.length <= MAX_AVATAR_URL_LENGTH &&
+                runCatching {
+                    val uri = Uri.parse(raw)
+                    uri.scheme == "https" && !uri.host.isNullOrBlank()
+                }.getOrDefault(false)
+        }
+        val profile = NotificationProfile(displayName, pictureUrl)
+        notificationProfiles.put(pubkey, profile)
+        finishProfileLookup(pubkey)
+        sockets[relayUrl]?.send(JSONArray().put("CLOSE").put(subscriptionId).toString())
+        lookup.notifications.forEach { postNativeNotification(it, profile, isUpdate = true) }
+    }
+
+    private fun postNativeNotification(
+        payload: NotificationPayload,
+        profile: NotificationProfile?,
+        isUpdate: Boolean,
+        allowAvatarFetch: Boolean = true
+    ) {
+        val manager = getSystemService(NotificationManager::class.java) ?: return
+        val actorName = profile?.displayName
+            ?: payload.actorPubkey?.takeIf { it.length >= 8 }?.let { "@${it.take(10)}" }
+            ?: getString(R.string.notification_actor_unknown)
+        val action = getString(payload.actionResId)
+        val zapAmount = payload.zapSats.takeIf { it > 0L }
+            ?.let { getString(R.string.notification_zap_amount, it.toString()) }
+        val contentText = listOfNotNull(action, zapAmount).joinToString(" · ")
+        val bigText = listOfNotNull(action, zapAmount, payload.preview)
+            .joinToString("\n")
+        val pendingIntent = buildNotificationPendingIntent(payload)
+        val avatar = profile?.pictureUrl?.let(avatarBitmaps::get)
+
+        val publicVersion = NotificationCompat.Builder(this, MESSAGE_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_postilla)
+            .setContentTitle(getString(R.string.app_name))
+            .setContentText(getString(R.string.notification_private_preview))
+            .build()
+
+        val builder = NotificationCompat.Builder(this, MESSAGE_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_postilla)
+            .setColor(0xFFF08331.toInt())
+            .setContentTitle(actorName)
+            .setContentText(contentText)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(bigText))
+            .setSubText(getString(R.string.app_name))
+            .setLargeIcon(avatar)
             .setContentIntent(pendingIntent)
             .setAutoCancel(true)
-            .setShowWhen(timestamp > 0L)
-            .setWhen(timestamp * 1000L)
-            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setOnlyAlertOnce(isUpdate)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(publicVersion)
+            .setShowWhen(payload.timestamp > 0L)
+            .setWhen(payload.timestamp * 1000L)
+            .setCategory(
+                if (payload.kind == 4 || payload.kind == 1059) {
+                    NotificationCompat.CATEGORY_MESSAGE
+                } else {
+                    NotificationCompat.CATEGORY_SOCIAL
+                }
+            )
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-            .build()
-        manager.notify(eventId.hashCode(), notification)
+
+        manager.notify(payload.eventId.hashCode(), builder.build())
+
+        if (allowAvatarFetch && profile?.pictureUrl != null && avatar == null) {
+            queueAvatarDownload(profile.pictureUrl, payload, profile)
+        }
+    }
+
+    private fun buildNotificationPendingIntent(payload: NotificationPayload): PendingIntent {
+        val intent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            action = "$packageName.POSTILLA_NOTIFICATION.${payload.eventId}"
+            // Unique data makes each activity PendingIntent distinct even if
+            // multiple people react to the same original post.
+            data = Uri.parse("postilla://notification/${payload.eventId}")
+            payload.targetUri?.let { putExtra(MainActivity.EXTRA_NOTIFICATION_TARGET_URI, it) }
+            payload.focusEventId?.let {
+                putExtra(MainActivity.EXTRA_NOTIFICATION_FOCUS_EVENT_ID, it)
+            }
+        }
+        return PendingIntent.getActivity(
+            this,
+            payload.eventId.hashCode(),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    private fun queueAvatarDownload(
+        pictureUrl: String,
+        payload: NotificationPayload,
+        profile: NotificationProfile
+    ) {
+        if (pendingAvatarNotifications.size >= MAX_PENDING_AVATAR_URLS &&
+            pictureUrl !in pendingAvatarNotifications
+        ) return
+        val pending = pendingAvatarNotifications.getOrPut(pictureUrl) { mutableListOf() }
+        if (pending.size < MAX_PENDING_NOTIFICATIONS_PER_AVATAR &&
+            pending.none { it.payload.eventId == payload.eventId }
+        ) pending.add(PendingAvatarNotification(payload, profile))
+        if (!avatarLoads.add(pictureUrl)) return
+
+        serviceScope.launch {
+            val bitmap = avatarDownloadSemaphore.withPermit {
+                downloadAvatarBitmap(pictureUrl)
+            }
+            avatarLoads.remove(pictureUrl)
+            val waiting = pendingAvatarNotifications.remove(pictureUrl).orEmpty()
+            if (bitmap != null) {
+                avatarBitmaps.put(pictureUrl, bitmap)
+                waiting.forEach {
+                    postNativeNotification(it.payload, it.profile, isUpdate = true, allowAvatarFetch = false)
+                }
+            }
+        }
+    }
+
+    private suspend fun downloadAvatarBitmap(pictureUrl: String): Bitmap? =
+        withContext(Dispatchers.IO) {
+            val uri = runCatching { Uri.parse(pictureUrl) }.getOrNull()
+                ?: return@withContext null
+            if (uri.scheme != "https" || uri.host.isNullOrBlank()) return@withContext null
+            val request = runCatching {
+                Request.Builder().url(pictureUrl).header("Accept", "image/*").build()
+            }.getOrNull() ?: return@withContext null
+
+            runCatching {
+                HttpClientFactory.getImageClient().newCall(request).execute().use responseUse@ { response ->
+                    if (!response.isSuccessful || !response.request.url.isHttps) return@responseUse null
+                    val body = response.body ?: return@responseUse null
+                    val bytes = readBoundedAvatarBytes(body) ?: return@responseUse null
+
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                    if (bounds.outWidth <= 0 || bounds.outHeight <= 0 ||
+                        bounds.outWidth > MAX_AVATAR_DIMENSION ||
+                        bounds.outHeight > MAX_AVATAR_DIMENSION
+                    ) return@responseUse null
+
+                    var sampleSize = 1
+                    while (bounds.outWidth / sampleSize > AVATAR_TARGET_PIXELS ||
+                        bounds.outHeight / sampleSize > AVATAR_TARGET_PIXELS
+                    ) sampleSize *= 2
+                    val options = BitmapFactory.Options().apply {
+                        inSampleSize = sampleSize
+                        inPreferredConfig = Bitmap.Config.RGB_565
+                    }
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+                }
+            }.getOrNull()
+        }
+
+    private fun readBoundedAvatarBytes(body: okhttp3.ResponseBody): ByteArray? {
+        if (body.contentLength() > MAX_AVATAR_DOWNLOAD_BYTES) return null
+        val output = ByteArrayOutputStream()
+        body.byteStream().use { input ->
+            val buffer = ByteArray(8192)
+            var total = 0
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                total += count
+                if (total > MAX_AVATAR_DOWNLOAD_BYTES) return null
+                output.write(buffer, 0, count)
+            }
+        }
+        return output.toByteArray().takeIf { it.isNotEmpty() }
     }
 
     private fun buildServiceNotification(): Notification {
@@ -649,16 +1027,24 @@ class PostillaNotificationService : Service() {
         return ""
     }
 
-    private fun JSONArray.hasReplyReference(): Boolean {
-        for (index in 0 until length()) {
-            val tag = optJSONArray(index) ?: continue
-            if (tag.optString(0) == "e" || tag.optString(0) == "q") return true
-        }
-        return false
-    }
-
     companion object {
         private const val TAG = "PostillaNotifService"
+        private const val PROFILE_SUBSCRIPTION_PREFIX = "postilla_profile_"
+        private const val MAX_PROFILE_CACHE_ENTRIES = 128
+        private const val MAX_AVATAR_CACHE_BYTES = 2 * 1024 * 1024
+        private const val MAX_PARALLEL_AVATAR_DOWNLOADS = 3
+        private const val MAX_AVATAR_DOWNLOAD_BYTES = 512 * 1024
+        private const val MAX_AVATAR_DIMENSION = 4096
+        private const val AVATAR_TARGET_PIXELS = 128
+        private const val MAX_AVATAR_URL_LENGTH = 2048
+        private const val MAX_PROFILE_LOOKUPS = 48
+        private const val PROFILE_LOOKUP_TIMEOUT_MS = 8_000L
+        private const val MAX_PENDING_NOTIFICATIONS_PER_PROFILE = 8
+        private const val MAX_PENDING_AVATAR_URLS = 24
+        private const val MAX_PENDING_NOTIFICATIONS_PER_AVATAR = 6
+        private const val MAX_ZAP_REQUEST_JSON_LENGTH = 64 * 1024
+        private const val MAX_NOTIFICATION_PREVIEW_CHARS = 220
+        private const val MAX_NOTIFICATION_ZAP_SATS = 2_100_000_000_000_000L
         private const val SERVICE_NOTIFICATION_ID = 7001
         private const val SERVICE_CHANNEL_ID = "postilla_background_service"
         private const val MESSAGE_CHANNEL_ID = "postilla_background_messages"

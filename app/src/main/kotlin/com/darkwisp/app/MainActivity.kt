@@ -43,6 +43,15 @@ import kotlinx.coroutines.launch
 class MainActivity : FragmentActivity() {
     var deepLinkUri = mutableStateOf<String?>(null)
         private set
+    var deepLinkFocusEventId = mutableStateOf<String?>(null)
+        private set
+
+    companion object {
+        const val EXTRA_NOTIFICATION_TARGET_URI =
+            "com.isolabellart.darkwispenhanced.extra.NOTIFICATION_TARGET_URI"
+        const val EXTRA_NOTIFICATION_FOCUS_EVENT_ID =
+            "com.isolabellart.darkwispenhanced.extra.NOTIFICATION_FOCUS_EVENT_ID"
+    }
 
     override fun attachBaseContext(newBase: Context) {
         val prefs = newBase.getSharedPreferences("wisp_settings", Context.MODE_PRIVATE)
@@ -55,7 +64,9 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         com.darkwisp.app.ui.component.NsecPasteGuard.setActivity(this)
         enableEdgeToEdge()
-        deepLinkUri.value = intent?.data?.toString()
+        deepLinkUri.value = intent?.getStringExtra(EXTRA_NOTIFICATION_TARGET_URI)
+            ?: intent?.data?.toString()
+        deepLinkFocusEventId.value = intent?.getStringExtra(EXTRA_NOTIFICATION_FOCUS_EVENT_ID)
         setContent {
             val updateOffer by PostillaUpdateManager.availableUpdate.collectAsState()
             var updateDownloading by remember { mutableStateOf(false) }
@@ -157,7 +168,11 @@ class MainActivity : FragmentActivity() {
                         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                             WispNavHost(
                         deepLinkUri = deepLinkUri.value,
-                        onDeepLinkConsumed = { deepLinkUri.value = null },
+                        deepLinkFocusEventId = deepLinkFocusEventId.value,
+                        onDeepLinkConsumed = {
+                            deepLinkUri.value = null
+                            deepLinkFocusEventId.value = null
+                        },
                         isDarkTheme = isDarkTheme,
                         onToggleTheme = {
                             isDarkTheme = !isDarkTheme
@@ -182,6 +197,9 @@ class MainActivity : FragmentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        deepLinkUri.value = intent.data?.toString()
+        setIntent(intent)
+        deepLinkUri.value = intent.getStringExtra(EXTRA_NOTIFICATION_TARGET_URI)
+            ?: intent.data?.toString()
+        deepLinkFocusEventId.value = intent.getStringExtra(EXTRA_NOTIFICATION_FOCUS_EVENT_ID)
     }
 }

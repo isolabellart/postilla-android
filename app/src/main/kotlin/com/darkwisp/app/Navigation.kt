@@ -172,7 +172,7 @@ object Routes {
     const val RELAYS = "relays"
     const val PROFILE_EDIT = "profile/edit"
     const val USER_PROFILE = "profile/{pubkey}"
-    const val THREAD = "thread/{eventId}"
+    const val THREAD = "thread/{eventId}?relays={relays}&focusId={focusId}"
     const val STORY_VIEW = "story_view/{eventId}"
     const val DM_LIST = "dms"
     const val DM_CONVERSATION = "dm/{pubkey}?prefill={prefill}&strictDm={strictDm}&protocol={protocol}"
@@ -260,9 +260,23 @@ private fun zapRecipientHasLud16(
  * Map a decoded NIP-19 entity to a navigation route, or null if there is no
  * route for it (e.g. an addressable event whose kind we don't render).
  */
-fun NostrUriData.toRoute(): String? = when (this) {
+fun NostrUriData.toRoute(focusEventId: String? = null): String? = when (this) {
     is NostrUriData.ProfileRef -> "profile/$pubkey"
-    is NostrUriData.NoteRef -> "thread/$eventId"
+    is NostrUriData.NoteRef -> {
+        val query = buildList {
+            val safeRelays = relays.map { it.trim() }
+                .filter { it.startsWith("wss://") || it.startsWith("ws://") }
+                .distinct()
+                .take(3)
+            if (safeRelays.isNotEmpty()) {
+                add("relays=${android.net.Uri.encode(safeRelays.joinToString(","))}")
+            }
+            focusEventId?.takeIf { it.matches(Regex("^[0-9a-fA-F]{64}$")) }?.let {
+                add("focusId=${android.net.Uri.encode(it)}")
+            }
+        }.joinToString("&")
+        "thread/$eventId${if (query.isNotEmpty()) "?$query" else ""}"
+    }
     is NostrUriData.AddressRef ->
         when {
             Nip99.isMarketplaceKind(kind ?: -1) && author != null -> {
@@ -281,6 +295,7 @@ fun NostrUriData.toRoute(): String? = when (this) {
 @Composable
 fun WispNavHost(
     deepLinkUri: String? = null,
+    deepLinkFocusEventId: String? = null,
     onDeepLinkConsumed: () -> Unit = {},
     isDarkTheme: Boolean = true,
     onToggleTheme: () -> Unit = {},
@@ -565,22 +580,10 @@ fun WispNavHost(
         )
     }
 
-    // Resolve deep link URI to a navigation route
-    val deepLinkRoute = remember(deepLinkUri) {
+    // Resolve NIP-19 targets while preserving the optional reply that should be focused.
+    val deepLinkRoute = remember(deepLinkUri, deepLinkFocusEventId) {
         val uri = deepLinkUri ?: return@remember null
-        Nip19.decodeNostrUri(uri)?.toRoute()
-    }
-
-    // Handle deep links when app is already past loading (onNewIntent)
-    LaunchedEffect(deepLinkUri) {
-        val route = deepLinkRoute ?: return@LaunchedEffect
-        if (!authViewModel.isLoggedIn) return@LaunchedEffect
-        val currentDest = navController.currentDestination?.route
-        // Only navigate directly if we're past the loading/auth screens
-        if (currentDest != null && currentDest !in setOf(Routes.LOADING, Routes.AUTH, Routes.SPLASH, Routes.ONBOARDING_PROFILE)) {
-            onDeepLinkConsumed()
-            navController.navigate(route)
-        }
+        Nip19.decodeNostrUri(uri)?.toRoute(deepLinkFocusEventId)
     }
 
     val navBackStackEntry by navController.currentBackStackEntryAsState()
@@ -629,6 +632,16 @@ fun WispNavHost(
                 popUpTo(0) { inclusive = true }
             }
         }
+    }
+
+    // Keep notification links pending until authentication and initial relay loading
+    // are complete. This handles both cold launches and taps while Postilla is open.
+    LaunchedEffect(deepLinkRoute, currentRoute, loadingComplete, authViewModel.isLoggedIn) {
+        val route = deepLinkRoute ?: return@LaunchedEffect
+        if (!authViewModel.isLoggedIn || !loadingComplete) return@LaunchedEffect
+        if (currentRoute == null || currentRoute in nonAppRoutes) return@LaunchedEffect
+        onDeepLinkConsumed()
+        navController.navigate(route) { launchSingleTop = true }
     }
 
     val newNoteCount by feedViewModel.newNoteCount.collectAsState()
@@ -3018,11 +3031,23 @@ fun WispNavHost(
 
         composable(
             Routes.THREAD,
-            arguments = listOf(navArgument("eventId") { type = NavType.StringType })
+            arguments = listOf(
+                navArgument("eventId") { type = NavType.StringType },
+                navArgument("relays") { type = NavType.StringType; defaultValue = "" },
+                navArgument("focusId") { type = NavType.StringType; defaultValue = "" }
+            )
         ) { backStackEntry ->
             val eventId = backStackEntry.arguments?.getString("eventId") ?: return@composable
+            val notificationRelayHints = backStackEntry.arguments?.getString("relays").orEmpty()
+                .split(",")
+                .map { it.trim() }
+                .filter { it.startsWith("wss://") || it.startsWith("ws://") }
+                .distinct()
+                .take(3)
+            val focusEventId = backStackEntry.arguments?.getString("focusId")
+                ?.takeIf { it.matches(Regex("^[0-9a-fA-F]{64}$")) }
             val threadViewModel: ThreadViewModel = viewModel()
-            LaunchedEffect(eventId) {
+            LaunchedEffect(eventId, notificationRelayHints, focusEventId) {
                 feedViewModel.pauseEngagement()
                 threadViewModel.loadThread(
                     eventId = eventId,
@@ -3032,13 +3057,15 @@ fun WispNavHost(
                     subManager = feedViewModel.subManager,
                     metadataFetcher = feedViewModel.metadataFetcher,
                     muteRepo = feedViewModel.muteRepo,
-                    topRelayUrls = feedViewModel.getScoredRelays().take(5).map { it.url },
+                    topRelayUrls = (notificationRelayHints + feedViewModel.getScoredRelays().take(5).map { it.url })
+                        .distinct().take(8),
                     relayListRepo = feedViewModel.relayListRepo,
                     relayHintStore = feedViewModel.relayHintStore,
                     spamClassifier = feedViewModel.nspamClassifier,
                     spamAuthorCache = feedViewModel.spamAuthorCache,
                     safetyPrefs = feedViewModel.safetyPrefs,
-                    contactRepo = feedViewModel.contactRepo
+                    contactRepo = feedViewModel.contactRepo,
+                    focusEventId = focusEventId
                 )
             }
             androidx.compose.runtime.DisposableEffect(Unit) {
