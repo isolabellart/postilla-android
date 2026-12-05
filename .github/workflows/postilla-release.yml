@@ -138,7 +138,15 @@ jobs:
             echo "::error::Missing $NOTES_FILE. Add the actual English and Italian release notes before building or publishing."
             exit 1
           }
-          echo "Version-specific release notes found: $NOTES_FILE"
+          grep -Fxq "# Postilla ${VERSION_NAME}" "$NOTES_FILE" || {
+            echo "::error::The English title for Postilla ${VERSION_NAME} is missing from $NOTES_FILE."
+            exit 1
+          }
+          grep -Fxq "# Postilla ${VERSION_NAME} (Italiano)" "$NOTES_FILE" || {
+            echo "::error::The Italian section for Postilla ${VERSION_NAME} is missing from $NOTES_FILE."
+            exit 1
+          }
+          echo "Bilingual release notes found for Postilla ${VERSION_NAME}: $NOTES_FILE"
 
       - name: Set up JDK 21
         if: steps.signing.outputs.ready == 'true'
