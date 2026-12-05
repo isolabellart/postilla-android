@@ -623,7 +623,13 @@ class DmConversationViewModel(app: Application) : AndroidViewModel(app) {
      */
     private suspend fun fetchRecipientDmRelays(relayPool: RelayPool, forceRefresh: Boolean = false): List<String> {
         val repo = dmRepo ?: return emptyList()
-        return com.darkwisp.app.repo.DmRelayLookup.fetch(peerPubkey, relayPool, repo, forceRefresh)
+        return com.darkwisp.app.repo.DmRelayLookup.fetch(
+            peerPubkey,
+            relayPool,
+            repo,
+            forceRefresh = forceRefresh,
+            relayListRepo = relayListRepo
+        )
     }
 
     /**

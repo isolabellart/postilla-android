@@ -29,9 +29,18 @@ object DmRelayLookup {
         pubkey: String,
         relayPool: RelayPool,
         dmRepo: DmRepository,
-        forceRefresh: Boolean = false
+        forceRefresh: Boolean = false,
+        relayListRepo: RelayListRepository? = null
     ): List<String> {
-        val cached = dmRepo.getCachedDmRelays(pubkey)
+        val dmCached = dmRepo.getCachedDmRelays(pubkey)
+        val relayListHasEvent = relayListRepo?.hasDmRelays(pubkey) == true
+        val relayListCached = if (relayListHasEvent) relayListRepo?.getDmRelays(pubkey) else null
+        val cached = selectCachedDmRelaySet(relayListHasEvent, relayListCached, dmCached)
+
+        // EventRouter persists kind 10050 in RelayListRepository. A one-off Story
+        // sender can have a fresh DmRepository instance, so seed its cache from the
+        // shared relay-list cache before doing the strict recipient-only lookup.
+        if (relayListHasEvent) dmRepo.cacheDmRelays(pubkey, cached.orEmpty())
         if (!forceRefresh && cached != null) return cached
 
         val subId = "dm_relay_${pubkey.take(8)}_${requestSequence.incrementAndGet()}"
@@ -81,4 +90,14 @@ object DmRelayLookup {
         // A timeout/no response must not erase a previously observed seller list.
         return cached ?: emptyList()
     }
+
+    /**
+     * Prefer a known kind-10050 event from RelayListRepository, including an
+     * explicitly empty event; otherwise retain the DmRepository lookup cache.
+     */
+    internal fun selectCachedDmRelaySet(
+        relayListHasEvent: Boolean,
+        relayListUrls: List<String>?,
+        dmCachedUrls: List<String>?
+    ): List<String>? = if (relayListHasEvent) relayListUrls.orEmpty() else dmCachedUrls
 }
