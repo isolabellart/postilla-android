@@ -40,4 +40,4 @@ Zapstore:
 - `ZAPSTORE_SIGN_WITH`
 - `ZAPSTORE_BUNKER_CLIENT_KEY`
 
-The release job uses the ephemeral `GITHUB_TOKEN` with `contents: write` scoped to that job. The reusable Zapstore publisher receives only `ZAPSTORE_SIGN_WITH` and `ZAPSTORE_BUNKER_CLIENT_KEY`; no release PAT is required. Do not run either publication path during ordinary development, repository integration or staging validation.
+The release job uses the ephemeral `GITHUB_TOKEN` with `contents: write` scoped to that job. Before the build, it creates and removes a uniquely named temporary Git ref to verify that repository Actions settings actually grant write access; the workflow stops if this probe fails. The reusable Zapstore publisher receives only `ZAPSTORE_SIGN_WITH` and `ZAPSTORE_BUNKER_CLIENT_KEY`; no release PAT is required. Do not run either publication path during ordinary development, repository integration or staging validation.
