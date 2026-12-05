@@ -176,6 +176,15 @@ dependencies {
     // Unit tests execute on the desktop JVM, not Android; keep the JNI implementation test-only.
     testRuntimeOnly("fr.acinq.secp256k1:secp256k1-kmp-jni-jvm:0.16.0")
 
+    
+    // Desktop unit tests run on the Linux JVM. Keep the Android JNI artifact
+    // out of the unit-test runtime so it cannot compete with the JVM JNI loader.
+    configurations.configureEach {
+        if (name.endsWith("UnitTestRuntimeClasspath")) {
+            exclude(group = "fr.acinq.secp256k1", module = "secp256k1-kmp-jni-android")
+        }
+    }
+
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.ui.graphics)
