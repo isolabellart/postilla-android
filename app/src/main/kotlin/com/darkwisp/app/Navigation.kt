@@ -605,6 +605,9 @@ fun WispNavHost(
             ?.lowercase()
             ?.takeIf { it.matches(Regex("^[0-9a-f]{64}$")) }
         val referencedEvent = if (referencedId != null) {
+            // Wait until the initial relay load has completed before requesting a missing
+            // reference; otherwise a cold-start notification can spend its timeout offline.
+            feedViewModel.loadingScreenComplete.first { it }
             feedViewModel.eventRepo.getEvent(referencedId) ?: run {
                 val relayHints = (target as? NostrUriData.NoteRef)?.relays.orEmpty()
                 feedViewModel.eventRepo.requestQuotedEvent(referencedId, relayHints)
