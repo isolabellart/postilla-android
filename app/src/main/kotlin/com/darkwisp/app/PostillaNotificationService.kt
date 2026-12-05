@@ -21,6 +21,9 @@ import com.darkwisp.app.repo.NotificationServiceController
 import com.darkwisp.app.repo.KeyRepository
 import com.darkwisp.app.repo.SigningMode
 import com.darkwisp.app.nostr.NostrEvent
+import com.darkwisp.app.nostr.Nip17
+import com.darkwisp.app.nostr.DmNotificationTargetResolver
+import com.darkwisp.app.nostr.RemoteSigner
 import com.darkwisp.app.nostr.Nip19
 import com.darkwisp.app.nostr.Nip10
 import com.darkwisp.app.nostr.Nip22
@@ -56,8 +59,9 @@ import java.util.concurrent.TimeUnit
 import kotlin.math.min
 
 /**
- * Native Postilla notification relay. No FCM, server gateway, external push app,
- * or private-message decryption. Group subscriptions are exclusively NIP-29.
+ * Native Postilla notification relay. No FCM, server gateway or external push app.
+ * Private NIP-17 messages are decrypted locally or through a silent NIP-55 capability.
+ * Group subscriptions are exclusively NIP-29.
  */
 class PostillaNotificationService : Service() {
     private val handler = Handler(Looper.getMainLooper())
@@ -82,7 +86,9 @@ class PostillaNotificationService : Service() {
         val zapSats: Long,
         val targetUri: String?,
         val focusEventId: String?,
-        val referencedEventId: String?
+        val referencedEventId: String?,
+        val dmPeerPubkey: String? = null,
+        val dmConversationKey: String? = null
     )
 
     private data class NotificationProfile(
@@ -613,12 +619,111 @@ class PostillaNotificationService : Service() {
         return true
     }
 
+    private fun processGiftWrapNotification(relayUrl: String, event: NostrEvent, pTagged: Boolean) {
+        if (event.id.isBlank() || event.pubkey == config.userPubkey ||
+            !config.directMessages || !pTagged || !rememberEventId(event.id)
+        ) return
+
+        val activeUser = config.userPubkey
+        val generation = connectionGeneration
+        serviceScope.launch {
+            val result = unwrapGiftWrapForNotification(activeUser, event)
+            val payload = when (result) {
+                is Nip17.GiftWrapUnwrapResult.Success -> {
+                    val target = DmNotificationTargetResolver.resolve(result.rumor, activeUser)
+                        ?: return@launch
+                    NotificationPayload(
+                        eventId = event.id,
+                        kind = 1059,
+                        actorPubkey = result.rumor.pubkey,
+                        timestamp = result.rumor.createdAt,
+                        actionResId = R.string.notification_action_dm,
+                        // The sender is shown, but plaintext message content is never exposed.
+                        preview = null,
+                        zapSats = 0L,
+                        targetUri = null,
+                        focusEventId = null,
+                        referencedEventId = null,
+                        dmPeerPubkey = target.peerPubkeyHex,
+                        dmConversationKey = target.groupConversationKey
+                    )
+                }
+                Nip17.GiftWrapUnwrapResult.DecryptionUnavailable -> NotificationPayload(
+                    eventId = event.id,
+                    kind = 1059,
+                    actorPubkey = null,
+                    timestamp = event.created_at,
+                    actionResId = R.string.notification_action_dm,
+                    preview = null,
+                    zapSats = 0L,
+                    targetUri = null,
+                    focusEventId = null,
+                    referencedEventId = null
+                )
+                Nip17.GiftWrapUnwrapResult.Invalid -> return@launch
+            }
+
+            withContext(Dispatchers.Main.immediate) {
+                if (!stopped && connectionGeneration == generation && config.userPubkey == activeUser) {
+                    showNotificationForActor(relayUrl, payload)
+                }
+            }
+        }
+    }
+
+    private suspend fun unwrapGiftWrapForNotification(
+        expectedUserPubkey: String,
+        event: NostrEvent
+    ): Nip17.GiftWrapUnwrapResult = withContext(Dispatchers.IO) {
+        try {
+            val keyRepository = KeyRepository(applicationContext)
+            if (keyRepository.getPubkeyHex() != expectedUserPubkey) {
+                return@withContext Nip17.GiftWrapUnwrapResult.DecryptionUnavailable
+            }
+
+            when (keyRepository.getSigningMode()) {
+                SigningMode.LOCAL -> {
+                    val keypair = keyRepository.getKeypair()
+                        ?: return@withContext Nip17.GiftWrapUnwrapResult.DecryptionUnavailable
+                    try {
+                        if (keypair.pubkey.toHex() != expectedUserPubkey) {
+                            Nip17.GiftWrapUnwrapResult.Invalid
+                        } else {
+                            Nip17.unwrapGiftWrap(keypair.privkey, event)?.let {
+                                Nip17.GiftWrapUnwrapResult.Success(it)
+                            } ?: Nip17.GiftWrapUnwrapResult.Invalid
+                        }
+                    } finally {
+                        keypair.privkey.fill(0)
+                    }
+                }
+                SigningMode.REMOTE -> {
+                    val signerPackage = keyRepository.getSignerPackage()
+                        ?.takeIf { it.isNotBlank() }
+                        ?: return@withContext Nip17.GiftWrapUnwrapResult.DecryptionUnavailable
+                    val signer = RemoteSigner(expectedUserPubkey, contentResolver, signerPackage)
+                    Nip17.unwrapGiftWrapWithDecrypt(event) { ciphertext, peerPubkey ->
+                        signer.nip44DecryptSilently(ciphertext, peerPubkey)
+                    }
+                }
+                SigningMode.READ_ONLY -> Nip17.GiftWrapUnwrapResult.DecryptionUnavailable
+            }
+        } catch (_: Exception) {
+            Nip17.GiftWrapUnwrapResult.DecryptionUnavailable
+        }
+    }
+
     private fun processNotificationEvent(relayUrl: String, event: NostrEvent) {
         val eventId = event.id
         val kind = event.kind
+        val pTagged = event.tags.any { it.size >= 2 && it[0] == "p" && it[1] == config.userPubkey }
+
+        if (kind == 1059) {
+            processGiftWrapNotification(relayUrl, event, pTagged)
+            return
+        }
         if (eventId.isBlank() || event.pubkey == config.userPubkey || !rememberEventId(eventId)) return
 
-        val pTagged = event.tags.any { it.size >= 2 && it[0] == "p" && it[1] == config.userPubkey }
         val bigPTagged = event.kind == Nip22.KIND_COMMENT &&
             event.tags.any { it.size >= 2 && it[0] == "P" && it[1] == config.userPubkey }
         val groupId = event.tags.firstOrNull { it.size >= 2 && it[0] == "h" }?.get(1).orEmpty()
@@ -655,7 +760,7 @@ class PostillaNotificationService : Service() {
                 } else null
             }
             9735 -> if (config.zaps && pTagged) R.string.notification_action_zap else null
-            4, 1059 -> if (config.directMessages && pTagged) R.string.notification_action_dm else null
+            4 -> if (config.directMessages && pTagged) R.string.notification_action_dm else null
             9 -> {
                 val configuredGroup = config.notifiedNip29Groups.any {
                     it.first == relayUrl && it.second == groupId
@@ -894,6 +999,12 @@ class PostillaNotificationService : Service() {
             }
             payload.referencedEventId?.let {
                 putExtra(MainActivity.EXTRA_NOTIFICATION_REFERENCED_EVENT_ID, it)
+            }
+            payload.dmPeerPubkey?.let {
+                putExtra(MainActivity.EXTRA_NOTIFICATION_DM_PEER_PUBKEY, it)
+            }
+            payload.dmConversationKey?.let {
+                putExtra(MainActivity.EXTRA_NOTIFICATION_DM_CONVERSATION_KEY, it)
             }
         }
         return PendingIntent.getActivity(

@@ -21,6 +21,12 @@ object Nip17 {
         val tags: List<List<String>>
     )
 
+    sealed interface GiftWrapUnwrapResult {
+        data class Success(val rumor: Rumor) : GiftWrapUnwrapResult
+        object DecryptionUnavailable : GiftWrapUnwrapResult
+        object Invalid : GiftWrapUnwrapResult
+    }
+
     /**
      * Create a gift-wrapped DM (kind 1059) from sender to recipient.
      * Implements the 3-layer NIP-17 scheme: rumor(14) -> seal(13) -> gift wrap(1059).
@@ -117,54 +123,100 @@ object Nip17 {
     }
 
     /**
-     * Unwrap a received gift wrap (kind 1059) to extract the inner rumor.
+     * Unwrap a received gift wrap (kind 1059) and verify every signed layer.
+     * The rumor is unsigned by design, so its claimed author and ID must match
+     * the authenticated seal author and the canonical Nostr event serialization.
      */
     fun unwrapGiftWrap(recipientPrivkey: ByteArray, giftWrap: NostrEvent): Rumor? {
-        if (giftWrap.kind != 1059) return null
+        if (giftWrap.kind != 1059 || !giftWrap.verifySignature()) return null
 
         return try {
-            // Decrypt gift wrap → seal JSON
             val throwawayPubkey = giftWrap.pubkey.hexToByteArray()
             val throwawayKey = Nip44.getConversationKey(recipientPrivkey, throwawayPubkey)
-            val sealJson = Nip44.decrypt(giftWrap.content, throwawayKey)
-
-            // Parse seal
-            val seal = NostrEvent.fromJson(sealJson)
-            if (seal.kind != 13) return null
-
-            // Decrypt seal → rumor JSON
-            val sealPubkey = seal.pubkey.hexToByteArray()
-            val sealKey = Nip44.getConversationKey(recipientPrivkey, sealPubkey)
-            val rumorJson = Nip44.decrypt(seal.content, sealKey)
-
-            // Parse rumor
-            val rumorObj = json.parseToJsonElement(rumorJson).jsonObject
-            val kind = rumorObj["kind"]?.jsonPrimitive?.content?.toIntOrNull()
-            if (kind != 14 && kind != 7 && kind != 15 && kind != 1 && kind != Stories.KIND_STORY_VIEW_RECEIPT) return null
-
-            val tags = rumorObj["tags"]?.jsonArray?.map { tagArr ->
-                tagArr.jsonArray.map { it.jsonPrimitive.content }
-            } ?: emptyList()
-            val rumorPubkey = rumorObj["pubkey"]?.jsonPrimitive?.content ?: seal.pubkey
-            val createdAt = rumorObj["created_at"]?.jsonPrimitive?.content?.toLongOrNull() ?: seal.created_at
-            val content = rumorObj["content"]?.jsonPrimitive?.content ?: ""
-            if (kind == Stories.KIND_STORY_VIEW_RECEIPT) {
-                val declaredId = rumorObj["id"]?.jsonPrimitive?.content ?: return null
-                if (!giftWrap.verifySignature() || !seal.verifySignature() ||
-                    rumorPubkey != seal.pubkey ||
-                    declaredId != NostrEvent.computeId(rumorPubkey, createdAt, kind, tags, content)) return null
+            val sealJson = try {
+                Nip44.decrypt(giftWrap.content, throwawayKey)
+            } finally {
+                throwawayKey.wipe()
             }
 
-            Rumor(
-                pubkey = rumorPubkey,
-                createdAt = createdAt,
-                kind = kind,
-                content = content,
-                tags = tags
-            )
+            val seal = runCatching { NostrEvent.fromJson(sealJson) }.getOrNull() ?: return null
+            if (!isValidSeal(seal)) return null
+
+            val sealKey = Nip44.getConversationKey(recipientPrivkey, seal.pubkey.hexToByteArray())
+            val rumorJson = try {
+                Nip44.decrypt(seal.content, sealKey)
+            } finally {
+                sealKey.wipe()
+            }
+            parseVerifiedRumor(seal, rumorJson)
         } catch (_: Exception) {
             null
         }
+    }
+
+    /**
+     * Unwrap through an asynchronous NIP-44 decrypt operation. Background
+     * services can pass a silent ContentResolver-only capability and avoid
+     * opening a signer activity while Android is in the background.
+     */
+    suspend fun unwrapGiftWrapWithDecrypt(
+        giftWrap: NostrEvent,
+        decrypt: suspend (ciphertext: String, peerPubkeyHex: String) -> String?
+    ): GiftWrapUnwrapResult {
+        if (giftWrap.kind != 1059 || !giftWrap.verifySignature()) {
+            return GiftWrapUnwrapResult.Invalid
+        }
+
+        val sealJson = try {
+            decrypt(giftWrap.content, giftWrap.pubkey)
+        } catch (_: Exception) {
+            null
+        } ?: return GiftWrapUnwrapResult.DecryptionUnavailable
+
+        val seal = runCatching { NostrEvent.fromJson(sealJson) }.getOrNull()
+            ?: return GiftWrapUnwrapResult.Invalid
+        if (!isValidSeal(seal)) return GiftWrapUnwrapResult.Invalid
+
+        val rumorJson = try {
+            decrypt(seal.content, seal.pubkey)
+        } catch (_: Exception) {
+            null
+        } ?: return GiftWrapUnwrapResult.DecryptionUnavailable
+
+        val rumor = parseVerifiedRumor(seal, rumorJson) ?: return GiftWrapUnwrapResult.Invalid
+        return GiftWrapUnwrapResult.Success(rumor)
+    }
+
+    private fun isValidSeal(seal: NostrEvent): Boolean =
+        seal.kind == 13 && seal.tags.isEmpty() && seal.verifySignature()
+
+    private fun parseVerifiedRumor(seal: NostrEvent, rumorJson: String): Rumor? {
+        val rumorObj = json.parseToJsonElement(rumorJson).jsonObject
+        val kind = rumorObj["kind"]?.jsonPrimitive?.content?.toIntOrNull() ?: return null
+        if (kind != 14 && kind != 7 && kind != 15 && kind != 1 &&
+            kind != Stories.KIND_STORY_VIEW_RECEIPT
+        ) return null
+
+        val declaredId = rumorObj["id"]?.jsonPrimitive?.content ?: return null
+        val rumorPubkey = rumorObj["pubkey"]?.jsonPrimitive?.content ?: return null
+        val createdAt = rumorObj["created_at"]?.jsonPrimitive?.content?.toLongOrNull() ?: return null
+        val tags = rumorObj["tags"]?.jsonArray?.map { tagArr ->
+            tagArr.jsonArray.map { it.jsonPrimitive.content }
+        } ?: return null
+        val content = rumorObj["content"]?.jsonPrimitive?.content ?: return null
+
+        if (rumorPubkey != seal.pubkey) return null
+        if (!rumorPubkey.matches(Regex("^[0-9a-f]{64}$"))) return null
+        if (!declaredId.matches(Regex("^[0-9a-f]{64}$"))) return null
+        if (declaredId != NostrEvent.computeId(rumorPubkey, createdAt, kind, tags, content)) return null
+
+        return Rumor(
+            pubkey = rumorPubkey,
+            createdAt = createdAt,
+            kind = kind,
+            content = content,
+            tags = tags
+        )
     }
 
     /**
@@ -257,52 +309,15 @@ object Nip17 {
     }
 
     /**
-     * Unwrap a received gift wrap using a NostrSigner (for remote signer support).
-     * Uses signer.nip44Decrypt for both decrypt layers.
+     * Unwrap a received gift wrap using a NostrSigner with the same integrity checks.
      */
-    suspend fun unwrapGiftWrapRemote(signer: NostrSigner, giftWrap: NostrEvent): Rumor? {
-        if (giftWrap.kind != 1059) return null
-
-        return try {
-            // Decrypt gift wrap → seal JSON
-            val sealJson = signer.nip44Decrypt(giftWrap.content, giftWrap.pubkey)
-
-            // Parse seal
-            val seal = NostrEvent.fromJson(sealJson)
-            if (seal.kind != 13) return null
-
-            // Decrypt seal → rumor JSON
-            val rumorJson = signer.nip44Decrypt(seal.content, seal.pubkey)
-
-            // Parse rumor
-            val rumorObj = json.parseToJsonElement(rumorJson).jsonObject
-            val kind = rumorObj["kind"]?.jsonPrimitive?.content?.toIntOrNull()
-            if (kind != 14 && kind != 7 && kind != 15 && kind != 1 && kind != Stories.KIND_STORY_VIEW_RECEIPT) return null
-
-            val tags = rumorObj["tags"]?.jsonArray?.map { tagArr ->
-                tagArr.jsonArray.map { it.jsonPrimitive.content }
-            } ?: emptyList()
-            val rumorPubkey = rumorObj["pubkey"]?.jsonPrimitive?.content ?: seal.pubkey
-            val createdAt = rumorObj["created_at"]?.jsonPrimitive?.content?.toLongOrNull() ?: seal.created_at
-            val content = rumorObj["content"]?.jsonPrimitive?.content ?: ""
-            if (kind == Stories.KIND_STORY_VIEW_RECEIPT) {
-                val declaredId = rumorObj["id"]?.jsonPrimitive?.content ?: return null
-                if (!giftWrap.verifySignature() || !seal.verifySignature() ||
-                    rumorPubkey != seal.pubkey ||
-                    declaredId != NostrEvent.computeId(rumorPubkey, createdAt, kind, tags, content)) return null
-            }
-
-            Rumor(
-                pubkey = rumorPubkey,
-                createdAt = createdAt,
-                kind = kind,
-                content = content,
-                tags = tags
-            )
-        } catch (_: Exception) {
-            null
+    suspend fun unwrapGiftWrapRemote(signer: NostrSigner, giftWrap: NostrEvent): Rumor? =
+        when (val result = unwrapGiftWrapWithDecrypt(giftWrap) { ciphertext, peerPubkey ->
+            signer.nip44Decrypt(ciphertext, peerPubkey)
+        }) {
+            is GiftWrapUnwrapResult.Success -> result.rumor
+            else -> null
         }
-    }
 
     /**
      * Compute the deterministic event ID for a rumor (kind 14), using the same

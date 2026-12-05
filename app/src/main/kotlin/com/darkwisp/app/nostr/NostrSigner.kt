@@ -132,6 +132,13 @@ class RemoteSigner(
             ?: nip44ViaIntent("nip44_decrypt", ciphertext, peerPubkeyHex)
     }
 
+    /**
+     * Silent NIP-44 decryption for background services. Returns null when the
+     * signer has not granted ContentResolver access; deliberately never opens UI.
+     */
+    suspend fun nip44DecryptSilently(ciphertext: String, peerPubkeyHex: String): String? =
+        tryContentResolver("NIP44_DECRYPT", ciphertext, peerPubkeyHex)
+
     override suspend fun nip04Encrypt(plaintext: String, peerPubkeyHex: String): String {
         return tryContentResolver("NIP04_ENCRYPT", plaintext, peerPubkeyHex)
             ?: nip44ViaIntent("nip04_encrypt", plaintext, peerPubkeyHex)
