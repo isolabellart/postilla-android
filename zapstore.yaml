@@ -16,14 +16,14 @@ description: |
 license: MIT
 website: https://github.com/isolabellart/postilla-android/releases/latest
 images:
-  - ./fastlane/metadata/android/en-US/images/phoneScreenshots/01.jpg
-  - ./fastlane/metadata/android/en-US/images/phoneScreenshots/02.jpg
-  - ./fastlane/metadata/android/en-US/images/phoneScreenshots/03.jpg
-  - ./fastlane/metadata/android/en-US/images/phoneScreenshots/04.jpg
-  - ./fastlane/metadata/android/en-US/images/phoneScreenshots/05.jpg
-  - ./fastlane/metadata/android/en-US/images/phoneScreenshots/06.jpg
-  - ./fastlane/metadata/android/en-US/images/phoneScreenshots/07.jpg
-  - ./fastlane/metadata/android/en-US/images/phoneScreenshots/08.jpg
+  - ./fastlane/metadata/android/en-US/images/zapstore/01-home-feed.jpg
+  - ./fastlane/metadata/android/en-US/images/zapstore/02-profile.jpg
+  - ./fastlane/metadata/android/en-US/images/zapstore/03-marketplace.jpg
+  - ./fastlane/metadata/android/en-US/images/zapstore/04-notifications.jpg
+  - ./fastlane/metadata/android/en-US/images/zapstore/05-chat.jpg
+  - ./fastlane/metadata/android/en-US/images/zapstore/06-wallet.jpg
+  - ./fastlane/metadata/android/en-US/images/zapstore/07-settings.jpg
+  - ./fastlane/metadata/android/en-US/images/zapstore/08-translations.jpg
 tags:
   - android
   - nostr
