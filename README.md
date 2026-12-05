@@ -1,4 +1,4 @@
-# Postilla
+# 🟠 Postilla
 
 <p align="center"><strong>A place for things worth sharing.</strong></p>
 
