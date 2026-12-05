@@ -22,14 +22,17 @@
 1. Create a verified backup branch at the approved staging commit.
 2. Create `release/postilla-vX.Y.Z` from that exact commit.
 3. Update `versionName` and `versionCode` in `app/build.gradle.kts` before the candidate is tested; never change application code or build inputs after staging approval.
-4. Confirm the release tag `vX.Y.Z` does not already exist.
-5. Dispatch `.github/workflows/postilla-release.yml` manually from the versioned release branch, with the exact new tag.
+4. Prepare `docs/releases/vX.Y.Z.md` with the actual English and Italian highlights, fixes and known limitations in that candidate. Do not copy generic notes from an earlier version.
+5. Confirm the release tag `vX.Y.Z` does not already exist.
+6. Dispatch `.github/workflows/postilla-release.yml` manually from the versioned release branch, with the exact new tag. The workflow refuses to build or publish when the version-specific notes file is missing.
 
-The workflow builds the signed production APK, verifies its package ID, version, version code and permanent signing fingerprint, then creates the stable GitHub Release with the asset named `Postilla-vX.Y.Z.apk`.
+The workflow first requires the matching `docs/releases/vX.Y.Z.md` file, then builds the signed production APK, verifies its package ID, version, version code and permanent signing fingerprint, and creates the stable GitHub Release with the asset named `Postilla-vX.Y.Z.apk`. The English and Italian notes are copied verbatim from that versioned file; the workflow appends the measured APK hash and signing details. GitHub Release creation uses the job-scoped `GITHUB_TOKEN` (`contents: write`); no long-lived release PAT is required. Before building, the workflow creates and removes a temporary Git ref to verify that the token has repository write permission; it stops without publishing if repository Actions settings do not allow this.
+
+After that job succeeds, the same Actions run invokes `zapstore-publish.yml` as a reusable workflow. This direct job dependency is the normal publication path; it does not depend on GitHub emitting a second `release` event. Stable releases continue to Zapstore automatically. Pre-releases do not.
 
 ## 4. Zapstore
 
-The dedicated `zapstore-publish.yml` workflow is separate from the Android release build. It is triggered by a published stable GitHub Release and also supports a manual dispatch with the exact tag.
+The dedicated `zapstore-publish.yml` workflow is reusable by the release pipeline and also supports a manual dispatch with the exact tag for recovery.
 
 Before publishing, it checks:
 - the GitHub Release is stable, not draft and not a pre-release;
@@ -43,7 +46,7 @@ Never run this workflow during reorganization, routine CI or staging validation.
 
 ## 5. Recovery
 
-If GitHub Release succeeds but Zapstore fails, do not rebuild the APK, move the tag or recreate the release. Inspect the diagnostics and, after confirming the exact release remains correct, rerun only the Zapstore workflow with that already-published tag. Its preflight is designed to avoid duplicate publication and downgrades.
+If GitHub Release succeeds but Zapstore fails, do not rebuild the APK, move the tag or recreate the release. Inspect the diagnostics and rerun only the Zapstore workflow manually with that already-published tag. Its preflight is designed to avoid duplicate publication and downgrades. The release and APK remain intact while Zapstore is repaired.
 
 ## 6. Recordkeeping
 
