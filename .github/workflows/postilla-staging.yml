@@ -149,11 +149,40 @@ jobs:
           echo "code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
           echo "Expected Postilla version: $VERSION_NAME ($VERSION_CODE)"
 
+      - name: Verify JVM native crypto runtime for unit tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon --no-build-cache --max-workers=2 \
+            app:dependencies --configuration stagingUnitTestRuntimeClasspath \
+            > "$RUNNER_TEMP/postilla-unit-test-dependencies.txt"
+          cat "$RUNNER_TEMP/postilla-unit-test-dependencies.txt" | grep -E 'secp256k1-kmp-jni-(jvm|android)' || true
+          grep -q 'secp256k1-kmp-jni-jvm' "$RUNNER_TEMP/postilla-unit-test-dependencies.txt" || {
+            echo "::error::JVM secp256k1 JNI runtime is missing from unit tests."
+            exit 1
+          }
+          if grep -q 'secp256k1-kmp-jni-android' "$RUNNER_TEMP/postilla-unit-test-dependencies.txt"; then
+            echo "::error::Android secp256k1 JNI runtime leaked into desktop unit tests."
+            exit 1
+          fi
+          echo "Unit-test crypto runtime is isolated to the desktop JVM."
+
       - name: Run staging unit tests
         run: |
           ./gradlew --no-daemon --no-build-cache --max-workers=2 \
             -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" \
             testStagingUnitTest --stacktrace
+
+      - name: Upload staging unit test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: postilla-staging-unit-test-reports
+          path: |
+            app/build/test-results/testStagingUnitTest/
+            app/build/reports/tests/testStagingUnitTest/
+          if-no-files-found: warn
+          retention-days: 14
 
       - name: Build signed staging APK
         run: |
