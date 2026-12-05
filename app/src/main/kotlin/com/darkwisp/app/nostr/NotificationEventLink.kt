@@ -35,7 +35,7 @@ object NotificationEventLink {
                     if (quote != null) {
                         noteTarget(quote[1], quote.getOrNull(2), relayUrl)
                     } else {
-                        noteTarget(event.id, relayUrl = relayUrl)
+                        noteTarget(event.id, fallbackRelay = relayUrl)
                     }
                 }
             }
@@ -51,9 +51,9 @@ object NotificationEventLink {
                         ?.takeIf { eventIdPattern.matches(it) }
                     val targetId = rootId ?: parentId
                     if (targetId != null && targetId != event.id) {
-                        noteTarget(targetId, relayUrl = relayUrl, focusEventId = event.id)
+                        noteTarget(targetId, fallbackRelay = relayUrl, focusEventId = event.id)
                     } else {
-                        noteTarget(event.id, relayUrl = relayUrl)
+                        noteTarget(event.id, fallbackRelay = relayUrl)
                     }
                 }
             }
@@ -61,10 +61,10 @@ object NotificationEventLink {
             6, 16, 7, 9735 -> {
                 val referenceSource = zapRequest ?: event
                 referenceTarget(referenceSource.tags, relayUrl)
-                    ?: noteTarget(event.id, relayUrl = relayUrl)
+                    ?: noteTarget(event.id, fallbackRelay = relayUrl)
             }
 
-            else -> noteTarget(event.id, relayUrl = relayUrl)
+            else -> noteTarget(event.id, fallbackRelay = relayUrl)
         }
     }
 
