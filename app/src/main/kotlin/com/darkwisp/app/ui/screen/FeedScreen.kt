@@ -255,7 +255,6 @@ fun FeedScreen(
     walletBalanceMsats: Long? = null,
     onWalletRefresh: () -> Unit = {},
     onCurationClick: ((String, String, List<String>) -> Unit)? = null,
-    onReplyStoryDm: ((String, String) -> Unit)? = null,
     onSendStoryDm: (suspend (String, String) -> Result<Unit>)? = null,
 ) {
     val feed by viewModel.feed.collectAsState()
@@ -1863,9 +1862,9 @@ fun FeedScreen(
                             author = authorPubkey.hexToByteArray()
                         )
                     }.getOrNull()
-                    val prefill = if (nevent != null) storyReplyPrefix.format(nevent) + "\n" + text else text
-                    viewingStoryAuthorPubkey = null
-                    onReplyStoryDm?.invoke(authorPubkey, prefill)
+                    val message = if (nevent != null) storyReplyPrefix.format(nevent) + "\n" + text else text
+                    onSendStoryDm?.invoke(authorPubkey, message)
+                        ?: Result.failure(IllegalStateException("NIP-17 story replies are unavailable"))
                 },
                 onZap = { storyEvent -> zapTargetEvent = storyEvent },
                 onOpenProfile = { pk ->
