@@ -47,6 +47,10 @@ class MainActivity : FragmentActivity() {
         private set
     var deepLinkReferencedEventId = mutableStateOf<String?>(null)
         private set
+    var deepLinkDmPeerPubkey = mutableStateOf<String?>(null)
+        private set
+    var deepLinkDmConversationKey = mutableStateOf<String?>(null)
+        private set
 
     companion object {
         const val EXTRA_NOTIFICATION_TARGET_URI =
@@ -55,6 +59,10 @@ class MainActivity : FragmentActivity() {
             "com.isolabellart.darkwispenhanced.extra.NOTIFICATION_FOCUS_EVENT_ID"
         const val EXTRA_NOTIFICATION_REFERENCED_EVENT_ID =
             "com.isolabellart.darkwispenhanced.extra.NOTIFICATION_REFERENCED_EVENT_ID"
+        const val EXTRA_NOTIFICATION_DM_PEER_PUBKEY =
+            "com.isolabellart.darkwispenhanced.extra.NOTIFICATION_DM_PEER_PUBKEY"
+        const val EXTRA_NOTIFICATION_DM_CONVERSATION_KEY =
+            "com.isolabellart.darkwispenhanced.extra.NOTIFICATION_DM_CONVERSATION_KEY"
     }
 
     override fun attachBaseContext(newBase: Context) {
@@ -72,6 +80,8 @@ class MainActivity : FragmentActivity() {
             ?: intent?.data?.toString()
         deepLinkFocusEventId.value = intent?.getStringExtra(EXTRA_NOTIFICATION_FOCUS_EVENT_ID)
         deepLinkReferencedEventId.value = intent?.getStringExtra(EXTRA_NOTIFICATION_REFERENCED_EVENT_ID)
+        deepLinkDmPeerPubkey.value = intent?.getStringExtra(EXTRA_NOTIFICATION_DM_PEER_PUBKEY)
+        deepLinkDmConversationKey.value = intent?.getStringExtra(EXTRA_NOTIFICATION_DM_CONVERSATION_KEY)
         setContent {
             val updateOffer by PostillaUpdateManager.availableUpdate.collectAsState()
             var updateDownloading by remember { mutableStateOf(false) }
@@ -175,10 +185,14 @@ class MainActivity : FragmentActivity() {
                         deepLinkUri = deepLinkUri.value,
                         deepLinkFocusEventId = deepLinkFocusEventId.value,
                         deepLinkReferencedEventId = deepLinkReferencedEventId.value,
+                        deepLinkDmPeerPubkey = deepLinkDmPeerPubkey.value,
+                        deepLinkDmConversationKey = deepLinkDmConversationKey.value,
                         onDeepLinkConsumed = {
                             deepLinkUri.value = null
                             deepLinkFocusEventId.value = null
                             deepLinkReferencedEventId.value = null
+                            deepLinkDmPeerPubkey.value = null
+                            deepLinkDmConversationKey.value = null
                         },
                         isDarkTheme = isDarkTheme,
                         onToggleTheme = {
@@ -209,5 +223,7 @@ class MainActivity : FragmentActivity() {
             ?: intent.data?.toString()
         deepLinkFocusEventId.value = intent.getStringExtra(EXTRA_NOTIFICATION_FOCUS_EVENT_ID)
         deepLinkReferencedEventId.value = intent.getStringExtra(EXTRA_NOTIFICATION_REFERENCED_EVENT_ID)
+        deepLinkDmPeerPubkey.value = intent.getStringExtra(EXTRA_NOTIFICATION_DM_PEER_PUBKEY)
+        deepLinkDmConversationKey.value = intent.getStringExtra(EXTRA_NOTIFICATION_DM_CONVERSATION_KEY)
     }
 }

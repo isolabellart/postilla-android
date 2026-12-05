@@ -297,6 +297,8 @@ fun WispNavHost(
     deepLinkUri: String? = null,
     deepLinkFocusEventId: String? = null,
     deepLinkReferencedEventId: String? = null,
+    deepLinkDmPeerPubkey: String? = null,
+    deepLinkDmConversationKey: String? = null,
     onDeepLinkConsumed: () -> Unit = {},
     isDarkTheme: Boolean = true,
     onToggleTheme: () -> Unit = {},
@@ -587,9 +589,38 @@ fun WispNavHost(
     var deepLinkRoute by remember(
         deepLinkUri,
         deepLinkFocusEventId,
-        deepLinkReferencedEventId
+        deepLinkReferencedEventId,
+        deepLinkDmPeerPubkey,
+        deepLinkDmConversationKey
     ) { mutableStateOf<String?>(null) }
-    LaunchedEffect(deepLinkUri, deepLinkFocusEventId, deepLinkReferencedEventId) {
+    LaunchedEffect(
+        deepLinkUri,
+        deepLinkFocusEventId,
+        deepLinkReferencedEventId,
+        deepLinkDmPeerPubkey,
+        deepLinkDmConversationKey
+    ) {
+        val dmPeer = deepLinkDmPeerPubkey
+            ?.lowercase()
+            ?.takeIf { it.matches(Regex("^[0-9a-f]{64}$")) }
+        if (dmPeer != null) {
+            deepLinkRoute = "dm/$dmPeer?protocol=nip17"
+            return@LaunchedEffect
+        }
+
+        val dmGroupParticipants = deepLinkDmConversationKey
+            ?.split(",")
+            ?.map { it.lowercase() }
+            ?.takeIf { participants ->
+                participants.size >= 3 &&
+                    participants.distinct().size == participants.size &&
+                    participants.all { it.matches(Regex("^[0-9a-f]{64}$")) }
+            }
+        if (dmGroupParticipants != null) {
+            deepLinkRoute = "dm/group/" + dmGroupParticipants.sorted().joinToString("~")
+            return@LaunchedEffect
+        }
+
         val uri = deepLinkUri
         if (uri == null) {
             deepLinkRoute = null
