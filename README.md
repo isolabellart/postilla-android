@@ -1,4 +1,4 @@
-# Postilla
+# 🟠 Postilla
 
 <p align="center"><strong>A place for things worth sharing.</strong></p>
 
@@ -43,47 +43,37 @@ Nostr support includes NIP-01, 02, 04, 05, 09, 10, 11, 13, 17, 18, 19, 23, 25, 3
 
 ## Screenshots
 
-These are original captures from Postilla's native Android application. The gallery scales them for display; each JPG is kept at its supplied full resolution. Select an image to open it at full size.
-
 <table align="center">
   <tr>
     <td align="center" width="50%">
-      <a href="docs/screenshots/readme/home.jpg"><img src="docs/screenshots/readme/home.jpg" alt="Postilla home feed in dark theme" width="240"></a><br>
-      <strong>Home · Dark</strong><br><sub>Home feed, Stories and the unified section navigation</sub>
+      <a href="docs/screenshots/readme/home.jpg"><img src="docs/screenshots/readme/home.jpg" alt="Postilla home feed" width="240"></a>
     </td>
     <td align="center" width="50%">
-      <a href="docs/screenshots/readme/marketplace.jpg"><img src="docs/screenshots/readme/marketplace.jpg" alt="Postilla NIP-99 Marketplace in dark theme" width="240"></a><br>
-      <strong>Marketplace · Dark</strong><br><sub>Browse NIP-99 listings and seller information</sub>
+      <a href="docs/screenshots/readme/profile-dark.jpg"><img src="docs/screenshots/readme/profile-dark.jpg" alt="Postilla profile" width="240"></a>
     </td>
   </tr>
   <tr>
     <td align="center" width="50%">
-      <a href="docs/screenshots/readme/chat.jpg"><img src="docs/screenshots/readme/chat.jpg" alt="Postilla private conversations in dark theme" width="240"></a><br>
-      <strong>Chat · Dark</strong><br><sub>Private and classic conversations</sub>
+      <a href="docs/screenshots/readme/marketplace.jpg"><img src="docs/screenshots/readme/marketplace.jpg" alt="Postilla Nostr Marketplace" width="240"></a>
     </td>
     <td align="center" width="50%">
-      <a href="docs/screenshots/readme/notifiche.jpg"><img src="docs/screenshots/readme/notifiche.jpg" alt="Postilla notifications in dark theme" width="240"></a><br>
-      <strong>Notifications · Dark</strong><br><sub>Activity, reactions and account notifications</sub>
+      <a href="docs/screenshots/readme/notifiche.jpg"><img src="docs/screenshots/readme/notifiche.jpg" alt="Postilla notifications" width="240"></a>
     </td>
   </tr>
   <tr>
     <td align="center" width="50%">
-      <a href="docs/screenshots/readme/wallet.jpg"><img src="docs/screenshots/readme/wallet.jpg" alt="Postilla Lightning wallet in dark theme" width="240"></a><br>
-      <strong>Wallet · Dark</strong><br><sub>Lightning balance, payments and transaction activity</sub>
+      <a href="docs/screenshots/readme/chat.jpg"><img src="docs/screenshots/readme/chat.jpg" alt="Postilla private chat" width="240"></a>
     </td>
     <td align="center" width="50%">
-      <a href="docs/screenshots/readme/profile-dark.jpg"><img src="docs/screenshots/readme/profile-dark.jpg" alt="Postilla profile in dark theme" width="240"></a><br>
-      <strong>Profile · Dark</strong><br><sub>Identity, posts and personal storefront</sub>
+      <a href="docs/screenshots/readme/wallet.jpg"><img src="docs/screenshots/readme/wallet.jpg" alt="Postilla Lightning wallet" width="240"></a>
     </td>
   </tr>
   <tr>
     <td align="center" width="50%">
-      <a href="docs/screenshots/readme/settings-dark.jpg"><img src="docs/screenshots/readme/settings-dark.jpg" alt="Postilla settings in dark theme" width="240"></a><br>
-      <strong>Settings · Dark</strong><br><sub>Interface, relays, privacy and app preferences</sub>
+      <a href="docs/screenshots/readme/settings-dark.jpg"><img src="docs/screenshots/readme/settings-dark.jpg" alt="Postilla settings" width="240"></a>
     </td>
     <td align="center" width="50%">
-      <a href="docs/screenshots/readme/translation-dark.jpg"><img src="docs/screenshots/readme/translation-dark.jpg" alt="Postilla translation settings in dark theme" width="240"></a><br>
-      <strong>Translations · Dark</strong><br><sub>On-device translation and language settings</sub>
+      <a href="docs/screenshots/readme/translation-dark.jpg"><img src="docs/screenshots/readme/translation-dark.jpg" alt="Postilla translations" width="240"></a>
     </td>
   </tr>
 </table>
