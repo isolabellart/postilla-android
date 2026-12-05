@@ -1133,10 +1133,6 @@ fun WispNavHost(
                 onDms = {
                     navController.navigate(Routes.DM_LIST)
                 },
-                onReplyStoryDm = { authorPubkey, prefill ->
-                    val encoded = android.net.Uri.encode(prefill)
-                    navController.navigate("dm/$authorPubkey?prefill=$encoded")
-                },
                 onSendStoryDm = { recipientPubkey, message ->
                     storyShareDmViewModel.sendOneOffNip17(
                         recipientPubkey = recipientPubkey,
@@ -3037,6 +3033,7 @@ fun WispNavHost(
                     }
                 }
             } else {
+                val storyReplyDmViewModel: DmConversationViewModel = viewModel()
                 val directGroup = remember(story) {
                     com.darkwisp.app.repo.StoryAuthorGroup(
                         pubkey = story.author,
@@ -3057,8 +3054,17 @@ fun WispNavHost(
                             eventId = storyId.hexToByteArray(),
                             author = authorPubkey.hexToByteArray()
                         )
-                        val prefill = "nostr:$nevent" + if (text.isBlank()) "" else "\n\n$text"
-                        navController.navigate("dm/$authorPubkey?prefill=${android.net.Uri.encode(prefill)}")
+                        val message = context.getString(R.string.story_reply_prefix, nevent) + "\n" + text
+                        storyReplyDmViewModel.sendOneOffNip17(
+                            recipientPubkey = authorPubkey,
+                            message = message,
+                            dmRepository = feedViewModel.dmRepo,
+                            relayListRepository = feedViewModel.relayListRepo,
+                            relayPool = feedViewModel.relayPool,
+                            powPreferences = feedViewModel.powPrefs,
+                            myPubkeyHex = feedViewModel.getUserPubkey(),
+                            signer = activeSigner
+                        )
                     },
                     onOpenProfile = { pubkey -> navController.navigate("profile/$pubkey") },
                     onOpenQuotedEvent = { targetId, relayHint ->
