@@ -159,6 +159,10 @@ jobs:
         if: steps.signing.outputs.ready == 'true'
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Download and verify Mozilla translation engine
+        if: steps.signing.outputs.ready == 'true'
+        run: ./gradlew --no-daemon --no-build-cache --max-workers=2 app:downloadFoxletAar
+
       - name: Decode release keystore
         if: steps.signing.outputs.ready == 'true'
         shell: bash
