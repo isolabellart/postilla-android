@@ -81,7 +81,8 @@ class PostillaNotificationService : Service() {
         val preview: String?,
         val zapSats: Long,
         val targetUri: String?,
-        val focusEventId: String?
+        val focusEventId: String?,
+        val referencedEventId: String?
     )
 
     private data class NotificationProfile(
@@ -686,7 +687,8 @@ class PostillaNotificationService : Service() {
             preview = previewSource.toNotificationPreview(),
             zapSats = zapRequest?.let(::zapAmountSats) ?: 0L,
             targetUri = target?.nostrUri,
-            focusEventId = target?.focusEventId
+            focusEventId = target?.focusEventId,
+            referencedEventId = target?.referencedEventId
         )
         showNotificationForActor(relayUrl, payload)
     }
@@ -889,6 +891,9 @@ class PostillaNotificationService : Service() {
             payload.targetUri?.let { putExtra(MainActivity.EXTRA_NOTIFICATION_TARGET_URI, it) }
             payload.focusEventId?.let {
                 putExtra(MainActivity.EXTRA_NOTIFICATION_FOCUS_EVENT_ID, it)
+            }
+            payload.referencedEventId?.let {
+                putExtra(MainActivity.EXTRA_NOTIFICATION_REFERENCED_EVENT_ID, it)
             }
         }
         return PendingIntent.getActivity(

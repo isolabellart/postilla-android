@@ -296,6 +296,7 @@ fun NostrUriData.toRoute(focusEventId: String? = null): String? = when (this) {
 fun WispNavHost(
     deepLinkUri: String? = null,
     deepLinkFocusEventId: String? = null,
+    deepLinkReferencedEventId: String? = null,
     onDeepLinkConsumed: () -> Unit = {},
     isDarkTheme: Boolean = true,
     onToggleTheme: () -> Unit = {},
@@ -581,9 +582,46 @@ fun WispNavHost(
     }
 
     // Resolve NIP-19 targets while preserving the optional reply that should be focused.
-    val deepLinkRoute = remember(deepLinkUri, deepLinkFocusEventId) {
-        val uri = deepLinkUri ?: return@remember null
-        Nip19.decodeNostrUri(uri)?.toRoute(deepLinkFocusEventId)
+    // Notification reactions also carry the referenced event id: fetch it first so
+    // reactions to Stories open the Story viewer instead of a normal thread.
+    var deepLinkRoute by remember(
+        deepLinkUri,
+        deepLinkFocusEventId,
+        deepLinkReferencedEventId
+    ) { mutableStateOf<String?>(null) }
+    LaunchedEffect(deepLinkUri, deepLinkFocusEventId, deepLinkReferencedEventId) {
+        val uri = deepLinkUri
+        if (uri == null) {
+            deepLinkRoute = null
+            return@LaunchedEffect
+        }
+        val target = Nip19.decodeNostrUri(uri)
+        if (target == null) {
+            deepLinkRoute = null
+            return@LaunchedEffect
+        }
+
+        val referencedId = deepLinkReferencedEventId
+            ?.lowercase()
+            ?.takeIf { it.matches(Regex("^[0-9a-f]{64}$")) }
+        val referencedEvent = if (referencedId != null) {
+            feedViewModel.eventRepo.getEvent(referencedId) ?: run {
+                val relayHints = (target as? NostrUriData.NoteRef)?.relays.orEmpty()
+                feedViewModel.eventRepo.requestQuotedEvent(referencedId, relayHints)
+                withTimeoutOrNull(12_000L) {
+                    feedViewModel.eventRepo.observeEvent(referencedId).first { it != null }
+                }
+            }
+        } else null
+
+        deepLinkRoute = if (
+            referencedId != null &&
+            referencedEvent?.let { com.darkwisp.app.nostr.Stories.isStoryEvent(it) } == true
+        ) {
+            "story_view/${android.net.Uri.encode(referencedId)}"
+        } else {
+            target.toRoute(deepLinkFocusEventId)
+        }
     }
 
     val navBackStackEntry by navController.currentBackStackEntryAsState()

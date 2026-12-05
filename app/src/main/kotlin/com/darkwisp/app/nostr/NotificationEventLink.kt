@@ -8,7 +8,8 @@ package com.darkwisp.app.nostr
  */
 data class NotificationEventTarget(
     val nostrUri: String,
-    val focusEventId: String? = null
+    val focusEventId: String? = null,
+    val referencedEventId: String? = null
 )
 
 /** Resolve social notification events to a safe NIP-19 destination. */
@@ -83,7 +84,10 @@ object NotificationEventLink {
             it.size >= 2 && it[0] in setOf("e", "E") &&
                 it.getOrNull(3) != "mention" && eventIdPattern.matches(it[1])
         }
-        return eventTag?.let { noteTarget(it[1], it.getOrNull(2), relayUrl) }
+        return eventTag?.let { tag ->
+            noteTarget(tag[1], tag.getOrNull(2), relayUrl)
+                ?.copy(referencedEventId = tag[1])
+        }
     }
 
     private fun addressTarget(

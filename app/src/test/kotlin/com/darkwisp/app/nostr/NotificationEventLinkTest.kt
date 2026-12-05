@@ -106,6 +106,7 @@ class NotificationEventLinkTest {
             assertNotNull("kind=$kind", target)
             val decoded = Nip19.decodeNostrUri(target!!.nostrUri) as NostrUriData.NoteRef
             assertEquals("kind=$kind", referencedId, decoded.eventId)
+            assertEquals("kind=$kind", referencedId, target.referencedEventId)
         }
     }
 
@@ -124,6 +125,7 @@ class NotificationEventLinkTest {
         assertEquals(30402, decoded.kind)
         assertEquals(author, decoded.author)
         assertEquals("painting", decoded.dTag)
+        assertNull(target.referencedEventId)
     }
 
     @Test

@@ -32,10 +32,10 @@ android {
         applicationId = baseApplicationId
         minSdk = 26
         targetSdk = 35
-        // Postilla 2.0.14: richer native Android notifications with Nostr event deep links.
+        // Postilla 2.0.15: story-aware notification links and profile ranking cleanup.
         // Staging preview validation only; this does not publish a release.
-        versionCode = 214
-        versionName = "2.0.14"
+        versionCode = 215
+        versionName = "2.0.15"
         resValue("string", "app_name", "Postilla")
 
         ndk {

@@ -45,12 +45,16 @@ class MainActivity : FragmentActivity() {
         private set
     var deepLinkFocusEventId = mutableStateOf<String?>(null)
         private set
+    var deepLinkReferencedEventId = mutableStateOf<String?>(null)
+        private set
 
     companion object {
         const val EXTRA_NOTIFICATION_TARGET_URI =
             "com.isolabellart.darkwispenhanced.extra.NOTIFICATION_TARGET_URI"
         const val EXTRA_NOTIFICATION_FOCUS_EVENT_ID =
             "com.isolabellart.darkwispenhanced.extra.NOTIFICATION_FOCUS_EVENT_ID"
+        const val EXTRA_NOTIFICATION_REFERENCED_EVENT_ID =
+            "com.isolabellart.darkwispenhanced.extra.NOTIFICATION_REFERENCED_EVENT_ID"
     }
 
     override fun attachBaseContext(newBase: Context) {
@@ -67,6 +71,7 @@ class MainActivity : FragmentActivity() {
         deepLinkUri.value = intent?.getStringExtra(EXTRA_NOTIFICATION_TARGET_URI)
             ?: intent?.data?.toString()
         deepLinkFocusEventId.value = intent?.getStringExtra(EXTRA_NOTIFICATION_FOCUS_EVENT_ID)
+        deepLinkReferencedEventId.value = intent?.getStringExtra(EXTRA_NOTIFICATION_REFERENCED_EVENT_ID)
         setContent {
             val updateOffer by PostillaUpdateManager.availableUpdate.collectAsState()
             var updateDownloading by remember { mutableStateOf(false) }
@@ -169,9 +174,11 @@ class MainActivity : FragmentActivity() {
                             WispNavHost(
                         deepLinkUri = deepLinkUri.value,
                         deepLinkFocusEventId = deepLinkFocusEventId.value,
+                        deepLinkReferencedEventId = deepLinkReferencedEventId.value,
                         onDeepLinkConsumed = {
                             deepLinkUri.value = null
                             deepLinkFocusEventId.value = null
+                            deepLinkReferencedEventId.value = null
                         },
                         isDarkTheme = isDarkTheme,
                         onToggleTheme = {
@@ -201,5 +208,6 @@ class MainActivity : FragmentActivity() {
         deepLinkUri.value = intent.getStringExtra(EXTRA_NOTIFICATION_TARGET_URI)
             ?: intent.data?.toString()
         deepLinkFocusEventId.value = intent.getStringExtra(EXTRA_NOTIFICATION_FOCUS_EVENT_ID)
+        deepLinkReferencedEventId.value = intent.getStringExtra(EXTRA_NOTIFICATION_REFERENCED_EVENT_ID)
     }
 }

@@ -134,7 +134,6 @@ import com.darkwisp.app.ui.component.ProfileQrSheet
 import com.darkwisp.app.ui.component.ProfilePicture
 import com.darkwisp.app.ui.component.RichContent
 import com.darkwisp.app.ui.component.ZapDialog
-import com.darkwisp.app.viewmodel.ProfileSortMode
 import com.darkwisp.app.viewmodel.UserProfileViewModel
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -519,12 +518,6 @@ fun UserProfileScreen(
         )
     }
 
-    val notesSortMode by viewModel.notesSortMode.collectAsState()
-    val repliesSortMode by viewModel.repliesSortMode.collectAsState()
-    val sortedNotes by viewModel.sortedNotes.collectAsState()
-    val sortedNotesLoading by viewModel.sortedNotesLoading.collectAsState()
-    val sortedReplies by viewModel.sortedReplies.collectAsState()
-    val sortedRepliesLoading by viewModel.sortedRepliesLoading.collectAsState()
     val followers by viewModel.followers.collectAsState()
     val followersLoading by viewModel.followersLoading.collectAsState()
     val groups by viewModel.groups.collectAsState()
@@ -533,7 +526,6 @@ fun UserProfileScreen(
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     val swipeHapticView = LocalView.current
     var galleryFilter by rememberSaveable { mutableIntStateOf(0) }
-    var showSortDropdown by remember { mutableStateOf(false) }
 
     if (selectedTab == 5) {
         LaunchedEffect(Unit) { viewModel.loadFollowers() }
@@ -626,8 +618,6 @@ fun UserProfileScreen(
         profileWasPausedForNote,
         pendingOpenedNoteId,
         rootNotes,
-        sortedNotes,
-        notesSortMode,
         pinnedIds
     ) {
         val eventId = pendingOpenedNoteId ?: return@LaunchedEffect
@@ -645,8 +635,7 @@ fun UserProfileScreen(
                 val pinnedIndex = pinnedEventsForRestore.indexOfFirst { it.id == eventId }
                 if (pinnedIndex >= 0) 4 + pinnedIndex else pendingOpenedNoteIndex
             } else {
-                val displayedNotes = if (notesSortMode == ProfileSortMode.RECENCY) rootNotes else sortedNotes
-                val noteIndex = displayedNotes.indexOfFirst { it.id == eventId }
+                val noteIndex = rootNotes.indexOfFirst { it.id == eventId }
                 if (noteIndex >= 0) {
                     val pinnedPrefix = if (pinnedEventsForRestore.isNotEmpty()) 1 + pinnedEventsForRestore.size else 0
                     3 + pinnedPrefix + noteIndex
@@ -791,7 +780,7 @@ fun UserProfileScreen(
             // Reposting an old note moves its row to the top of this profile.
             // Remember the numeric viewport position so the row being moved does
             // not drag the user's scroll position along with it.
-            if (isOwnProfile && selectedTab == 0 && notesSortMode == ProfileSortMode.RECENCY) {
+            if (isOwnProfile && selectedTab == 0) {
                 pendingRepostScrollRestore = Triple(
                     repostedEvent.id,
                     listState.firstVisibleItemIndex,
@@ -800,11 +789,10 @@ fun UserProfileScreen(
             }
             onRepost(repostedEvent)
         }
-        LaunchedEffect(rootNotes, pendingRepostScrollRestore, selectedTab, notesSortMode) {
+        LaunchedEffect(rootNotes, pendingRepostScrollRestore, selectedTab) {
             val pending = pendingRepostScrollRestore ?: return@LaunchedEffect
             if (isOwnProfile &&
                 selectedTab == 0 &&
-                notesSortMode == ProfileSortMode.RECENCY &&
                 rootNotes.firstOrNull()?.id == pending.first
             ) {
                 withFrameNanos { }
@@ -903,56 +891,7 @@ fun UserProfileScreen(
                 }
             }
 
-            if (selectedTab == 0 || selectedTab == 1) {
-                item {
-                    val currentSortMode = if (selectedTab == 0) notesSortMode else repliesSortMode
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(MaterialTheme.colorScheme.background)
-                            .padding(vertical = 6.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Box {
-                            Surface(
-                                onClick = { showSortDropdown = true },
-                                shape = RoundedCornerShape(20.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(stringResource(currentSortMode.labelResId), style = MaterialTheme.typography.labelLarge)
-                                    Spacer(Modifier.width(2.dp))
-                                    Icon(Icons.Default.ArrowDropDown, contentDescription = stringResource(R.string.postilla_profile_sort), modifier = Modifier.size(16.dp))
-                                }
-                            }
-                            DropdownMenu(
-                                expanded = showSortDropdown,
-                                onDismissRequest = { showSortDropdown = false }
-                            ) {
-                                ProfileSortMode.entries.forEach { mode ->
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(mode.labelResId)) },
-                                        leadingIcon = { Icon(Icons.Default.ArrowDropDown, contentDescription = null) },
-                                        onClick = {
-                                            showSortDropdown = false
-                                            if (selectedTab == 0) viewModel.setNotesSortMode(mode)
-                                            else viewModel.setRepliesSortMode(mode)
-                                        },
-                                        trailingIcon = if (currentSortMode == mode) {{
-                                            Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-                                        }} else null
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            when (selectedTab) {
+sort dropdown            when (selectedTab) {
                 0 -> if (isBlocked && !blockedContentRevealed) {
                     item { BlockedContentOverlay(onReveal = { blockedContentRevealed = true }) }
                 } else {
@@ -1027,16 +966,8 @@ fun UserProfileScreen(
                         }
                     }
 
-                    val displayNotes = if (notesSortMode == ProfileSortMode.RECENCY) rootNotes else sortedNotes
-                    if (notesSortMode != ProfileSortMode.RECENCY && sortedNotes.isEmpty() && sortedNotesLoading) {
-                        item {
-                            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth().padding(32.dp)) {
-                                CircularProgressIndicator()
-                            }
-                        }
-                    } else if (notesSortMode != ProfileSortMode.RECENCY && sortedNotes.isEmpty() && !sortedNotesLoading) {
-                        item { FeedCrawlingMessage() }
-                    } else if (displayNotes.isEmpty() && pinnedEvents.isEmpty()) {
+                    val displayNotes = rootNotes
+                    if (displayNotes.isEmpty() && pinnedEvents.isEmpty()) {
                         item { EmptyTabContent(stringResource(R.string.profile_no_notes)) }
                     } else {
                         items(items = displayNotes, key = { it.id }) { event ->
@@ -1199,7 +1130,7 @@ fun UserProfileScreen(
                                 )
                             }
                         }
-                        if (rootNotes.isNotEmpty() && notesSortMode == ProfileSortMode.RECENCY) {
+                        if (rootNotes.isNotEmpty()) {
                             item {
                                 LoadMoreButton(onClick = { viewModel.loadMoreNotes() })
                             }
@@ -1309,16 +1240,8 @@ fun UserProfileScreen(
                 1 -> if (isBlocked && !blockedContentRevealed) {
                     item { BlockedContentOverlay(onReveal = { blockedContentRevealed = true }) }
                 } else {
-                    val displayReplies = if (repliesSortMode == ProfileSortMode.RECENCY) replies else sortedReplies
-                    if (repliesSortMode != ProfileSortMode.RECENCY && sortedReplies.isEmpty() && sortedRepliesLoading) {
-                        item {
-                            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth().padding(32.dp)) {
-                                CircularProgressIndicator()
-                            }
-                        }
-                    } else if (repliesSortMode != ProfileSortMode.RECENCY && sortedReplies.isEmpty() && !sortedRepliesLoading) {
-                        item { FeedCrawlingMessage() }
-                    } else if (displayReplies.isEmpty()) {
+                    val displayReplies = replies
+                    if (displayReplies.isEmpty()) {
                         item { EmptyTabContent(stringResource(R.string.profile_no_replies)) }
                     } else {
                         items(items = displayReplies, key = { it.id }) { event ->
@@ -1416,10 +1339,8 @@ fun UserProfileScreen(
                                 noteActions = invoiceNoteActions
                             )
                         }
-                        if (repliesSortMode == ProfileSortMode.RECENCY) {
-                            item {
-                                LoadMoreButton(onClick = { viewModel.loadMoreReplies() })
-                            }
+                        item {
+                            LoadMoreButton(onClick = { viewModel.loadMoreReplies() })
                         }
                     }
                 }
