@@ -891,7 +891,7 @@ fun UserProfileScreen(
                 }
             }
 
-sort dropdown            when (selectedTab) {
+            when (selectedTab) {
                 0 -> if (isBlocked && !blockedContentRevealed) {
                     item { BlockedContentOverlay(onReveal = { blockedContentRevealed = true }) }
                 } else {

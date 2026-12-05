@@ -770,7 +770,7 @@ class UserProfileViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-sort setters    fun loadFollowers() {
+    fun loadFollowers() {
         val pool = relayPoolRef ?: return
         if (_followersLoading.value && _followers.value.isNotEmpty()) return
         profileFollowersJob?.cancel()
