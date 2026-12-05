@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -43,6 +44,7 @@ import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -71,6 +73,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -106,7 +111,7 @@ fun StoryViewerDialog(
     eventRepo: EventRepository,
     onMarkSeen: (String) -> Unit,
     onReact: (NostrEvent, String) -> Unit,
-    onQuickReply: (authorPubkey: String, storyId: String, text: String) -> Unit,
+    onQuickReply: suspend (authorPubkey: String, storyId: String, text: String) -> Result<Unit>,
     onZap: ((NostrEvent) -> Unit)? = null,
     onOpenProfile: (String) -> Unit,
     onOpenQuotedEvent: (eventId: String, relayHint: String?) -> Unit,
@@ -147,9 +152,18 @@ fun StoryViewerDialog(
     var revealSensitive by remember(story.id) { mutableStateOf(story.contentWarning == null) }
     var manualMediaApproved by remember(story.id) { mutableStateOf(false) }
     var replyDraft by remember(story.id) { mutableStateOf("") }
+    var replyComposerFocused by remember(story.id) { mutableStateOf(false) }
+    var sendingReply by remember(story.id) { mutableStateOf(false) }
+    var replyError by remember(story.id) { mutableStateOf<String?>(null) }
+    var replySent by remember(story.id) { mutableStateOf(false) }
     var floatingEmoji by remember { mutableStateOf<String?>(null) }
     val floatOffset = remember { Animatable(0f) }
     var confirmDelete by remember { mutableStateOf(false) }
+    val replyComposerActive = replyComposerFocused || replyDraft.isNotBlank() || sendingReply
+    val playbackPaused = paused || replyComposerActive || confirmDelete
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val replyFailedText = stringResource(R.string.story_share_delivery_unconfirmed)
     var showStoryViewers by remember(story.id) { mutableStateOf(false) }
     var mediaReady by remember(story.id) { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
@@ -213,24 +227,26 @@ fun StoryViewerDialog(
 
     // Send only after media is actually available and remains visible briefly.
     // Sensitive media, paused playback and the owner's own Stories are excluded.
-    LaunchedEffect(story.id, paused, revealSensitive, canLoadMedia, mediaReady, currentUserPubkey) {
-        if (!isOwn && !paused && revealSensitive && canLoadMedia && mediaReady) {
+    LaunchedEffect(story.id, playbackPaused, revealSensitive, canLoadMedia, mediaReady, currentUserPubkey) {
+        if (!isOwn && !playbackPaused && revealSensitive && canLoadMedia && mediaReady) {
             delay(1_200L)
-            eventRepo.storyRepo?.reportStoryViewed(story)
+            if (!playbackPaused) eventRepo.storyRepo?.reportStoryViewed(story)
         }
     }
 
-    // Photo playback timer; video progress is driven by ExoPlayer
-    LaunchedEffect(story.id, paused, revealSensitive, canLoadMedia, story.media.isVideo) {
+    // Pause story playback for the whole reply flow, including typing and relay confirmation.
+    // Photo playback resumes from the same progress position only after the reply is sent
+    // (or the draft is cleared and the composer loses focus).
+    LaunchedEffect(story.id, playbackPaused, revealSensitive, canLoadMedia, story.media.isVideo) {
         if (story.media.isVideo || !revealSensitive || !canLoadMedia) return@LaunchedEffect
         val tickMs = 50L
-        while (progress < 1f) {
+        while (progress < 1f && !playbackPaused && !confirmDelete) {
             delay(tickMs)
-            if (!paused && !confirmDelete) {
+            if (!playbackPaused && !confirmDelete) {
                 progress = (progress + tickMs.toFloat() / PHOTO_STORY_DURATION_MS).coerceAtMost(1f)
             }
         }
-        advanceNext()
+        if (progress >= 1f && !playbackPaused && !confirmDelete) advanceNext()
     }
 
     LaunchedEffect(floatingEmoji) {
@@ -251,21 +267,28 @@ fun StoryViewerDialog(
                 .background(Color.Black)
                 .statusBarsPadding()
                 .navigationBarsPadding()
+                .imePadding()
         ) {
             // Media surface with tap-left / tap-right / hold-to-pause
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
-                    .pointerInput(story.id) {
+                    .pointerInput(story.id, replyComposerActive) {
                         detectTapGestures(
                             onPress = {
-                                paused = true
-                                tryAwaitRelease()
-                                paused = false
+                                if (!replyComposerActive) {
+                                    paused = true
+                                    tryAwaitRelease()
+                                    paused = false
+                                } else {
+                                    tryAwaitRelease()
+                                }
                             },
                             onTap = { offset ->
-                                if (offset.x < size.width * 0.30f) stepPrevious()
-                                else advanceNext()
+                                if (!replyComposerActive) {
+                                    if (offset.x < size.width * 0.30f) stepPrevious()
+                                    else advanceNext()
+                                }
                             }
                         )
                     },
@@ -312,9 +335,9 @@ fun StoryViewerDialog(
                         if (story.media.isVideo) {
                             StoryVideoLayer(
                                 url = story.media.url,
-                                paused = paused || confirmDelete,
-                                onProgress = { progress = it },
-                                onEnded = { advanceNext() },
+                                paused = playbackPaused,
+                                onProgress = { if (!playbackPaused) progress = it },
+                                onEnded = { if (!playbackPaused) advanceNext() },
                                 onAspect = { loadedAspect = it },
                                 onReady = { mediaReady = true }
                             )
@@ -369,7 +392,7 @@ fun StoryViewerDialog(
 
             // Top chrome (fades out gently while holding finger down)
             AnimatedVisibility(
-                visible = !paused,
+                visible = !paused || replyComposerActive,
                 enter = fadeIn(tween(150)),
                 exit = fadeOut(tween(150)),
                 modifier = Modifier.align(Alignment.TopCenter)
@@ -549,6 +572,22 @@ fun StoryViewerDialog(
                     deleteError?.let { err ->
                         Text(err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
                     }
+                    replyError?.let { err ->
+                        Text(
+                            text = err,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (replySent) {
+                        Text(
+                            text = stringResource(R.string.story_reply_sent),
+                            color = Color.White.copy(alpha = 0.85f),
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
 
                     if (currentUserPubkey != null) {
                         Row(
@@ -593,11 +632,23 @@ fun StoryViewerDialog(
                             if (!isOwn) {
                                 OutlinedTextField(
                                     value = replyDraft,
-                                    onValueChange = { if (!NsecPasteGuard.blockIfNsec(replyDraft, it)) replyDraft = it },
+                                    onValueChange = {
+                                        if (!NsecPasteGuard.blockIfNsec(replyDraft, it)) replyDraft = it
+                                        replyError = null
+                                        replySent = false
+                                    },
                                     placeholder = {
                                         Text(stringResource(R.string.story_reply_hint), color = Color.White.copy(alpha = 0.6f), maxLines = 1)
                                     },
                                     singleLine = true,
+                                    enabled = !sendingReply,
+                                    modifier = Modifier.weight(1f).onFocusChanged { state ->
+                                        replyComposerFocused = state.isFocused
+                                        if (state.isFocused) {
+                                            replyError = null
+                                            replySent = false
+                                        }
+                                    },
                                     colors = OutlinedTextFieldDefaults.colors(
                                         focusedTextColor = Color.White,
                                         unfocusedTextColor = Color.White,
@@ -605,13 +656,40 @@ fun StoryViewerDialog(
                                         unfocusedBorderColor = Color.White.copy(alpha = 0.35f)
                                     ),
                                     trailingIcon = {
-                                        if (replyDraft.isNotBlank()) {
+                                        if (sendingReply) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(18.dp),
+                                                color = Color.White,
+                                                strokeWidth = 2.dp
+                                            )
+                                        } else if (replyDraft.isNotBlank()) {
                                             IconButton(onClick = {
                                                 val msg = replyDraft.trim()
-                                                replyDraft = ""
-                                                onDismiss()
-                                                onQuickReply(currentGroup.pubkey, story.id, msg)
-                                            }) {
+                                                if (msg.isNotEmpty() && !sendingReply) {
+                                                    scope.launch {
+                                                        sendingReply = true
+                                                        replyError = null
+                                                        replySent = false
+                                                        val result = try {
+                                                            onQuickReply(currentGroup.pubkey, story.id, msg)
+                                                        } catch (error: kotlinx.coroutines.CancellationException) {
+                                                            throw error
+                                                        } catch (error: Exception) {
+                                                            Result.failure(error)
+                                                        }
+                                                        val failure = result.exceptionOrNull()
+                                                        if (failure == null) {
+                                                            replyDraft = ""
+                                                            replySent = true
+                                                            focusManager.clearFocus(force = true)
+                                                            keyboardController?.hide()
+                                                        } else {
+                                                            replyError = failure.message?.takeIf { it.isNotBlank() } ?: replyFailedText
+                                                        }
+                                                        sendingReply = false
+                                                    }
+                                                }
+                                            }, enabled = !sendingReply) {
                                                 Icon(
                                                     Icons.AutoMirrored.Filled.Send,
                                                     contentDescription = stringResource(R.string.story_send_dm),
@@ -619,8 +697,7 @@ fun StoryViewerDialog(
                                                 )
                                             }
                                         }
-                                    },
-                                    modifier = Modifier.weight(1f)
+                                    }
                                 )
                             }
                         }
