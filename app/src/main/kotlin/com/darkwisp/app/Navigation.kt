@@ -2141,9 +2141,17 @@ fun WispNavHost(
                 onShareAsStory = { event -> profileStoryShareEvent = event },
                 storyRepo = feedViewModel.storyRepo,
                 onReactStory = { storyEvent, emoji -> feedViewModel.toggleReaction(storyEvent, emoji) },
-                onQuickReplyStory = { authorPubkey, prefill ->
-                    val encoded = android.net.Uri.encode(prefill)
-                    navController.navigate("dm/$authorPubkey?prefill=$encoded")
+                onQuickReplyStory = { authorPubkey, message ->
+                    profileStoryDmViewModel.sendOneOffNip17(
+                        recipientPubkey = authorPubkey,
+                        message = message,
+                        dmRepository = feedViewModel.dmRepo,
+                        relayListRepository = feedViewModel.relayListRepo,
+                        relayPool = feedViewModel.relayPool,
+                        powPreferences = feedViewModel.powPrefs,
+                        myPubkeyHex = feedViewModel.getUserPubkey(),
+                        signer = activeSigner
+                    )
                 },
                 onDeleteStory = { storyId -> feedViewModel.deleteStoryNow(storyId) },
                 onToggleKeepStory = { storyId, keep -> feedViewModel.setStoryKeepOverride(storyId, keep) },
