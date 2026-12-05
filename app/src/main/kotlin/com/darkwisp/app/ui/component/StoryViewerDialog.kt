@@ -163,7 +163,7 @@ fun StoryViewerDialog(
     val playbackPaused = paused || replyComposerActive || confirmDelete
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
-    val replyFailedText = stringResource(R.string.story_share_delivery_unconfirmed)
+    val replyFailedText = stringResource(R.string.story_reply_delivery_unconfirmed)
     var showStoryViewers by remember(story.id) { mutableStateOf(false) }
     var mediaReady by remember(story.id) { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
