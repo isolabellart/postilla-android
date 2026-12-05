@@ -25,6 +25,9 @@ class KeyedObservationTest {
         val seen = CopyOnWriteArrayList<Int>()
         val job = launch(Dispatchers.Default) { obs.observe("a").toList(seen) }
         awaitCollector(obs, "a")
+        // Registration only confirms that the channel exists; wait until the
+        // collector has consumed its initial snapshot before publishing again.
+        withTimeout(2_000) { while (seen.isEmpty()) delay(10) }
         assertTrue(obs.hasCollectors("a"))
         synchronized(lock) { store["a"] = 7 }
         obs.publish("a")
@@ -64,6 +67,12 @@ class KeyedObservationTest {
         )
         awaitCollector(obs, "a")
         awaitCollector(obs, "b")
+        // Both collectors must have consumed their initial snapshots. Merely
+        // registering their channels is not enough because they are dispatched
+        // on Default and a conflated channel can replace an unread initial value.
+        withTimeout(2_000) {
+            while (seenA.isEmpty() || seenB.isEmpty()) delay(10)
+        }
         synchronized(lock) { store["b"] = 5 }
         obs.publish("b")
         withTimeout(2_000) { while (seenB.size < 2) delay(10) }
