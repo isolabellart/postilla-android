@@ -46,34 +46,34 @@ Nostr support includes NIP-01, 02, 04, 05, 09, 10, 11, 13, 17, 18, 19, 22, 23, 2
 <table align="center">
   <tr>
     <td align="center" width="50%">
-      <a href="fastlane/metadata/android/en-US/images/zapstore/01-home-feed.jpg"><img src="fastlane/metadata/android/en-US/images/zapstore/01-home-feed.jpg" alt="Postilla home feed" width="240"></a>
+      <a href="docs/screenshots/readme/home.jpg"><img src="docs/screenshots/readme/home.jpg" alt="Postilla home feed" width="240"></a>
     </td>
     <td align="center" width="50%">
-      <a href="fastlane/metadata/android/en-US/images/zapstore/02-profile.jpg"><img src="fastlane/metadata/android/en-US/images/zapstore/02-profile.jpg" alt="Postilla profile" width="240"></a>
-    </td>
-  </tr>
-  <tr>
-    <td align="center" width="50%">
-      <a href="fastlane/metadata/android/en-US/images/zapstore/03-marketplace.jpg"><img src="fastlane/metadata/android/en-US/images/zapstore/03-marketplace.jpg" alt="Postilla Nostr Marketplace" width="240"></a>
-    </td>
-    <td align="center" width="50%">
-      <a href="fastlane/metadata/android/en-US/images/zapstore/04-notifications.jpg"><img src="fastlane/metadata/android/en-US/images/zapstore/04-notifications.jpg" alt="Postilla notifications" width="240"></a>
+      <a href="docs/screenshots/readme/profile-dark.jpg"><img src="docs/screenshots/readme/profile-dark.jpg" alt="Postilla profile" width="240"></a>
     </td>
   </tr>
   <tr>
     <td align="center" width="50%">
-      <a href="fastlane/metadata/android/en-US/images/zapstore/05-chat.jpg"><img src="fastlane/metadata/android/en-US/images/zapstore/05-chat.jpg" alt="Postilla private chat" width="240"></a>
+      <a href="docs/screenshots/readme/marketplace.jpg"><img src="docs/screenshots/readme/marketplace.jpg" alt="Postilla Nostr Marketplace" width="240"></a>
     </td>
     <td align="center" width="50%">
-      <a href="fastlane/metadata/android/en-US/images/zapstore/06-wallet.jpg"><img src="fastlane/metadata/android/en-US/images/zapstore/06-wallet.jpg" alt="Postilla Lightning wallet" width="240"></a>
+      <a href="docs/screenshots/readme/notifiche.jpg"><img src="docs/screenshots/readme/notifiche.jpg" alt="Postilla notifications" width="240"></a>
     </td>
   </tr>
   <tr>
     <td align="center" width="50%">
-      <a href="fastlane/metadata/android/en-US/images/zapstore/07-settings.jpg"><img src="fastlane/metadata/android/en-US/images/zapstore/07-settings.jpg" alt="Postilla settings" width="240"></a>
+      <a href="docs/screenshots/readme/chat.jpg"><img src="docs/screenshots/readme/chat.jpg" alt="Postilla private chat" width="240"></a>
     </td>
     <td align="center" width="50%">
-      <a href="fastlane/metadata/android/en-US/images/zapstore/08-translations.jpg"><img src="fastlane/metadata/android/en-US/images/zapstore/08-translations.jpg" alt="Postilla translations" width="240"></a>
+      <a href="docs/screenshots/readme/wallet.jpg"><img src="docs/screenshots/readme/wallet.jpg" alt="Postilla Lightning wallet" width="240"></a>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <a href="docs/screenshots/readme/settings-dark.jpg"><img src="docs/screenshots/readme/settings-dark.jpg" alt="Postilla settings" width="240"></a>
+    </td>
+    <td align="center" width="50%">
+      <a href="docs/screenshots/readme/translation-dark.jpg"><img src="docs/screenshots/readme/translation-dark.jpg" alt="Postilla translations" width="240"></a>
     </td>
   </tr>
 </table>
