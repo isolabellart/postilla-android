@@ -528,6 +528,7 @@ fun WalletScreen(
                             profileLookup = remember(profileKey) { { viewModel.getProfileData(it) } },
                             nwcNodeAlias = viewModel.nwcNodeAlias.collectAsState().value,
                             pubkey = viewModel.keyRepo.getPubkeyHex(),
+                            onBack = onBack,
                             modifier = Modifier.padding(padding)
                         )
                     }
@@ -567,6 +568,7 @@ fun WalletScreen(
                             profileLookup = remember(profileKey) { { viewModel.getProfileData(it) } },
                             nwcNodeAlias = viewModel.nwcNodeAlias.collectAsState().value,
                             pubkey = viewModel.keyRepo.getPubkeyHex(),
+                            onBack = onBack,
                             modifier = Modifier.padding(padding)
                         )
                     }
@@ -601,6 +603,7 @@ fun WalletScreen(
                             profileLookup = remember(profileKey) { { viewModel.getProfileData(it) } },
                             nwcNodeAlias = viewModel.nwcNodeAlias.collectAsState().value,
                             pubkey = viewModel.keyRepo.getPubkeyHex(),
+                            onBack = onBack,
                             modifier = Modifier.padding(padding)
                         )
                     }
@@ -732,6 +735,7 @@ fun WalletScreen(
                             profileLookup = remember(profileKey) { { viewModel.getProfileData(it) } },
                             nwcNodeAlias = viewModel.nwcNodeAlias.collectAsState().value,
                             pubkey = viewModel.keyRepo.getPubkeyHex(),
+                            onBack = onBack,
                             modifier = Modifier.padding(padding)
                         )
                     }
