@@ -1035,7 +1035,7 @@ class PostillaNotificationService : Service() {
             payload.actorPubkey != config.userPubkey
         ) {
             val reportIntent = Intent(this, NSpamFeedbackReceiver::class.java).apply {
-                action = NSpamFeedbackReceiver.ACTION_REPORT_SPAM
+                setAction(NSpamFeedbackReceiver.ACTION_REPORT_SPAM)
                 setData(Uri.parse("postilla://nspam/report/${payload.eventId}"))
                 putExtra(NSpamFeedbackReceiver.EXTRA_EVENT_ID, payload.eventId)
                 putExtra(NSpamFeedbackReceiver.EXTRA_AUTHOR_PUBKEY, payload.actorPubkey)
