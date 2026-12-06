@@ -76,6 +76,7 @@ import com.darkwisp.app.ui.component.AuthApprovalDialog
 import com.darkwisp.app.ui.screen.BlossomServersScreen
 import com.darkwisp.app.ui.screen.AuthScreen
 import com.darkwisp.app.ui.screen.SplashScreen
+import com.darkwisp.app.ui.screen.SwipeTutorialScreen
 import com.darkwisp.app.ui.screen.ComposeScreen
 import com.darkwisp.app.ui.screen.ContactPickerScreen
 import com.darkwisp.app.ui.screen.DmConversationScreen
@@ -746,7 +747,18 @@ fun WispNavHost(
     DisposableEffect(Unit) {
         onDispose { notifBlipSound.release() }
     }
-    LaunchedEffect(Unit) { HapticHelper.init(context) }
+    LaunchedEffect(Unit) {
+        HapticHelper.init(context)
+        HapticHelper.setEnabled(feedViewModel.interfacePrefs.isHapticFeedbackEnabled())
+    }
+    LaunchedEffect(navController) {
+        var previousRoute: String? = null
+        navController.currentBackStackEntryFlow.collect { entry ->
+            val route = entry.destination.route
+            if (previousRoute != null && route != previousRoute) HapticHelper.tap()
+            previousRoute = route
+        }
+    }
     val currentNotifSoundEnabled by rememberUpdatedState(notifSoundEnabled)
     LaunchedEffect(Unit) {
         notificationsViewModel.notifReceived.collect { kind ->
@@ -991,6 +1003,15 @@ fun WispNavHost(
             AuthScreen(
                 viewModel = authViewModel,
                 showSignUp = false,
+                onCancel = if (authViewModel.isAddingAccount) {
+                    {
+                        val previous = authViewModel.previousAccountPubkey
+                        authViewModel.isAddingAccount = false
+                        authViewModel.previousAccountPubkey = null
+                        if (anonMode != null) feedViewModel.exitAnonMode()
+                        if (previous != null) onSwitchAccount(previous) else navController.popBackStack()
+                    }
+                } else null,
                 onAuthenticated = { isNewAccount ->
                     val wasAddingAccount = authViewModel.isAddingAccount
                     authViewModel.isAddingAccount = false
@@ -1066,6 +1087,10 @@ fun WispNavHost(
             )
         }
 
+        composable("swipe_tutorial") {
+            SwipeTutorialScreen(onBack = { navController.popBackStack() })
+        }
+
         composable(Routes.EXISTING_USER_ONBOARDING) {
             ExistingUserOnboardingScreen(
                 feedViewModel = feedViewModel,
@@ -1078,6 +1103,12 @@ fun WispNavHost(
         }
 
         composable(Routes.FEED) {
+            LaunchedEffect(Unit) {
+                if (!feedViewModel.interfacePrefs.isSwipeTutorialShown()) {
+                    feedViewModel.interfacePrefs.setSwipeTutorialShown(true)
+                    navController.navigate("swipe_tutorial") { launchSingleTop = true }
+                }
+            }
             val storyShareDmViewModel: DmConversationViewModel = viewModel()
             FeedScreen(
                 viewModel = feedViewModel,
@@ -2383,7 +2414,7 @@ fun WispNavHost(
                 viewModel = dmListViewModel,
                 eventRepo = feedViewModel.eventRepo,
                 userPubkey = feedViewModel.getUserPubkey(),
-                onBack = null,
+                onBack = { navController.popBackStack() },
                 onConversation = { convo ->
                     if (convo.isGroup) {
                         navController.navigate("dm/group/${convo.conversationKey.replace(",", "~")}")
@@ -4180,7 +4211,8 @@ fun WispNavHost(
                 onChanged = onInterfaceChanged,
                 isDarkTheme = isDarkTheme,
                 onToggleTheme = onToggleTheme,
-                onLegacyDmChanged = { feedViewModel.refreshDmsAndNotifications() }
+                onLegacyDmChanged = { feedViewModel.refreshDmsAndNotifications() },
+                onReplaySwipeTutorial = { navController.navigate("swipe_tutorial") }
             )
         }
 
