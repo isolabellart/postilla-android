@@ -1797,4 +1797,5 @@
     <string name="nspam_not_spam_saved">Feedback updated. This note will no longer match your local spam rules.</string>
     <string name="nspam_nip56_published">Nostr report accepted by a relay.</string>
     <string name="nspam_nip56_failed">Local feedback saved, but the Nostr report was not confirmed.</string>
+    <string name="nspam_feedback_saved_title">Feedback saved</string>
 </resources>
