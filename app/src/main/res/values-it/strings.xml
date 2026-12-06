@@ -1770,4 +1770,21 @@
     <string name="onboarding_swipe_try">Prova uno swipe orizzontale in quest\'area.</string>
     <string name="onboarding_swipe_success">Ecco fatto. Esplora Postilla seguendo il flusso dei tuoi gesti.</string>
     <string name="auth_nsec_npub_ncryptsec">nsec, ncryptsec o npub</string>
+
+    <string name="nspam_report_spam">Segnala come spam</string>
+    <string name="nspam_report_saved">Grazie. La segnalazione resta su questo dispositivo.</string>
+    <string name="nspam_report_failed">Impossibile salvare la segnalazione.</string>
+    <string name="nspam_report_title">Segnala questa nota</string>
+    <string name="nspam_report_explanation">Scegli il motivo. La segnalazione resta privata, a meno che tu non scelga anche di pubblicare un report Nostr.</string>
+    <string name="nspam_reason_spam">Spam o promozione indesiderata</string>
+    <string name="nspam_reason_scam">Truffa o link sospetto</string>
+    <string name="nspam_reason_bot">Risposte automatiche o da bot</string>
+    <string name="nspam_reason_impersonation">Impersonificazione</string>
+    <string name="nspam_reason_repetitive">Contenuto ripetuto o copiato</string>
+    <string name="nspam_publish_nip56">Pubblica anche una segnalazione NIP-56</string>
+    <string name="nspam_report_confirm">Salva segnalazione</string>
+    <string name="nspam_not_spam">Non è spam</string>
+    <string name="nspam_not_spam_saved">Feedback aggiornato. Questa nota non corrisponderà più alle tue regole antispam locali.</string>
+    <string name="nspam_nip56_published">Segnalazione Nostr accettata da un relay.</string>
+    <string name="nspam_nip56_failed">Feedback locale salvato, ma il report Nostr non è stato confermato.</string>
 </resources>
