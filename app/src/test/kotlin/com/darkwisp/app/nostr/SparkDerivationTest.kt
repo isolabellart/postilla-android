@@ -82,6 +82,18 @@ class SparkDerivationTest {
     private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
 
     @Test
+    fun productionKeysDerivationMatchesWispVectors() {
+        assertEquals(
+            "75119b77539f7c55289cfd67c6f85ee2",
+            Keys.deriveSparkEntropy(ByteArray(32) { 0x01 }).toHex()
+        )
+        assertEquals(
+            "8d7fd646909ed7facc43212f4705d573",
+            Keys.deriveSparkEntropy(ByteArray(32) { 0x02 }).toHex()
+        )
+    }
+
+    @Test
     fun vector1_allOnesPrivkey() {
         val privkey = ByteArray(32) { 0x01 }
         val entropy = deriveSparkEntropy(privkey)

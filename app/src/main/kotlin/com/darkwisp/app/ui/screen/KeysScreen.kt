@@ -51,6 +51,7 @@ import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import com.darkwisp.app.R
 import com.darkwisp.app.nostr.Nip19
+import com.darkwisp.app.nostr.wipe
 import com.darkwisp.app.nostr.hexToByteArray
 import com.darkwisp.app.ui.component.Nip49ExportDialog
 import com.darkwisp.app.repo.KeyRepository
@@ -87,9 +88,12 @@ fun KeysScreen(
     val revealPrivateKeyTitle = stringResource(R.string.btn_reveal_private_key)
     val revealPrivateKeyDescription = stringResource(R.string.settings_authenticate_view_key)
 
-    // Clear nsec from memory when the composable leaves composition
+    // Clear revealed/cached secret material when the composable leaves composition.
     DisposableEffect(Unit) {
-        onDispose { nsec = null }
+        onDispose {
+            nsec = null
+            keypair?.wipe()
+        }
     }
 
     Scaffold(

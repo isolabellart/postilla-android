@@ -78,7 +78,11 @@ object Keys {
     fun deriveSparkEntropy(privkey: ByteArray): ByteArray {
         require(privkey.size == 32) { "Private key must be 32 bytes" }
         val prk = Hkdf.extract("wisp-spark-wallet-v1".toByteArray(Charsets.UTF_8), privkey)
-        return Hkdf.expand(prk, "entropy".toByteArray(Charsets.UTF_8), 16)
+        return try {
+            Hkdf.expand(prk, "entropy".toByteArray(Charsets.UTF_8), 16)
+        } finally {
+            prk.wipe()
+        }
     }
 
 }

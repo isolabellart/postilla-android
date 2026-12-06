@@ -30,8 +30,11 @@ object Nip49 {
     /** log_n=16 → 64 MiB / ~100 ms on a fast machine. The value most clients emit. */
     const val DEFAULT_LOG_N = 16
 
-    /** Anything above this cannot be allocated on a phone (log_n=21 already wants 2 GiB). */
-    private const val MAX_LOG_N = 17
+    /**
+     * Accept up to 256 MiB scrypt imports (log_n=18) for interoperability.
+     * Higher values need at least 512 MiB and can destabilize Android devices.
+     */
+    private const val MAX_LOG_N = 18
 
     private const val VERSION: Byte = 0x02
     private const val PAYLOAD_SIZE = 91

@@ -281,21 +281,23 @@ fun AuthScreen(
                 },
                 title = { Text(stringResource(R.string.auth_unlock_ncryptsec)) },
                 text = {
-                    OutlinedTextField(
-                        value = ncryptsecPassword,
-                        onValueChange = { ncryptsecPassword = it },
-                        label = { Text(stringResource(R.string.auth_ncryptsec_password)) },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    error?.let {
-                        Text(
-                            text = it,
-                            color = MaterialTheme.colorScheme.error,
-                            style = MaterialTheme.typography.bodySmall
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = ncryptsecPassword,
+                            onValueChange = { ncryptsecPassword = it },
+                            label = { Text(stringResource(R.string.auth_ncryptsec_password)) },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                            modifier = Modifier.fillMaxWidth()
                         )
+                        error?.let {
+                            Text(
+                                text = it,
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
                     }
                 },
                 confirmButton = {
