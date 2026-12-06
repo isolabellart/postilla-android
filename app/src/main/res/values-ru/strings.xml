@@ -1440,4 +1440,5 @@
     <string name="nspam_not_spam_saved">Отзыв обновлён. Эта заметка больше не подпадает под ваши локальные правила спама.</string>
     <string name="nspam_nip56_published">Relay принял отчёт Nostr.</string>
     <string name="nspam_nip56_failed">Локальный отзыв сохранён, но отчёт Nostr не получил подтверждения.</string>
+    <string name="nspam_feedback_saved_title">Отзыв сохранён</string>
 </resources>
