@@ -1481,4 +1481,5 @@
     <string name="nspam_not_spam_saved">Feedback atualizado. Esta nota deixa de corresponder às tuas regras locais de spam.</string>
     <string name="nspam_nip56_published">Relatório Nostr aceite por um relay.</string>
     <string name="nspam_nip56_failed">Feedback local guardado, mas o relatório Nostr não foi confirmado.</string>
+    <string name="nspam_feedback_saved_title">Feedback guardado</string>
 </resources>
