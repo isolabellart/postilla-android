@@ -42,12 +42,14 @@ internal class BackgroundSpamFilter(
                 return@withContext false
             }
 
-            val model = loadClassifier() ?: return@withContext false
             val store = loadPersistence() ?: return@withContext false
             val notes = store.getEventsByAuthorAndKind(event.pubkey, kind = 1, limit = 10)
             // Prefer a score already computed by the foreground feed/thread when available.
-            val score = authorCache.get(event.pubkey, notes.size)
-                ?: scoreSpamAuthor(event.pubkey, notes, model, authorCache)
+            val cachedScore = authorCache.get(event.pubkey, notes.size)
+            val score = cachedScore ?: run {
+                val model = loadClassifier() ?: return@withContext false
+                scoreSpamAuthor(event.pubkey, notes, model, authorCache)
+            }
 
             shouldHideSpamAuthor(
                 pubkey = event.pubkey,
