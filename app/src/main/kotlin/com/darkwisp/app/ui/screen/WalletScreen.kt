@@ -188,6 +188,7 @@ import com.darkwisp.app.repo.WalletBalanceDisplayMode
 import com.darkwisp.app.repo.FiatPreferences
 import com.darkwisp.app.repo.WalletMode
 import com.darkwisp.app.repo.WalletTransaction
+import com.darkwisp.app.ui.component.HapticHelper
 import com.darkwisp.app.ui.component.NsecPasteGuard
 import com.darkwisp.app.ui.component.SatsNumpad
 import com.darkwisp.app.ui.util.AmountFormatter
@@ -354,7 +355,8 @@ fun WalletScreen(
                     ) {
                         WalletModeSelectionContent(
                             onSelectNwc = { viewModel.selectNwcMode() },
-                            onSelectSpark = { viewModel.selectSparkMode() }
+                            onSelectSpark = { viewModel.selectSparkMode() },
+                            onBack = onBack
                         )
                     }
                 } else {
@@ -390,6 +392,8 @@ fun WalletScreen(
                                 walletState = walletState,
                                 statusLines = viewModel.statusLines.collectAsState().value,
                                 onClose = { viewModel.navigateHome() },
+                                canCreateDefaultWallet = viewModel.canGenerateDefaultSparkWallet(),
+                                onCreateDefaultWallet = { viewModel.generateDefaultSparkWallet() },
                                 onCreateWallet = { viewModel.generateSparkWallet() },
                                 onRestoreFromSeed = { viewModel.navigateTo(WalletPage.SparkRestoreSeed) },
                                 onRestoreFromRelay = {
@@ -475,6 +479,7 @@ fun WalletScreen(
                             profileLookup = remember(profileKey) { { viewModel.getProfileData(it) } },
                             nwcNodeAlias = viewModel.nwcNodeAlias.collectAsState().value,
                             pubkey = viewModel.keyRepo.getPubkeyHex(),
+                            onBack = onBack,
                             modifier = Modifier.padding(padding)
                         )
                     }
@@ -1297,6 +1302,7 @@ private fun WalletConnectionContent(
 @Composable
 private fun WalletHomeContent(
     balanceMsats: Long,
+    onBack: () -> Unit = {},
     walletMode: WalletMode = WalletMode.NWC,
     balanceUnit: BalanceUnit = BalanceUnit.BITCOIN,
     showSettingsAlert: Boolean = false,
@@ -1356,6 +1362,16 @@ private fun WalletHomeContent(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                IconButton(onClick = {
+                    HapticHelper.tap()
+                    onBack()
+                }) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = stringResource(R.string.cd_back),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 Column(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -3647,13 +3663,22 @@ private fun TxDetailRow(
 @Composable
 private fun WalletModeSelectionContent(
     onSelectNwc: () -> Unit,
-    onSelectSpark: () -> Unit
+    onSelectSpark: () -> Unit,
+    onBack: () -> Unit
 ) {
     val accent = WispThemeColors.zapColor
 
     // Use a Column with weighted spacers so logo+copy sit upper-middle
     // and the two mode rows are bottom-anchored — mirrors the iOS layout.
     Column(modifier = Modifier.fillMaxSize()) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
+            IconButton(onClick = {
+                HapticHelper.tap()
+                onBack()
+            }) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.cd_back))
+            }
+        }
         Spacer(Modifier.weight(1f))
 
         // Logo + title + subtitle
@@ -3916,6 +3941,8 @@ private fun SparkSetupContent(
     walletState: WalletState,
     statusLines: List<String>,
     onClose: () -> Unit,
+    canCreateDefaultWallet: Boolean,
+    onCreateDefaultWallet: () -> Unit,
     onCreateWallet: () -> Unit,
     onRestoreFromSeed: () -> Unit,
     onRestoreFromRelay: () -> Unit
@@ -4019,6 +4046,15 @@ private fun SparkSetupContent(
             exit = shrinkVertically() + fadeOut()
         ) {
             Column {
+                if (canCreateDefaultWallet) {
+                    SparkOptionRow(
+                        icon = Icons.Outlined.VpnKey,
+                        title = stringResource(R.string.wallet_default_from_nostr_title),
+                        subtitle = stringResource(R.string.wallet_default_from_nostr_subtitle),
+                        onClick = onCreateDefaultWallet
+                    )
+                    Spacer(Modifier.height(12.dp))
+                }
                 SparkOptionRow(
                     icon = Icons.Outlined.Add,
                     title = stringResource(R.string.wallet_create_title),
