@@ -74,6 +74,11 @@
                 android:value="Maintain user-selected Nostr relay subscriptions for Postilla background notifications" />
         </service>
         <receiver
+            android:name=".NSpamFeedbackReceiver"
+            android:enabled="true"
+            android:exported="false" />
+
+        <receiver
             android:name=".PostillaNotificationBootReceiver"
             android:enabled="true"
             android:exported="false">
