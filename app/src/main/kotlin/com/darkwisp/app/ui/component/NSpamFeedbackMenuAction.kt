@@ -50,6 +50,7 @@ internal fun NSpamFeedbackMenuAction(
     var showSavedDialog by remember(event.id) { mutableStateOf(false) }
     var selectedReason by remember(event.id) { mutableStateOf(NSpamFeedbackReason.SPAM) }
     var publishNip56 by remember(event.id) { mutableStateOf(false) }
+    var isPublishing by remember(event.id) { mutableStateOf(false) }
 
     DropdownMenuItem(
         text = {
@@ -142,10 +143,12 @@ internal fun NSpamFeedbackMenuAction(
                         revision++
                         showSavedDialog = true
                         if (publishNip56) {
+                            isPublishing = true
                             scope.launch {
                                 val confirmed = runCatching {
                                     eventRepo.nspamReportPublisher?.invoke(event, selectedReason) == true
                                 }.getOrDefault(false)
+                                isPublishing = false
                                 Toast.makeText(
                                     context,
                                     if (confirmed) R.string.nspam_nip56_published
@@ -170,14 +173,17 @@ internal fun NSpamFeedbackMenuAction(
     if (showSavedDialog) {
         AlertDialog(
             onDismissRequest = {
-                showSavedDialog = false
-                eventRepo.purgeNSpamFeedback()
-                onDismiss()
+                if (!isPublishing) {
+                    showSavedDialog = false
+                    eventRepo.purgeNSpamFeedback()
+                    onDismiss()
+                }
             },
             title = { Text(stringResource(R.string.nspam_feedback_saved_title)) },
             text = { Text(stringResource(R.string.nspam_report_saved)) },
             confirmButton = {
                 TextButton(
+                    enabled = !isPublishing,
                     onClick = {
                         showSavedDialog = false
                         eventRepo.purgeNSpamFeedback()
@@ -187,19 +193,22 @@ internal fun NSpamFeedbackMenuAction(
                     Text(stringResource(android.R.string.ok))
                 }
             },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        feedback.markNotSpam(event)
-                        revision++
-                        showSavedDialog = false
-                        Toast.makeText(context, R.string.nspam_not_spam_saved, Toast.LENGTH_SHORT).show()
-                        onDismiss()
+            dismissButton = if (!publishNip56) {
+                {
+                    TextButton(
+                        enabled = !isPublishing,
+                        onClick = {
+                            feedback.markNotSpam(event)
+                            revision++
+                            showSavedDialog = false
+                            Toast.makeText(context, R.string.nspam_not_spam_saved, Toast.LENGTH_SHORT).show()
+                            onDismiss()
+                        }
+                    ) {
+                        Text(stringResource(R.string.nspam_not_spam))
                     }
-                ) {
-                    Text(stringResource(R.string.nspam_not_spam))
                 }
-            }
+            } else null
         )
     }
 }
