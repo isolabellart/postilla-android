@@ -1480,4 +1480,5 @@
     <string name="nspam_not_spam_saved">反馈已更新。此笔记将不再匹配你的本地垃圾信息规则。</string>
     <string name="nspam_nip56_published">Nostr 举报已被中继接受。</string>
     <string name="nspam_nip56_failed">本地反馈已保存，但 Nostr 举报尚未得到确认。</string>
+    <string name="nspam_feedback_saved_title">反馈已保存</string>
 </resources>
