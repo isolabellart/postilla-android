@@ -1462,4 +1462,21 @@
     <string name="settings_update_check_available">Postilla %1$s is beschikbaar. De updatemelding verschijnt bovenaan de app.</string>
     <string name="settings_update_check_preview">Preview-build: testaanbod %1$s is actief; stabiele updates zijn uitgeschakeld in Preview.</string>
     <string name="settings_update_check_failed">Updates konden niet worden gecontroleerd. Controleer je internetverbinding en probeer het opnieuw.</string>
+
+    <string name="nspam_report_spam">Melden als spam</string>
+    <string name="nspam_report_saved">Bedankt. Deze feedback blijft op dit apparaat.</string>
+    <string name="nspam_report_failed">Spamfeedback kon niet worden opgeslagen.</string>
+    <string name="nspam_report_title">Deze notitie melden</string>
+    <string name="nspam_report_explanation">Kies een reden. Je melding blijft privé tenzij je er ook voor kiest een Nostr-melding te publiceren.</string>
+    <string name="nspam_reason_spam">Spam of ongewenste promotie</string>
+    <string name="nspam_reason_scam">Oplichting of verdachte link</string>
+    <string name="nspam_reason_bot">Geautomatiseerde of botachtige reacties</string>
+    <string name="nspam_reason_impersonation">Identiteitsfraude</string>
+    <string name="nspam_reason_repetitive">Herhaalde of gekopieerde inhoud</string>
+    <string name="nspam_publish_nip56">Ook een NIP-56-melding publiceren</string>
+    <string name="nspam_report_confirm">Melding opslaan</string>
+    <string name="nspam_not_spam">Geen spam</string>
+    <string name="nspam_not_spam_saved">Feedback bijgewerkt. Deze notitie valt niet langer onder je lokale spamregels.</string>
+    <string name="nspam_nip56_published">Nostr-melding is door een relay geaccepteerd.</string>
+    <string name="nspam_nip56_failed">Lokale feedback is opgeslagen, maar de Nostr-melding is niet bevestigd.</string>
 </resources>
