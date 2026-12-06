@@ -1780,4 +1780,21 @@
     <string name="onboarding_swipe_try">Try a horizontal swipe in this area.</string>
     <string name="onboarding_swipe_success">That\'s it. Explore Postilla by following the flow of your gestures.</string>
     <string name="auth_nsec_npub_ncryptsec">nsec, ncryptsec or npub</string>
+
+    <string name="nspam_report_spam">Report as spam</string>
+    <string name="nspam_report_saved">Thanks. This feedback stays on this device.</string>
+    <string name="nspam_report_failed">Could not save spam feedback.</string>
+    <string name="nspam_report_title">Report this note</string>
+    <string name="nspam_report_explanation">Choose the reason. Your report stays private unless you also choose to publish a Nostr report.</string>
+    <string name="nspam_reason_spam">Spam or unwanted promotion</string>
+    <string name="nspam_reason_scam">Scam or suspicious link</string>
+    <string name="nspam_reason_bot">Automated or bot-like replies</string>
+    <string name="nspam_reason_impersonation">Impersonation</string>
+    <string name="nspam_reason_repetitive">Repeated or copied content</string>
+    <string name="nspam_publish_nip56">Also publish a NIP-56 report</string>
+    <string name="nspam_report_confirm">Save report</string>
+    <string name="nspam_not_spam">Not spam</string>
+    <string name="nspam_not_spam_saved">Feedback updated. This note will no longer match your local spam rules.</string>
+    <string name="nspam_nip56_published">Nostr report accepted by a relay.</string>
+    <string name="nspam_nip56_failed">Local feedback saved, but the Nostr report was not confirmed.</string>
 </resources>
