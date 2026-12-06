@@ -1515,4 +1515,21 @@
     <string name="settings_update_check_available">Postilla %1$s が利用可能です。アプリ上部にアップデート通知が表示されます。</string>
     <string name="settings_update_check_preview">Preview版：テスト用オファー %1$s が有効です。Preview版では安定版への更新確認は無効です。</string>
     <string name="settings_update_check_failed">アップデートを確認できませんでした。インターネット接続を確認して、もう一度お試しください。</string>
+
+    <string name="nspam_report_spam">スパムとして報告</string>
+    <string name="nspam_report_saved">ありがとうございます。このフィードバックはこの端末内に保存されます。</string>
+    <string name="nspam_report_failed">スパム報告を保存できませんでした。</string>
+    <string name="nspam_report_title">このノートを報告</string>
+    <string name="nspam_report_explanation">理由を選択してください。Nostrレポートの公開も選択しない限り、報告は非公開です。</string>
+    <string name="nspam_reason_spam">スパムまたは望ましくない宣伝</string>
+    <string name="nspam_reason_scam">詐欺または不審なリンク</string>
+    <string name="nspam_reason_bot">自動返信またはボットのような返信</string>
+    <string name="nspam_reason_impersonation">なりすまし</string>
+    <string name="nspam_reason_repetitive">繰り返しまたはコピーされた内容</string>
+    <string name="nspam_publish_nip56">NIP-56レポートも公開</string>
+    <string name="nspam_report_confirm">報告を保存</string>
+    <string name="nspam_not_spam">スパムではない</string>
+    <string name="nspam_not_spam_saved">フィードバックを更新しました。このノートはローカルのスパムルールに一致しなくなります。</string>
+    <string name="nspam_nip56_published">Nostrレポートがリレーに受理されました。</string>
+    <string name="nspam_nip56_failed">ローカルのフィードバックは保存されましたが、Nostrレポートは確認されませんでした。</string>
 </resources>
