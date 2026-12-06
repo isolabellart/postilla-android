@@ -1516,4 +1516,21 @@
     <string name="settings_update_check_available">Postilla %1$s ist verfügbar. Der Update-Hinweis erscheint oben in der App.</string>
     <string name="settings_update_check_preview">Preview-Version: Das Testangebot %1$s ist aktiv; stabile Updates sind in Preview deaktiviert.</string>
     <string name="settings_update_check_failed">Updates konnten nicht abgerufen werden. Prüfe deine Internetverbindung und versuche es erneut.</string>
+
+    <string name="nspam_report_spam">Als Spam melden</string>
+    <string name="nspam_report_saved">Danke. Dieses Feedback bleibt auf deinem Gerät.</string>
+    <string name="nspam_report_failed">Spam-Feedback konnte nicht gespeichert werden.</string>
+    <string name="nspam_report_title">Diesen Beitrag melden</string>
+    <string name="nspam_report_explanation">Wähle einen Grund. Deine Meldung bleibt privat, außer du entscheidest dich zusätzlich für einen Nostr-Bericht.</string>
+    <string name="nspam_reason_spam">Spam oder unerwünschte Werbung</string>
+    <string name="nspam_reason_scam">Betrug oder verdächtiger Link</string>
+    <string name="nspam_reason_bot">Automatische oder botartige Antworten</string>
+    <string name="nspam_reason_impersonation">Identitätsvortäuschung</string>
+    <string name="nspam_reason_repetitive">Wiederholte oder kopierte Inhalte</string>
+    <string name="nspam_publish_nip56">Auch einen NIP-56-Bericht veröffentlichen</string>
+    <string name="nspam_report_confirm">Meldung speichern</string>
+    <string name="nspam_not_spam">Kein Spam</string>
+    <string name="nspam_not_spam_saved">Feedback aktualisiert. Dieser Beitrag wird nicht mehr von deinen lokalen Spamregeln erfasst.</string>
+    <string name="nspam_nip56_published">Nostr-Bericht von einem Relay angenommen.</string>
+    <string name="nspam_nip56_failed">Lokales Feedback gespeichert, aber der Nostr-Bericht wurde nicht bestätigt.</string>
 </resources>
