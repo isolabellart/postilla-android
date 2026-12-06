@@ -238,6 +238,24 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         it.eventPersistence = eventPersistence
         it.keyRepo = keyRepo
         it.eventBroadcastHandler = { event -> relayPool.broadcastEvent(event) }
+        it.nspamFeedbackRepository = com.darkwisp.app.repo.NSpamFeedbackRepository(app, pubkeyHex)
+        it.nspamReportPublisher = reportPublisher@{ target, reason ->
+            val activeSigner = signer
+            if (activeSigner == null || _anonMode.value != null ||
+                activeSigner.pubkeyHex != getUserPubkey()
+            ) {
+                return@reportPublisher false
+            }
+            val reportEvent = activeSigner.signEvent(
+                kind = com.darkwisp.app.nostr.Nip56Report.KIND_REPORT,
+                content = "",
+                tags = com.darkwisp.app.nostr.Nip56Report.tags(target, reason)
+            )
+            relayPool.ensureWriteRelaysConnected(timeoutMs = 2_000L)
+            relayPool.publishWithConfirmation(reportEvent.id, timeoutMs = 12_000L) {
+                relayPool.sendToWriteRelays(ClientMessage.event(reportEvent))
+            }.confirmed
+        }
     }
     val contactRepo = ContactRepository(app, pubkeyHex).also {
         eventRepo.contactRepo = it
