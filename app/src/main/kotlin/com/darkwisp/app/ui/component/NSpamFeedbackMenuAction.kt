@@ -51,6 +51,7 @@ internal fun NSpamFeedbackMenuAction(
     var selectedReason by remember(event.id) { mutableStateOf(NSpamFeedbackReason.SPAM) }
     var publishNip56 by remember(event.id) { mutableStateOf(false) }
     var isPublishing by remember(event.id) { mutableStateOf(false) }
+    var nip56Confirmed by remember(event.id) { mutableStateOf<Boolean?>(null) }
 
     DropdownMenuItem(
         text = {
@@ -67,6 +68,9 @@ internal fun NSpamFeedbackMenuAction(
                 Toast.makeText(context, R.string.nspam_not_spam_saved, Toast.LENGTH_SHORT).show()
                 onDismiss()
             } else {
+                selectedReason = NSpamFeedbackReason.SPAM
+                publishNip56 = false
+                nip56Confirmed = null
                 showDialog = true
             }
         }
@@ -76,6 +80,7 @@ internal fun NSpamFeedbackMenuAction(
         AlertDialog(
             onDismissRequest = {
                 showDialog = false
+                publishNip56 = false
                 onDismiss()
             },
             title = { Text(stringResource(R.string.nspam_report_title)) },
@@ -148,6 +153,7 @@ internal fun NSpamFeedbackMenuAction(
                                 val confirmed = runCatching {
                                     eventRepo.nspamReportPublisher?.invoke(event, selectedReason) == true
                                 }.getOrDefault(false)
+                                nip56Confirmed = confirmed
                                 isPublishing = false
                                 Toast.makeText(
                                     context,
@@ -163,7 +169,10 @@ internal fun NSpamFeedbackMenuAction(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showDialog = false }) {
+                TextButton(onClick = {
+                    showDialog = false
+                    publishNip56 = false
+                }) {
                     Text(stringResource(android.R.string.cancel))
                 }
             }
@@ -193,7 +202,7 @@ internal fun NSpamFeedbackMenuAction(
                     Text(stringResource(android.R.string.ok))
                 }
             },
-            dismissButton = if (!publishNip56) {
+            dismissButton = if (!publishNip56 || nip56Confirmed == false) {
                 {
                     TextButton(
                         enabled = !isPublishing,
