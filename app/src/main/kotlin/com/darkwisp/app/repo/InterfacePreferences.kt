@@ -70,6 +70,14 @@ class InterfacePreferences(context: Context) {
     fun isLargeText(): Boolean = prefs.getBoolean("large_text", false)
     fun setLargeText(enabled: Boolean) = prefs.edit().putBoolean("large_text", enabled).apply()
 
+    fun isHapticFeedbackEnabled(): Boolean = prefs.getBoolean("haptic_feedback_enabled", true)
+    fun setHapticFeedbackEnabled(enabled: Boolean) =
+        prefs.edit().putBoolean("haptic_feedback_enabled", enabled).apply()
+
+    fun isSwipeTutorialShown(): Boolean = prefs.getBoolean("swipe_tutorial_shown", false)
+    fun setSwipeTutorialShown(shown: Boolean) =
+        prefs.edit().putBoolean("swipe_tutorial_shown", shown).apply()
+
     /** The drawer defaults to the right edge; left is available for left-handed use. */
     fun isDrawerOnRight(): Boolean = prefs.getBoolean(KEY_DRAWER_ON_RIGHT, true)
     fun setDrawerOnRight(onRight: Boolean) =
@@ -281,6 +289,7 @@ class InterfacePreferences(context: Context) {
             .remove("accent_color")
             .remove("theme")
             .remove("large_text")
+            .remove("haptic_feedback_enabled")
             .remove("new_notes_button_hidden")
             .remove("zap_bolt_icon")
             .remove("dark_theme")
