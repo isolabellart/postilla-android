@@ -78,7 +78,6 @@ class PostillaNotificationService : Service() {
     @Volatile private var connectionGeneration = 0L
     private val relayAuthStates = mutableMapOf<String, Nip42RelayAuthState>()
     private var backgroundSpamFilter: BackgroundSpamFilter? = null
-    private var backgroundSpamFilterPubkey: String? = null
 
     private data class NotificationPayload(
         val eventId: String,
@@ -163,11 +162,6 @@ class PostillaNotificationService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        if (backgroundSpamFilter == null || backgroundSpamFilterPubkey != config.userPubkey) {
-            backgroundSpamFilter?.close()
-            backgroundSpamFilter = BackgroundSpamFilter(applicationContext, config.userPubkey)
-            backgroundSpamFilterPubkey = config.userPubkey
-        }
         reconnectAll()
         return START_STICKY
     }
@@ -187,7 +181,6 @@ class PostillaNotificationService : Service() {
         client = null
         backgroundSpamFilter?.close()
         backgroundSpamFilter = null
-        backgroundSpamFilterPubkey = null
         super.onDestroy()
     }
 
@@ -207,11 +200,20 @@ class PostillaNotificationService : Service() {
         connectionGeneration++
         val generation = connectionGeneration
         closeConnections()
+        backgroundSpamFilter?.close()
+        backgroundSpamFilter = null
         client?.let { shutdownClientInBackground(it, "service lifecycle") }
         client = null
         relayAuthStates.clear()
         if (!config.enabled || config.userPubkey.isBlank()) return
-        client = HttpClientFactory.createRelayClient()
+        val relayClient = HttpClientFactory.createRelayClient()
+        client = relayClient
+        backgroundSpamFilter = BackgroundSpamFilter(
+            applicationContext,
+            config.userPubkey,
+            relayClient,
+            config.readRelays
+        )
         val groupsByRelay = config.notifiedNip29Groups.groupBy({ it.first }, { it.second })
         val relayUrls = buildSet {
             if (config.mentions || config.replies || config.reactions || config.reposts || config.zaps || config.directMessages) addAll(config.readRelays)
@@ -831,7 +833,7 @@ class PostillaNotificationService : Service() {
         val generation = connectionGeneration
         serviceScope.launch {
             val suppress = try {
-                spamFilter.shouldSuppress(event)
+                spamFilter.shouldSuppress(event, relayUrl)
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (error: Exception) {

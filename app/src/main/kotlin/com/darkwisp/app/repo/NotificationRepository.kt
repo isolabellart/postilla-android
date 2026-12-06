@@ -904,8 +904,8 @@ class NotificationRepository(
     private fun mergeReply(event: NostrEvent, replyTarget: String, replyTargetHint: String?): Boolean {
         // Score was computed off-lock in warmSpamScore; use the same decision rule as
         // the feed thread and Marketplace comment views.
-        val noteCount = eventRepo?.getCachedEventsByAuthor(event.pubkey, 1, 10)?.size ?: 0
-        val cached = spamAuthorCache?.get(event.pubkey, noteCount)
+        val authorNotes = eventRepo?.getCachedEventsByAuthor(event.pubkey, 1, 10).orEmpty()
+        val cached = spamAuthorCache?.get(event.pubkey, authorNotes)
         if (shouldHideSpamAuthor(
                 pubkey = event.pubkey,
                 currentUserPubkey = currentPubkeyHex,

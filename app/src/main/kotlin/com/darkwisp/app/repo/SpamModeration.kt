@@ -58,17 +58,52 @@ internal fun isSpamModerationCandidate(event: NostrEvent): Boolean = when (event
     else -> false
 }
 
-/** Score an author's cached public notes, reusing the same bounded cache in every surface. */
+/**
+ * Merge one author's public kind-1 history into the exact bounded sample used by NSpam.
+ * The current event is included when it is itself a public kind-1 note (a new reply).
+ */
+internal fun mergeSpamAuthorHistory(
+    pubkey: String,
+    persistedNotes: List<NostrEvent>,
+    remoteNotes: List<NostrEvent>,
+    currentEvent: NostrEvent? = null,
+    limit: Int = 10
+): List<NostrEvent> {
+    if (pubkey.isBlank() || limit <= 0) return emptyList()
+    return (persistedNotes + remoteNotes + listOfNotNull(currentEvent))
+        .asSequence()
+        .filter { it.pubkey == pubkey && it.kind == 1 && it.id.isNotBlank() }
+        .distinctBy { it.id }
+        .sortedWith(compareByDescending<NostrEvent> { it.created_at }.thenBy { it.id })
+        .take(limit)
+        .toList()
+}
+
+/** Stable identity of the note set, independent of collection order. */
+internal fun spamAuthorHistoryFingerprint(notes: List<NostrEvent>): String =
+    notes.asSequence()
+        .filter { it.kind == 1 && it.id.isNotBlank() }
+        .distinctBy { it.id }
+        .sortedWith(compareByDescending<NostrEvent> { it.created_at }.thenBy { it.id })
+        .joinToString("|") { it.id }
+
+/** Score an author's public kind-1 notes and cache the exact event sample used. */
 internal fun scoreSpamAuthor(
     pubkey: String,
     notes: List<NostrEvent>,
     classifier: NSpamClassifier,
     cache: SpamAuthorCache
 ): Float? {
-    if (notes.isEmpty()) return null
-    cache.get(pubkey, notes.size)?.let { return it }
-    val inputs = notes.map { event -> NoteInput(event.content, event.tags, event.created_at) }
+    val sample = notes.asSequence()
+        .filter { it.pubkey == pubkey && it.kind == 1 && it.id.isNotBlank() }
+        .distinctBy { it.id }
+        .sortedWith(compareByDescending<NostrEvent> { it.created_at }.thenBy { it.id })
+        .take(10)
+        .toList()
+    if (sample.isEmpty()) return null
+    cache.get(pubkey, sample)?.let { return it }
+    val inputs = sample.map { event -> NoteInput(event.content, event.tags, event.created_at) }
     val score = classifier.score(inputs) ?: return null
-    cache.put(pubkey, score, inputs.size)
+    cache.put(pubkey, score, sample)
     return score
 }
