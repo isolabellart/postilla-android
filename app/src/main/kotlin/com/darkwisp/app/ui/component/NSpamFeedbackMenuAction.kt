@@ -60,11 +60,11 @@ internal fun NSpamFeedbackMenuAction(
             )
         },
         onClick = {
-            onDismiss()
             if (alreadyFlagged) {
                 feedback.markNotSpam(event)
                 revision++
                 Toast.makeText(context, R.string.nspam_not_spam_saved, Toast.LENGTH_SHORT).show()
+                onDismiss()
             } else {
                 showDialog = true
             }
@@ -73,7 +73,10 @@ internal fun NSpamFeedbackMenuAction(
 
     if (showDialog) {
         AlertDialog(
-            onDismissRequest = { showDialog = false },
+            onDismissRequest = {
+                showDialog = false
+                onDismiss()
+            },
             title = { Text(stringResource(R.string.nspam_report_title)) },
             text = {
                 Column {
@@ -169,6 +172,7 @@ internal fun NSpamFeedbackMenuAction(
             onDismissRequest = {
                 showSavedDialog = false
                 eventRepo.purgeNSpamFeedback()
+                onDismiss()
             },
             title = { Text(stringResource(R.string.nspam_feedback_saved_title)) },
             text = { Text(stringResource(R.string.nspam_report_saved)) },
@@ -177,6 +181,7 @@ internal fun NSpamFeedbackMenuAction(
                     onClick = {
                         showSavedDialog = false
                         eventRepo.purgeNSpamFeedback()
+                        onDismiss()
                     }
                 ) {
                     Text(stringResource(android.R.string.ok))
@@ -189,6 +194,7 @@ internal fun NSpamFeedbackMenuAction(
                         revision++
                         showSavedDialog = false
                         Toast.makeText(context, R.string.nspam_not_spam_saved, Toast.LENGTH_SHORT).show()
+                        onDismiss()
                     }
                 ) {
                     Text(stringResource(R.string.nspam_not_spam))
