@@ -1533,4 +1533,5 @@
     <string name="nspam_not_spam_saved">Retour mis à jour. Cette note ne correspondra plus à vos règles anti-spam locales.</string>
     <string name="nspam_nip56_published">Rapport Nostr accepté par un relais.</string>
     <string name="nspam_nip56_failed">Retour local enregistré, mais le rapport Nostr n’a pas été confirmé.</string>
+    <string name="nspam_feedback_saved_title">Retour enregistré</string>
 </resources>
