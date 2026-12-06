@@ -1030,7 +1030,10 @@ class PostillaNotificationService : Service() {
             )
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
 
-        if (payload.kind == 1 || payload.kind == Nip22.KIND_COMMENT) {
+        if ((payload.kind == 1 || payload.kind == Nip22.KIND_COMMENT) &&
+            !payload.actorPubkey.isNullOrBlank() &&
+            payload.actorPubkey != config.userPubkey
+        ) {
             val reportIntent = Intent(this, NSpamFeedbackReceiver::class.java).apply {
                 action = NSpamFeedbackReceiver.ACTION_REPORT_SPAM
                 data = Uri.parse("postilla://nspam/report/${payload.eventId}")
