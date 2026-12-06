@@ -865,12 +865,51 @@ class WalletViewModel(
     // --- Spark Connection ---
 
     fun generateSparkWallet() {
+        if (sparkRepo.hasMnemonic()) {
+            _walletState.value = WalletState.Error("A Spark wallet is already configured.")
+            return
+        }
         clearWalletDisplayState()
         val mnemonic = sparkRepo.newMnemonic()
         sparkRepo.saveMnemonic(mnemonic)
         skipAutoCreate = false
         walletModeRepo.setAutoCreateSkipped(false)
         connectSparkWallet()
+    }
+
+    /** Available only when a local Nostr secret can derive a wallet and no seed exists. */
+    fun canGenerateDefaultSparkWallet(): Boolean {
+        if (keyRepo.getSigningMode() != SigningMode.LOCAL || sparkRepo.hasMnemonic()) return false
+        val keypair = keyRepo.getKeypair() ?: return false
+        keypair.wipe()
+        return true
+    }
+
+    /** Explicit deterministic recovery; never replaces an existing Spark mnemonic. */
+    fun generateDefaultSparkWallet() {
+        if (sparkRepo.hasMnemonic()) {
+            _walletState.value = WalletState.Error("A Spark wallet is already configured; it was left untouched.")
+            return
+        }
+        if (keyRepo.getSigningMode() != SigningMode.LOCAL) {
+            _walletState.value = WalletState.Error("A local Nostr private key is required for default-wallet recovery.")
+            return
+        }
+        val keypair = keyRepo.getKeypair() ?: run {
+            _walletState.value = WalletState.Error("The local Nostr private key is unavailable.")
+            return
+        }
+        try {
+            clearWalletDisplayState()
+            sparkRepo.generateDefaultFromPrivkey(keypair.privkey)
+            skipAutoCreate = false
+            walletModeRepo.setAutoCreateSkipped(false)
+            connectSparkWallet()
+        } catch (e: Exception) {
+            _walletState.value = WalletState.Error(e.message ?: "Could not derive the default Spark wallet.")
+        } finally {
+            keypair.wipe()
+        }
     }
 
     fun updateRestoreMnemonic(value: String) {

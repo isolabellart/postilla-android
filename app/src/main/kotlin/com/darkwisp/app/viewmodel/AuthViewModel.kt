@@ -4,8 +4,12 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import com.darkwisp.app.nostr.Keys
 import com.darkwisp.app.nostr.Nip19
+import com.darkwisp.app.nostr.Nip49
 import com.darkwisp.app.nostr.hexToByteArray
 import com.darkwisp.app.nostr.toHex
+import com.darkwisp.app.nostr.wipe
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.darkwisp.app.repo.AccountInfo
 import com.darkwisp.app.repo.FiatPreferences
 import com.darkwisp.app.repo.KeyRepository
@@ -78,17 +82,56 @@ class AuthViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    suspend fun loginWithNcryptsec(ncryptsec: String, password: String): Boolean {
+        val privkey = try {
+            withContext(Dispatchers.Default) {
+                Nip49.decrypt(ncryptsec.trim().removePrefix("nostr:"), password)
+            }
+        } catch (e: Exception) {
+            _error.value = when (e) {
+                is Nip49.Nip49Error.WrongPassword -> "Wrong password or damaged encrypted key."
+                is Nip49.Nip49Error.TooExpensive -> "This encrypted key requires too much memory for this device."
+                else -> "Could not decrypt this ncryptsec: ${e.message ?: "invalid encrypted key"}"
+            }
+            return false
+        }
+
+        try {
+            val keypair = Keys.fromPrivkey(privkey)
+            try {
+                keyRepo.saveKeypair(keypair)
+                keyRepo.reloadPrefs(keypair.pubkey.toHex())
+                _npub.value = Nip19.npubEncode(keypair.pubkey)
+                _signingMode.value = SigningMode.LOCAL
+                _nsecInput.value = ""
+                _error.value = null
+                return true
+            } finally {
+                keypair.wipe()
+            }
+        } catch (e: Exception) {
+            _error.value = "Could not import encrypted key: ${e.message}"
+            return false
+        } finally {
+            privkey.wipe()
+        }
+    }
+
     private fun loginWithNsec(nsec: String): Boolean {
         return try {
             val privkey = Nip19.nsecDecode(nsec)
             val keypair = Keys.fromPrivkey(privkey)
-            keyRepo.saveKeypair(keypair)
-            keyRepo.reloadPrefs(keypair.pubkey.toHex())
-            _npub.value = Nip19.npubEncode(keypair.pubkey)
-            _signingMode.value = SigningMode.LOCAL
-            _nsecInput.value = ""
-            _error.value = null
-            true
+            try {
+                keyRepo.saveKeypair(keypair)
+                keyRepo.reloadPrefs(keypair.pubkey.toHex())
+                _npub.value = Nip19.npubEncode(keypair.pubkey)
+                _signingMode.value = SigningMode.LOCAL
+                _nsecInput.value = ""
+                _error.value = null
+                true
+            } finally {
+                keypair.wipe()
+            }
         } catch (e: Exception) {
             _error.value = "Invalid nsec key: ${e.message}"
             false

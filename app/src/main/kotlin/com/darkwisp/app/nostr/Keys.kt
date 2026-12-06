@@ -69,6 +69,18 @@ object Keys {
         return sharedPoint.copyOfRange(1, 33)
     }
 
+    /**
+     * Derive the 16-byte entropy used by the interoperable default Spark wallet.
+     * This exact versioned HKDF contract is shared with Wisp and Zap Cooking:
+     * HKDF-SHA256(salt="wisp-spark-wallet-v1", ikm=privkey, info="entropy", L=16).
+     * Never change the salt or info without a versioned migration.
+     */
+    fun deriveSparkEntropy(privkey: ByteArray): ByteArray {
+        require(privkey.size == 32) { "Private key must be 32 bytes" }
+        val prk = Hkdf.extract("wisp-spark-wallet-v1".toByteArray(Charsets.UTF_8), privkey)
+        return Hkdf.expand(prk, "entropy".toByteArray(Charsets.UTF_8), 16)
+    }
+
 }
 
 /** Zero out sensitive byte arrays to minimize key exposure in memory. */

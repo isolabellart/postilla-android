@@ -54,6 +54,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.darkwisp.app.BuildConfig
 import com.darkwisp.app.nostr.Keys
+import com.darkwisp.app.nostr.wipe
 import java.io.File
 import java.security.SecureRandom
 
@@ -151,7 +152,30 @@ class SparkRepository(
         val random = SecureRandom()
         val entropy = ByteArray(16) // 128 bits → 12 words
         random.nextBytes(entropy)
-        return entropyToMnemonic(entropy, wordlist)
+        return try {
+            entropyToMnemonic(entropy, wordlist)
+        } finally {
+            entropy.wipe()
+        }
+    }
+
+    /**
+     * Create and persist the Wisp-compatible default Spark wallet from the local
+     * Nostr private key. This is an explicit opt-in path and refuses to replace
+     * any mnemonic already stored on this device.
+     */
+    fun generateDefaultFromPrivkey(privkey: ByteArray): String {
+        check(!hasMnemonic()) { "A Spark wallet is already configured; refusing to replace it." }
+        val entropy = Keys.deriveSparkEntropy(privkey)
+        val mnemonic = try {
+            entropyToMnemonic(entropy, requireWordlist())
+        } finally {
+            entropy.wipe()
+        }
+        // Recheck immediately before saving so a concurrent setup cannot be overwritten.
+        check(!hasMnemonic()) { "A Spark wallet was configured during recovery; refusing to replace it." }
+        saveMnemonic(mnemonic)
+        return mnemonic
     }
 
     private fun requireWordlist(): List<String> {
