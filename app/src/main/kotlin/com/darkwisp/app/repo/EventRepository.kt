@@ -118,6 +118,12 @@ class EventRepository(val profileRepo: ProfileRepository? = null, val muteRepo: 
     fun isPrivate(eventId: String): Boolean = eventId in privateEventIds
 
     /** The active account's RelayPool is injected here to keep UI cards independent of relay ownership. */
+    /** Private account-local NSpam feedback store, injected by FeedViewModel. */
+    var nspamFeedbackRepository: NSpamFeedbackRepository? = null
+
+    /** Explicitly opted-in NIP-56 reporter; returns true only after relay OK confirmation. */
+    @Volatile var nspamReportPublisher: (suspend (NostrEvent, NSpamFeedbackReason) -> Boolean)? = null
+
     @Volatile var eventBroadcastHandler: (suspend (NostrEvent) -> EventBroadcastReport)? = null
     val isBroadcastAvailable: Boolean get() = eventBroadcastHandler != null
 
