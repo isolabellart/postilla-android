@@ -27,7 +27,7 @@ fun Modifier.horizontalSectionSwipe(
                 val nextIndex = if (horizontalDrag < 0f) selectedIndex + 1 else selectedIndex - 1
                 if (nextIndex in 0 until itemCount && nextIndex != selectedIndex) {
                     onSelectionChanged(nextIndex)
-                    onHaptic()
+                    if (HapticHelper.isFeedbackEnabled()) onHaptic()
                 }
             }
             horizontalDrag = 0f

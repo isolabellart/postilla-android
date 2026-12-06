@@ -27,6 +27,9 @@ object HapticHelper {
         enabled = value
     }
 
+    /** Lets platform-haptic gesture callbacks obey Postilla's opt-out setting. */
+    fun isFeedbackEnabled(): Boolean = canVibrate()
+
     private fun canVibrate(): Boolean {
         if (!enabled) return false
         val v = vibrator ?: return false
