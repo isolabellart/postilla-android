@@ -21,7 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
-      BREEZ_API_KEY: \${{ secrets.BREEZ_API_KEY }}
+      BREEZ_API_KEY: ${{ secrets.BREEZ_API_KEY }}
     steps:
       - name: Require the versioned release branch
         shell: bash
@@ -35,28 +35,22 @@ jobs:
       - name: Check signing and Breez secrets
         shell: bash
         env:
-          KEYSTORE_B64: \${{ secrets.DARK_WISP_ENHANCED_KEYSTORE_BASE64 }}
-          STORE_PASSWORD: \${{ secrets.DARK_WISP_ENHANCED_STORE_PASSWORD }}
-          KEY_ALIAS: \${{ secrets.DARK_WISP_ENHANCED_KEY_ALIAS }}
-          KEY_PASSWORD: \${{ secrets.DARK_WISP_ENHANCED_KEY_PASSWORD }}
-          BREEZ_API_KEY: \${{ secrets.BREEZ_API_KEY }}
+          KEYSTORE_B64: ${{ secrets.DARK_WISP_ENHANCED_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.DARK_WISP_ENHANCED_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.DARK_WISP_ENHANCED_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.DARK_WISP_ENHANCED_KEY_PASSWORD }}
+          BREEZ_API_KEY: ${{ secrets.BREEZ_API_KEY }}
         run: |
           set -euo pipefail
-          missing=()
-          [[ -z "$KEYSTORE_B64" ]] && missing+=("DARK_WISP_ENHANCED_KEYSTORE_BASE64")
-          [[ -z "$STORE_PASSWORD" ]] && missing+=("DARK_WISP_ENHANCED_STORE_PASSWORD")
-          [[ -z "$KEY_ALIAS" ]] && missing+=("DARK_WISP_ENHANCED_KEY_ALIAS")
-          [[ -z "$KEY_PASSWORD" ]] && missing+=("DARK_WISP_ENHANCED_KEY_PASSWORD")
-          [[ -z "$BREEZ_API_KEY" ]] && missing+=("BREEZ_API_KEY")
-          if (( \${#missing[@]} > 0 )); then
-            echo "::error::Missing required Actions secrets: \${missing[*]}"
+          if [[ -z "$KEYSTORE_B64" || -z "$STORE_PASSWORD" || -z "$KEY_ALIAS" || -z "$KEY_PASSWORD" || -z "$BREEZ_API_KEY" ]]; then
+            echo "::error::One or more required Actions secrets are missing."
             exit 1
           fi
 
       - name: Validate Breez API key certificate
         shell: bash
         env:
-          BREEZ_API_KEY: \${{ secrets.BREEZ_API_KEY }}
+          BREEZ_API_KEY: ${{ secrets.BREEZ_API_KEY }}
         run: |
           set -euo pipefail
           CERT_PATH="$RUNNER_TEMP/breez-api-key.der"
@@ -101,17 +95,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          screenshots=(
-            "01-home-feed.jpg"
-            "02-profile.jpg"
-            "03-marketplace.jpg"
-            "04-notifications.jpg"
-            "05-chat.jpg"
-            "06-wallet.jpg"
-            "07-settings.jpg"
-            "08-translations.jpg"
-          )
-          for screenshot in "\${screenshots[@]}"; do
+          for screenshot in 01-home-feed.jpg 02-profile.jpg 03-marketplace.jpg 04-notifications.jpg 05-chat.jpg 06-wallet.jpg 07-settings.jpg 08-translations.jpg; do
             path="fastlane/metadata/android/en-US/images/zapstore/$screenshot"
             test -s "$path"
             grep -Fqx "  - ./$path" zapstore.yaml
@@ -146,10 +130,10 @@ jobs:
       - name: Decode permanent release keystore
         shell: bash
         env:
-          KEYSTORE_B64: \${{ secrets.DARK_WISP_ENHANCED_KEYSTORE_BASE64 }}
-          STORE_PASSWORD: \${{ secrets.DARK_WISP_ENHANCED_STORE_PASSWORD }}
-          KEY_ALIAS: \${{ secrets.DARK_WISP_ENHANCED_KEY_ALIAS }}
-          KEY_PASSWORD: \${{ secrets.DARK_WISP_ENHANCED_KEY_PASSWORD }}
+          KEYSTORE_B64: ${{ secrets.DARK_WISP_ENHANCED_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.DARK_WISP_ENHANCED_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.DARK_WISP_ENHANCED_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.DARK_WISP_ENHANCED_KEY_PASSWORD }}
         run: |
           set -euo pipefail
           KEYSTORE_PATH="$RUNNER_TEMP/postilla-release.jks"
@@ -275,21 +259,21 @@ jobs:
       - name: Create SLSA build provenance
         uses: actions/attest-build-provenance@v2
         with:
-          subject-path: \${{ runner.temp }}/Postilla-v2.0.18.apk
+          subject-path: ${{ runner.temp }}/Postilla-v2.0.18.apk
 
       - name: Upload signed production release candidate (not published)
         uses: actions/upload-artifact@v4
         with:
           name: postilla-production-candidate-v2.0.18
-          path: \${{ runner.temp }}/Postilla-v2.0.18.apk
+          path: ${{ runner.temp }}/Postilla-v2.0.18.apk
           if-no-files-found: error
           retention-days: 90
 
       - name: Record candidate build summary
         shell: bash
         env:
-          APK_SHA256: \${{ steps.verify.outputs.sha256 }}
-          APK_VERSION: \${{ steps.verify.outputs.version }}
+          APK_SHA256: ${{ steps.verify.outputs.sha256 }}
+          APK_VERSION: ${{ steps.verify.outputs.version }}
         run: |
           {
             echo "## Signed production candidate — not published"
