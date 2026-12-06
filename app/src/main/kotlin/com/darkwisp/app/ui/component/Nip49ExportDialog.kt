@@ -61,7 +61,7 @@ fun Nip49ExportDialog(
     var confirmation by remember { mutableStateOf("") }
     var encryptedKey by remember { mutableStateOf<String?>(null) }
     var isEncrypting by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var exportError by remember { mutableStateOf<String?>(null) }
     var showQr by remember { mutableStateOf(false) }
 
     DisposableEffect(Unit) {
@@ -88,7 +88,7 @@ fun Nip49ExportDialog(
                     }
                     Toast.makeText(context, context.getString(R.string.nip49_export_saved), Toast.LENGTH_SHORT).show()
                 } catch (e: Exception) {
-                    error = e.message ?: context.getString(R.string.nip49_export_failed)
+                    exportError = e.message ?: context.getString(R.string.nip49_export_failed)
                 }
             }
         }
@@ -106,7 +106,7 @@ fun Nip49ExportDialog(
                     )
                     OutlinedTextField(
                         value = password,
-                        onValueChange = { password = it; error = null },
+                        onValueChange = { password = it; exportError = null },
                         label = { Text(stringResource(R.string.nip49_password)) },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
@@ -114,7 +114,7 @@ fun Nip49ExportDialog(
                     )
                     OutlinedTextField(
                         value = confirmation,
-                        onValueChange = { confirmation = it; error = null },
+                        onValueChange = { confirmation = it; exportError = null },
                         label = { Text(stringResource(R.string.nip49_confirm_password)) },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
@@ -155,7 +155,7 @@ fun Nip49ExportDialog(
                         modifier = Modifier.fillMaxWidth()
                     ) { Text(stringResource(R.string.nip49_save_file)) }
                 }
-                error?.let {
+                exportError?.let {
                     Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 }
             }

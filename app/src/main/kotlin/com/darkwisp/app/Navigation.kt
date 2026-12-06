@@ -751,14 +751,6 @@ fun WispNavHost(
         HapticHelper.init(context)
         HapticHelper.setEnabled(feedViewModel.interfacePrefs.isHapticFeedbackEnabled())
     }
-    LaunchedEffect(navController) {
-        var previousRoute: String? = null
-        navController.currentBackStackEntryFlow.collect { entry ->
-            val route = entry.destination.route
-            if (previousRoute != null && route != previousRoute) HapticHelper.tap()
-            previousRoute = route
-        }
-    }
     val currentNotifSoundEnabled by rememberUpdatedState(notifSoundEnabled)
     LaunchedEffect(Unit) {
         notificationsViewModel.notifReceived.collect { kind ->
