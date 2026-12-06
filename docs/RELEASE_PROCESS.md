@@ -24,9 +24,11 @@
 3. Update `versionName` and `versionCode` in `app/build.gradle.kts` before the candidate is tested; never change application code or build inputs after staging approval.
 4. Prepare `docs/releases/vX.Y.Z.md` with the actual English and Italian highlights, fixes and known limitations in that candidate. Do not copy generic notes from an earlier version.
 5. Confirm the release tag `vX.Y.Z` does not already exist.
-6. Dispatch `.github/workflows/postilla-release.yml` manually from the versioned release branch, with the exact new tag. The workflow refuses to build or publish when the version-specific notes file is missing.
+6. Push the versioned branch and wait for `.github/workflows/postilla-release-candidate.yml`. This workflow builds and verifies the production-package APK, uploads it as an Actions artifact and creates build provenance; it does **not** create a tag, GitHub Release or Zapstore publication.
+7. Install and manually test that production candidate over the existing app. Do not change app code or build inputs after the candidate is approved.
+8. Only after explicit publication approval, dispatch `.github/workflows/postilla-release.yml` manually from the same versioned release branch with the exact new tag. The workflow refuses to build or publish when the version-specific notes file is missing.
 
-The workflow first requires the matching `docs/releases/vX.Y.Z.md` file, then builds the signed production APK, verifies its package ID, version, version code and permanent signing fingerprint, and creates the stable GitHub Release with the asset named `Postilla-vX.Y.Z.apk`. The English and Italian notes are copied verbatim from that versioned file; the workflow appends the measured APK hash and signing details. GitHub Release creation uses the job-scoped `GITHUB_TOKEN` (`contents: write`); no long-lived release PAT is required. Before building, the workflow creates and removes a temporary Git ref to verify that the token has repository write permission; it stops without publishing if repository Actions settings do not allow this.
+The publishing workflow first requires the matching `docs/releases/vX.Y.Z.md` file, then builds the signed production APK, verifies its package ID, version, version code and permanent signing fingerprint, and creates the stable GitHub Release with the asset named `Postilla-vX.Y.Z.apk`. The English and Italian notes are copied verbatim from that versioned file; the workflow appends the measured APK hash and signing details. GitHub Release creation uses the job-scoped `GITHUB_TOKEN` (`contents: write`); no long-lived release PAT is required. Before building, the workflow creates and removes a temporary Git ref to verify that the token has repository write permission; it stops without publishing if repository Actions settings do not allow this.
 
 After that job succeeds, the same Actions run invokes `zapstore-publish.yml` as a reusable workflow. This direct job dependency is the normal publication path; it does not depend on GitHub emitting a second `release` event. Stable releases continue to Zapstore automatically. Pre-releases do not.
 
@@ -57,3 +59,8 @@ For each release record:
 - GitHub Release URL and asset name;
 - APK SHA-256 and signing certificate SHA-256;
 - Zapstore run and catalog confirmation.
+
+
+## 7. Build-only production candidate
+
+`.github/workflows/postilla-release-candidate.yml` is a protected, version-specific build path. It runs on pushes to `release/postilla-v2.0.18`, repeats the staging unit tests, builds `assembleRelease`, verifies the production application ID and permanent signing certificate, audits the final DEX files, creates SLSA provenance and uploads a 90-day Actions artifact. It has read-only repository permissions and never creates a Git tag, GitHub Release or Zapstore listing.

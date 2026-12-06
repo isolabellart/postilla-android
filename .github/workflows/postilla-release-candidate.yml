@@ -1,0 +1,300 @@
+name: Postilla production release candidate (build only)
+
+on:
+  push:
+    branches:
+      - "release/postilla-v2.0.18"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+  attestations: write
+
+concurrency:
+  group: postilla-release-candidate-v2.0.18
+  cancel-in-progress: false
+
+jobs:
+  build-production-candidate:
+    name: Build and verify signed production APK without publishing
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      BREEZ_API_KEY: \${{ secrets.BREEZ_API_KEY }}
+    steps:
+      - name: Require the versioned release branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF_NAME" == "release/postilla-v2.0.18" ]] || {
+            echo "::error::This candidate workflow only accepts release/postilla-v2.0.18."
+            exit 1
+          }
+
+      - name: Check signing and Breez secrets
+        shell: bash
+        env:
+          KEYSTORE_B64: \${{ secrets.DARK_WISP_ENHANCED_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: \${{ secrets.DARK_WISP_ENHANCED_STORE_PASSWORD }}
+          KEY_ALIAS: \${{ secrets.DARK_WISP_ENHANCED_KEY_ALIAS }}
+          KEY_PASSWORD: \${{ secrets.DARK_WISP_ENHANCED_KEY_PASSWORD }}
+          BREEZ_API_KEY: \${{ secrets.BREEZ_API_KEY }}
+        run: |
+          set -euo pipefail
+          missing=()
+          [[ -z "$KEYSTORE_B64" ]] && missing+=("DARK_WISP_ENHANCED_KEYSTORE_BASE64")
+          [[ -z "$STORE_PASSWORD" ]] && missing+=("DARK_WISP_ENHANCED_STORE_PASSWORD")
+          [[ -z "$KEY_ALIAS" ]] && missing+=("DARK_WISP_ENHANCED_KEY_ALIAS")
+          [[ -z "$KEY_PASSWORD" ]] && missing+=("DARK_WISP_ENHANCED_KEY_PASSWORD")
+          [[ -z "$BREEZ_API_KEY" ]] && missing+=("BREEZ_API_KEY")
+          if (( \${#missing[@]} > 0 )); then
+            echo "::error::Missing required Actions secrets: \${missing[*]}"
+            exit 1
+          fi
+
+      - name: Validate Breez API key certificate
+        shell: bash
+        env:
+          BREEZ_API_KEY: \${{ secrets.BREEZ_API_KEY }}
+        run: |
+          set -euo pipefail
+          CERT_PATH="$RUNNER_TEMP/breez-api-key.der"
+          printf '%s' "$BREEZ_API_KEY" | base64 --decode > "$CERT_PATH"
+          test -s "$CERT_PATH"
+          ISSUER="$(openssl x509 -inform DER -in "$CERT_PATH" -noout -issuer -nameopt RFC2253)"
+          printf '%s\n' "$ISSUER" | grep -Eq '(^|[=,])CN=Breez([^,]*)($|,)' || {
+            echo "::error::BREEZ_API_KEY is not a Breez-issued DER certificate."
+            exit 1
+          }
+          echo "Breez API key certificate validated."
+
+      - name: Check out release source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify release branch, version and release notes
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION_NAME="$(grep -m1 'versionName' app/build.gradle.kts | cut -d '"' -f2)"
+          VERSION_CODE="$(grep -m1 'versionCode' app/build.gradle.kts | sed -E 's/.*= ([0-9]+).*/\1/')"
+          [[ "$GITHUB_REF_NAME" == "release/postilla-v$VERSION_NAME" ]] || {
+            echo "::error::The release branch does not match versionName $VERSION_NAME."
+            exit 1
+          }
+          [[ "$VERSION_NAME" == "2.0.18" && "$VERSION_CODE" == "218" ]] || {
+            echo "::error::Expected Postilla 2.0.18 (218), got $VERSION_NAME ($VERSION_CODE)."
+            exit 1
+          }
+          NOTES_FILE="docs/releases/v$VERSION_NAME.md"
+          test -s "$NOTES_FILE"
+          grep -Fxq "# Postilla $VERSION_NAME" "$NOTES_FILE"
+          grep -Fxq "# Postilla $VERSION_NAME (Italiano)" "$NOTES_FILE"
+          test -s "THIRD_PARTY_NOTICES.md"
+          test -s "app/src/main/assets/THIRD_PARTY_NOTICES.txt"
+          echo "Release branch, version, bilingual notes and bundled third-party notices verified."
+
+      - name: Validate Zapstore screenshot gallery
+        shell: bash
+        run: |
+          set -euo pipefail
+          screenshots=(
+            "01-home-feed.jpg"
+            "02-profile.jpg"
+            "03-marketplace.jpg"
+            "04-notifications.jpg"
+            "05-chat.jpg"
+            "06-wallet.jpg"
+            "07-settings.jpg"
+            "08-translations.jpg"
+          )
+          for screenshot in "\${screenshots[@]}"; do
+            path="fastlane/metadata/android/en-US/images/zapstore/$screenshot"
+            test -s "$path"
+            grep -Fqx "  - ./$path" zapstore.yaml
+          done
+          count="$(grep -Ec '^  - \./fastlane/metadata/android/en-US/images/zapstore/' zapstore.yaml)"
+          [[ "$count" == "8" ]]
+          echo "Eight Zapstore screenshots and manifest references verified."
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Install Android API 37
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="$ANDROID_HOME"
+          SDKMANAGER="$(find "$SDK_ROOT" -type f -name sdkmanager -print -quit)"
+          test -x "$SDKMANAGER"
+          set +o pipefail
+          yes | "$SDKMANAGER" --licenses >/dev/null
+          set -o pipefail
+          "$SDKMANAGER" --channel=3 "platforms;android-37.0" "build-tools;37.0.0"
+          test -d "$SDK_ROOT/platforms/android-37.0"
+          test -d "$SDK_ROOT/build-tools/37.0.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Decode permanent release keystore
+        shell: bash
+        env:
+          KEYSTORE_B64: \${{ secrets.DARK_WISP_ENHANCED_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: \${{ secrets.DARK_WISP_ENHANCED_STORE_PASSWORD }}
+          KEY_ALIAS: \${{ secrets.DARK_WISP_ENHANCED_KEY_ALIAS }}
+          KEY_PASSWORD: \${{ secrets.DARK_WISP_ENHANCED_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          KEYSTORE_PATH="$RUNNER_TEMP/postilla-release.jks"
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$KEYSTORE_PATH"
+          chmod 600 "$KEYSTORE_PATH"
+          test -s "$KEYSTORE_PATH"
+          {
+            echo "RELEASE_STORE_FILE=$KEYSTORE_PATH"
+            echo "RELEASE_STORE_PASSWORD=$STORE_PASSWORD"
+            echo "RELEASE_KEY_ALIAS=$KEY_ALIAS"
+            echo "RELEASE_KEY_PASSWORD=$KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
+          unset KEYSTORE_B64 STORE_PASSWORD KEY_PASSWORD
+
+      - name: Download and verify Mozilla translation engine
+        run: ./gradlew --no-daemon --no-build-cache --max-workers=2 app:downloadFoxletAar
+
+      - name: Audit release runtime dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon --no-build-cache --max-workers=2 \
+            app:dependencies --configuration releaseRuntimeClasspath \
+            > "$RUNNER_TEMP/postilla-release-runtime-dependencies.txt"
+          if grep -E 'com\.google\.android\.gms:|com\.google\.firebase:|com\.google\.mlkit:' \
+              "$RUNNER_TEMP/postilla-release-runtime-dependencies.txt"; then
+            echo "::error::Google runtime SDK dependency detected in releaseRuntimeClasspath."
+            exit 1
+          fi
+          echo "No Firebase, Google Play Services or ML Kit coordinates found in release runtime dependencies."
+
+      - name: Verify JVM crypto runtime for unit tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon --no-build-cache --max-workers=2 \
+            app:dependencies --configuration stagingUnitTestRuntimeClasspath \
+            > "$RUNNER_TEMP/postilla-unit-test-dependencies.txt"
+          grep -q 'secp256k1-kmp-jni-jvm' "$RUNNER_TEMP/postilla-unit-test-dependencies.txt"
+          if grep -q 'secp256k1-kmp-jni-android' "$RUNNER_TEMP/postilla-unit-test-dependencies.txt"; then
+            echo "::error::Android secp256k1 JNI runtime leaked into desktop unit tests."
+            exit 1
+          fi
+          echo "Unit-test crypto runtime is isolated to the desktop JVM."
+
+      - name: Run staging unit tests
+        shell: bash
+        run: |
+          ./gradlew --no-daemon --no-build-cache --max-workers=2 \
+            -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" \
+            testStagingUnitTest --stacktrace
+
+      - name: Upload unit test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: postilla-release-candidate-v2.0.18-test-reports
+          path: |
+            app/build/test-results/testStagingUnitTest/
+            app/build/reports/tests/testStagingUnitTest/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Build signed production APK
+        shell: bash
+        run: |
+          ./gradlew --no-daemon --no-build-cache --max-workers=2 \
+            -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" \
+            assembleRelease --stacktrace
+
+      - name: Verify production APK, version and permanent certificate
+        id: verify
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/release/app-release.apk"
+          test -s "$APK"
+          APKANALYZER="$(find "$ANDROID_HOME" -type f -name apkanalyzer -print -quit)"
+          test -x "$APKANALYZER"
+          PACKAGE_ID="$("$APKANALYZER" manifest application-id "$APK")"
+          VERSION_NAME="$("$APKANALYZER" manifest version-name "$APK")"
+          VERSION_CODE="$("$APKANALYZER" manifest version-code "$APK")"
+          [[ "$PACKAGE_ID" == "com.isolabellart.darkwispenhanced" ]]
+          [[ "$VERSION_NAME" == "2.0.18" && "$VERSION_CODE" == "218" ]]
+
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          test -x "$APKSIGNER"
+          SIGNATURE_OUTPUT="$("$APKSIGNER" verify --verbose --print-certs "$APK" 2>&1)"
+          printf '%s\n' "$SIGNATURE_OUTPUT" | tee "$RUNNER_TEMP/postilla-release-certificate.txt"
+          ACTUAL_CERT_SHA256="$(printf '%s\n' "$SIGNATURE_OUTPUT" \
+            | sed -nE 's/.*certificate SHA-256 digest: ([0-9A-Fa-f:]+).*/\1/p' \
+            | head -n 1 | tr -d ':' | tr '[:upper:]' '[:lower:]')"
+          EXPECTED_CERT_SHA256="86868a3659729a6531f3e8a31d5dcfe04405e2a86866f3e0eb0abb6965cdb841"
+          [[ "$ACTUAL_CERT_SHA256" == "$EXPECTED_CERT_SHA256" ]] || {
+            echo "::error::Production APK signing certificate mismatch."
+            exit 1
+          }
+
+          cp "$APK" "$RUNNER_TEMP/Postilla-v2.0.18.apk"
+          APK_SHA256="$(sha256sum "$RUNNER_TEMP/Postilla-v2.0.18.apk" | awk '{print $1}')"
+          echo "sha256=$APK_SHA256" >> "$GITHUB_OUTPUT"
+          echo "package=$PACKAGE_ID" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION_NAME ($VERSION_CODE)" >> "$GITHUB_OUTPUT"
+
+      - name: Audit final production APK DEX
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/release/app-release.apk"
+          DEX_LIST="$(unzip -Z1 "$APK" | grep -E '^classes([0-9]+)?\.dex$')"
+          test -n "$DEX_LIST"
+          : > "$RUNNER_TEMP/postilla-release-dex-strings.txt"
+          while IFS= read -r dex; do
+            unzip -p "$APK" "$dex" | strings >> "$RUNNER_TEMP/postilla-release-dex-strings.txt"
+          done <<< "$DEX_LIST"
+          if grep -E 'com/google/android/gms|com/google/firebase|com/google/mlkit' \
+              "$RUNNER_TEMP/postilla-release-dex-strings.txt"; then
+            echo "::error::Google runtime class reference detected in the final production APK."
+            exit 1
+          fi
+          echo "No Firebase, Google Play Services or ML Kit class references found in production DEX files."
+
+      - name: Create SLSA build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: \${{ runner.temp }}/Postilla-v2.0.18.apk
+
+      - name: Upload signed production release candidate (not published)
+        uses: actions/upload-artifact@v4
+        with:
+          name: postilla-production-candidate-v2.0.18
+          path: \${{ runner.temp }}/Postilla-v2.0.18.apk
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Record candidate build summary
+        shell: bash
+        env:
+          APK_SHA256: \${{ steps.verify.outputs.sha256 }}
+          APK_VERSION: \${{ steps.verify.outputs.version }}
+        run: |
+          {
+            echo "## Signed production candidate — not published"
+            echo "- Version: $APK_VERSION"
+            echo "- Package: com.isolabellart.darkwispenhanced"
+            echo "- APK SHA-256: $APK_SHA256"
+            echo "- This workflow does not create a Git tag, GitHub Release or Zapstore publication."
+          } >> "$GITHUB_STEP_SUMMARY"

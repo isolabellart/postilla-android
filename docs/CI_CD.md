@@ -8,6 +8,7 @@ This document describes the active workflow entry points. Version-specific workf
 |---|---|---|
 | `.github/workflows/postilla-ci.yml` | Pull requests to `main`; pushes to `main` and `integration/**` | Unit tests only. No signing, artifact publication or release creation. |
 | `.github/workflows/postilla-staging.yml` | Pushes to the current integration branch or `staging/**`; manual dispatch | Signed staging build, unit tests, package/version/certificate verification and CI artifact upload. Never creates a GitHub Release. |
+| `.github/workflows/postilla-release-candidate.yml` | Push to `release/postilla-v2.0.18` | Builds the signed production APK, repeats unit tests, verifies package/certificate and uploads a build-only candidate artifact. No tag, GitHub Release or Zapstore publication. |
 | `.github/workflows/postilla-release.yml` | Manual dispatch only | Protected release build from `release/postilla-vX.Y.Z`; verifies package, Gradle version, APK signature and permanent certificate before creating a GitHub Release. |
 | `.github/workflows/zapstore-publish.yml` | Reusable call from a successful stable release job; manual dispatch with an exact tag for recovery | Checks the exact stable APK and Zapstore metadata, verifies the delegated NIP-46 identity, publishes and checks the catalog. This is a public publishing action. |
 | `.github/workflows/zapstore-bunker-check.yml` | Manual dispatch only | Read-only NIP-46 identity check. It does not sign or publish an event. |
