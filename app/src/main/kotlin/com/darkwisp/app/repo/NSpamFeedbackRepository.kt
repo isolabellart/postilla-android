@@ -86,7 +86,7 @@ class NSpamFeedbackRepository(context: Context, userPubkey: String?) {
                 NSpamFeedbackRule(
                     eventId = eventId,
                     reason = reason,
-                    previewPrefixHash = prefix.takeIf { it.isNotBlank() }?.let(NSpamFeedbackPolicy::fingerprint),
+                    previewPrefixHash = prefix.takeIf { it.length >= NSpamFeedbackPolicy.MIN_PATTERN_LENGTH }?.let(NSpamFeedbackPolicy::fingerprint),
                     previewPrefixLength = prefix.length,
                     urlHashes = urls
                 )
@@ -250,7 +250,8 @@ internal object NSpamFeedbackPolicy {
             val exactSpamText = rule.reason in setOf(
                 NSpamFeedbackReason.SPAM,
                 NSpamFeedbackReason.BOT,
-                NSpamFeedbackReason.REPETITIVE
+                NSpamFeedbackReason.REPETITIVE,
+                NSpamFeedbackReason.IMPERSONATION
             ) && bodyHash != null && bodyHash == rule.bodyHash
 
             val reportedPreviewPrefix = rule.previewPrefixHash != null &&
