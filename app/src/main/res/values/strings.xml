@@ -1773,11 +1773,11 @@
     <string name="settings_haptic_feedback">Tactile feedback</string>
     <string name="settings_haptic_feedback_description">Use gentle haptic responses for navigation and important actions. Android system settings are always respected.</string>
     <string name="settings_swipe_tutorial">Swipe navigation guide</string>
-    <string name="settings_swipe_tutorial_description">Review how to move between Postilla's main sections with horizontal swipes.</string>
+    <string name="settings_swipe_tutorial_description">Review how to move between Postilla\'s main sections with horizontal swipes.</string>
     <string name="settings_replay_tutorial">Show the guide again</string>
     <string name="onboarding_swipe_title">Move through Postilla with a swipe</string>
-    <string name="onboarding_swipe_body">Many of Postilla's main screens are connected by horizontal gestures. Swipe left or right to move between sections — you do not need to return to the menu each time.</string>
+    <string name="onboarding_swipe_body">Many of Postilla\'s main screens are connected by horizontal gestures. Swipe left or right to move between sections — you do not need to return to the menu each time.</string>
     <string name="onboarding_swipe_try">Try a horizontal swipe in this area.</string>
-    <string name="onboarding_swipe_success">That's it. Explore Postilla by following the flow of your gestures.</string>
+    <string name="onboarding_swipe_success">That\'s it. Explore Postilla by following the flow of your gestures.</string>
     <string name="auth_nsec_npub_ncryptsec">nsec, ncryptsec or npub</string>
 </resources>

@@ -1757,7 +1757,7 @@
     <string name="nip49_export_copied">Backup cifrato copiato.</string>
     <string name="nip49_export_failed">Impossibile creare o salvare il backup cifrato.</string>
     <string name="nip49_qr_content_description">Codice QR contenente una chiave privata Nostr cifrata</string>
-    <string name="nip49_qr_warning">Questo QR contiene una chiave cifrata sensibile. Chi possiede il QR e la password può accedere all'account.</string>
+    <string name="nip49_qr_warning">Questo QR contiene una chiave cifrata sensibile. Chi possiede il QR e la password può accedere all\'account.</string>
     <string name="wallet_default_from_nostr_title">Usa il mio wallet Spark predefinito</string>
     <string name="wallet_default_from_nostr_subtitle">Recupera il wallet compatibile con Wisp dalla chiave privata Nostr locale. I wallet esistenti non vengono mai sostituiti.</string>
     <string name="settings_haptic_feedback">Feedback aptico</string>
@@ -1766,8 +1766,8 @@
     <string name="settings_swipe_tutorial_description">Rivedi come spostarti tra le sezioni principali di Postilla con gli swipe orizzontali.</string>
     <string name="settings_replay_tutorial">Mostra di nuovo la guida</string>
     <string name="onboarding_swipe_title">Esplora Postilla con uno swipe</string>
-    <string name="onboarding_swipe_body">Molte schermate principali di Postilla sono collegate da gesti orizzontali. Scorri a sinistra o a destra per passare da una sezione all'altra: non devi tornare ogni volta al menu.</string>
-    <string name="onboarding_swipe_try">Prova uno swipe orizzontale in quest'area.</string>
+    <string name="onboarding_swipe_body">Molte schermate principali di Postilla sono collegate da gesti orizzontali. Scorri a sinistra o a destra per passare da una sezione all\'altra: non devi tornare ogni volta al menu.</string>
+    <string name="onboarding_swipe_try">Prova uno swipe orizzontale in quest\'area.</string>
     <string name="onboarding_swipe_success">Ecco fatto. Esplora Postilla seguendo il flusso dei tuoi gesti.</string>
     <string name="auth_nsec_npub_ncryptsec">nsec, ncryptsec o npub</string>
 </resources>
