@@ -286,7 +286,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         app, contactRepo, muteRepo, relayListRepo, relayPool, subManager, relayScoreBoard, pubkeyHex, socialGraphDb
     )
     val safetyPrefs = SafetyPreferences(app, pubkeyHex)
-    val spamAuthorCache = com.darkwisp.app.repo.SpamAuthorCache()
+    val spamAuthorCache = com.darkwisp.app.repo.SpamAuthorCache.shared
     @Volatile
     var nspamClassifier: com.darkwisp.app.ml.NSpamClassifier? = null
         private set
@@ -301,13 +301,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         notifRepo.contactRepo = contactRepo
         notifRepo.extendedNetworkRepo = extendedNetworkRepo
         viewModelScope.launch(Dispatchers.Default) {
-            nspamClassifier = try {
-                val weights = com.darkwisp.app.ml.NSpamWeights.loadFromAssets(app)
-                com.darkwisp.app.ml.NSpamClassifier(weights)
-            } catch (e: Exception) {
-                Log.e("FeedVM", "Failed to load nspam weights", e)
-                null
-            }
+            nspamClassifier = com.darkwisp.app.repo.SpamModerationRuntime.loadClassifier(app)
             _nspamClassifierState.value = nspamClassifier
             notifRepo.spamClassifier = nspamClassifier
         }
