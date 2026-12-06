@@ -46,7 +46,7 @@ class NSpamFeedbackRepository(context: Context, userPubkey: String?) {
     }
     private val prefs: SharedPreferences =
         appContext.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
-    private val lock = locks.getOrPut(prefsName) { Any() }
+    private val lock = locks.computeIfAbsent(prefsName) { Any() }
 
     fun report(event: NostrEvent, reason: NSpamFeedbackReason) {
         saveReport(
@@ -140,8 +140,8 @@ class NSpamFeedbackRepository(context: Context, userPubkey: String?) {
     fun shouldSuppress(event: NostrEvent): Boolean = hasMatchingReport(event)
 
     private fun readRules(): List<NSpamFeedbackRule> {
-        val json = runCatching { JSONArray(prefs.getString(KEY_RULES, "[]")) }.getOrNull()
-            ?: return emptyList()
+        val raw = prefs.getString(KEY_RULES, "[]") ?: "[]"
+        val json = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
         return buildList {
             for (index in 0 until json.length()) {
                 val item = json.optJSONObject(index) ?: continue
