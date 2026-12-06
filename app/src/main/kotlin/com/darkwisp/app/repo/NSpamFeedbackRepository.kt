@@ -206,7 +206,7 @@ internal object NSpamFeedbackPolicy {
     fun normalize(content: String): String =
         Normalizer.normalize(content, Normalizer.Form.NFKC)
             .lowercase(Locale.ROOT)
-            .replace(Regex("""\\s+"""), " ")
+            .replace(Regex("""\s+"""), " ")
             .trim()
 
     fun stripPreviewEllipsis(value: String): String =
