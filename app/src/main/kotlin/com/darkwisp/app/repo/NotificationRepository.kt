@@ -898,13 +898,7 @@ class NotificationRepository(
         val cache = spamAuthorCache ?: return
         val repo = eventRepo ?: return
         val notes = repo.getCachedEventsByAuthor(event.pubkey, 1, 10)
-        if (notes.isEmpty()) return
-        if (cache.get(event.pubkey, notes.size) != null) return
-        val inputs = notes.map { e ->
-            com.darkwisp.app.ml.NoteInput(e.content, e.tags, e.created_at)
-        }
-        val score = classifier.score(inputs)
-        if (score != null) cache.put(event.pubkey, score, inputs.size)
+        scoreSpamAuthor(event.pubkey, notes, classifier, cache)
     }
 
     private fun mergeReply(event: NostrEvent, replyTarget: String, replyTargetHint: String?): Boolean {
