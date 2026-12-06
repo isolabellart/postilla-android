@@ -902,6 +902,9 @@ class NotificationRepository(
     }
 
     private fun mergeReply(event: NostrEvent, replyTarget: String, replyTargetHint: String?): Boolean {
+        val feedback = eventRepo?.nspamFeedbackRepository
+        if (feedback?.isFalsePositive(event.id) == true) return true
+        if (feedback?.shouldSuppress(event) == true) return false
         // Score was computed off-lock in warmSpamScore; use the same decision rule as
         // the feed thread and Marketplace comment views.
         val authorNotes = eventRepo?.getCachedEventsByAuthor(event.pubkey, 1, 10).orEmpty()
