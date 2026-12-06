@@ -1462,4 +1462,5 @@
     <string name="nspam_not_spam_saved">피드백이 업데이트되었습니다. 이 노트는 더 이상 로컬 스팸 규칙에 일치하지 않습니다.</string>
     <string name="nspam_nip56_published">Nostr 신고가 릴레이에서 수락되었습니다.</string>
     <string name="nspam_nip56_failed">로컬 피드백은 저장되었지만 Nostr 신고는 확인되지 않았습니다.</string>
+    <string name="nspam_feedback_saved_title">피드백이 저장되었습니다</string>
 </resources>
