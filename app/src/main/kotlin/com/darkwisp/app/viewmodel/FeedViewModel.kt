@@ -566,6 +566,9 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         liveStreamRepo.clear()
     }
     fun reloadForNewAccount() {
+        // Keep local NSpam feedback isolated when the active Nostr account changes.
+        eventRepo.nspamFeedbackRepository =
+            com.darkwisp.app.repo.NSpamFeedbackRepository(getApplication(), getUserPubkey())
         safetyPrefs.reload(getUserPubkey())
         interfacePrefs.reload(getUserPubkey())
         startup.reloadForNewAccount()
