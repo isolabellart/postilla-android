@@ -201,7 +201,7 @@ class NSpamFeedbackRepository(context: Context, userPubkey: String?) {
 
 internal object NSpamFeedbackPolicy {
     const val MIN_PATTERN_LENGTH = 64
-    private val urlRegex = Regex("""https?://[^\\s<>()]+""", RegexOption.IGNORE_CASE)
+    private val urlRegex = Regex("""https?://[^\s<>()]+""", RegexOption.IGNORE_CASE)
 
     fun normalize(content: String): String =
         Normalizer.normalize(content, Normalizer.Form.NFKC)
