@@ -40,6 +40,7 @@ internal class BackgroundSpamFilter(
     private val safetyPreferences = SafetyPreferences(appContext, userPubkey)
     private val contactRepository = ContactRepository(appContext, userPubkey)
     private val authorCache = SpamAuthorCache.shared
+    private val feedbackRepository = NSpamFeedbackRepository(appContext, userPubkey)
 
     @Volatile private var closed = false
     @Volatile private var persistence: EventPersistence? = null
@@ -52,9 +53,8 @@ internal class BackgroundSpamFilter(
             safetyPreferences.reload(userPubkey)
             contactRepository.reload(userPubkey)
 
-            val feedback = NSpamFeedbackRepository(appContext, userPubkey)
-            if (feedback.isFalsePositive(event.id)) return@withContext false
-            if (feedback.shouldSuppress(event)) return@withContext true
+            if (feedbackRepository.isFalsePositive(event.id)) return@withContext false
+            if (feedbackRepository.shouldSuppress(event)) return@withContext true
 
             val spamEnabled = safetyPreferences.spamFilterEnabled.value
             val isFollowing = contactRepository.isFollowing(event.pubkey)
