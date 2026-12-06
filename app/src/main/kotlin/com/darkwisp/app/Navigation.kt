@@ -1095,8 +1095,8 @@ fun WispNavHost(
         }
 
         composable(Routes.FEED) {
-            LaunchedEffect(Unit) {
-                if (!feedViewModel.interfacePrefs.isSwipeTutorialShown()) {
+            LaunchedEffect(loadingComplete) {
+                if (loadingComplete && !feedViewModel.interfacePrefs.isSwipeTutorialShown()) {
                     feedViewModel.interfacePrefs.setSwipeTutorialShown(true)
                     navController.navigate("swipe_tutorial") { launchSingleTop = true }
                 }
