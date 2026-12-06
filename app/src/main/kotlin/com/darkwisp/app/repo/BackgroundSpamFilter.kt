@@ -52,6 +52,10 @@ internal class BackgroundSpamFilter(
             safetyPreferences.reload(userPubkey)
             contactRepository.reload(userPubkey)
 
+            val feedback = NSpamFeedbackRepository(appContext, userPubkey)
+            if (feedback.isFalsePositive(event.id)) return@withContext false
+            if (feedback.shouldSuppress(event)) return@withContext true
+
             val spamEnabled = safetyPreferences.spamFilterEnabled.value
             val isFollowing = contactRepository.isFollowing(event.pubkey)
             val isSafelisted = safetyPreferences.isSpamSafelisted(event.pubkey)
