@@ -1030,6 +1030,30 @@ class PostillaNotificationService : Service() {
             )
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
 
+        if (payload.kind == 1 || payload.kind == Nip22.KIND_COMMENT) {
+            val reportIntent = Intent(this, NSpamFeedbackReceiver::class.java).apply {
+                action = NSpamFeedbackReceiver.ACTION_REPORT_SPAM
+                data = Uri.parse("postilla://nspam/report/${payload.eventId}")
+                putExtra(NSpamFeedbackReceiver.EXTRA_EVENT_ID, payload.eventId)
+                putExtra(NSpamFeedbackReceiver.EXTRA_AUTHOR_PUBKEY, payload.actorPubkey)
+                putExtra(NSpamFeedbackReceiver.EXTRA_USER_PUBKEY, config.userPubkey)
+                putExtra(NSpamFeedbackReceiver.EXTRA_PREVIEW, payload.preview)
+            }
+            val reportPendingIntent = PendingIntent.getBroadcast(
+                this,
+                payload.eventId.hashCode(),
+                reportIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.addAction(
+                NotificationCompat.Action.Builder(
+                    android.R.drawable.ic_dialog_alert,
+                    getString(R.string.nspam_report_spam),
+                    reportPendingIntent
+                ).build()
+            )
+        }
+
         manager.notify(payload.eventId.hashCode(), builder.build())
 
         if (allowAvatarFetch && profile?.pictureUrl != null && avatar == null) {
