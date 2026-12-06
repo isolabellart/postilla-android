@@ -196,7 +196,7 @@ fun AuthScreen(
             OutlinedTextField(
                 value = nsecInput,
                 onValueChange = { viewModel.updateNsecInput(it) },
-                label = { Text(stringResource(R.string.auth_nsec_or_npub)) },
+                label = { Text(stringResource(R.string.auth_nsec_npub_ncryptsec)) },
                 singleLine = true,
                 visualTransformation = if (nsecVisible) VisualTransformation.None else PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
@@ -290,6 +290,13 @@ fun AuthScreen(
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                         modifier = Modifier.fillMaxWidth()
                     )
+                    error?.let {
+                        Text(
+                            text = it,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
                 },
                 confirmButton = {
                     Button(

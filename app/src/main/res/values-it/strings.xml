@@ -1769,4 +1769,5 @@
     <string name="onboarding_swipe_body">Molte schermate principali di Postilla sono collegate da gesti orizzontali. Scorri a sinistra o a destra per passare da una sezione all'altra: non devi tornare ogni volta al menu.</string>
     <string name="onboarding_swipe_try">Prova uno swipe orizzontale in quest'area.</string>
     <string name="onboarding_swipe_success">Ecco fatto. Esplora Postilla seguendo il flusso dei tuoi gesti.</string>
+    <string name="auth_nsec_npub_ncryptsec">nsec, ncryptsec o npub</string>
 </resources>

@@ -1779,4 +1779,5 @@
     <string name="onboarding_swipe_body">Many of Postilla's main screens are connected by horizontal gestures. Swipe left or right to move between sections — you do not need to return to the menu each time.</string>
     <string name="onboarding_swipe_try">Try a horizontal swipe in this area.</string>
     <string name="onboarding_swipe_success">That's it. Explore Postilla by following the flow of your gestures.</string>
+    <string name="auth_nsec_npub_ncryptsec">nsec, ncryptsec or npub</string>
 </resources>
