@@ -1,10 +1,33 @@
 package com.darkwisp.app.repo
 
 import com.darkwisp.app.ml.NSpamClassifier
+import android.content.Context
+import android.util.Log
+import com.darkwisp.app.ml.NSpamWeights
 import com.darkwisp.app.ml.NoteInput
 import com.darkwisp.app.nostr.Nip10
 import com.darkwisp.app.nostr.Nip22
 import com.darkwisp.app.nostr.NostrEvent
+
+/** One in-process model instance shared by FeedViewModel and the background notification service. */
+internal object SpamModerationRuntime {
+    @Volatile private var sharedClassifier: NSpamClassifier? = null
+    @Volatile private var initializationAttempted = false
+
+    @Synchronized
+    fun loadClassifier(context: Context): NSpamClassifier? {
+        sharedClassifier?.let { return it }
+        if (initializationAttempted) return null
+        initializationAttempted = true
+        val loaded = runCatching {
+            NSpamClassifier(NSpamWeights.loadFromAssets(context.applicationContext))
+        }.onFailure {
+            Log.e("NSpam", "Failed to load NSpam weights", it)
+        }.getOrNull()
+        sharedClassifier = loaded
+        return loaded
+    }
+}
 
 /** Shared author-level spam decision used by feed threads and Marketplace discussions. */
 internal const val SPAM_AUTHOR_SCORE_THRESHOLD = 0.7f

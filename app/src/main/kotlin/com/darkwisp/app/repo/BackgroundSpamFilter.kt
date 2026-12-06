@@ -5,7 +5,6 @@ import android.util.Log
 import com.darkwisp.app.db.EventPersistence
 import com.darkwisp.app.db.WispObjectBox
 import com.darkwisp.app.ml.NSpamClassifier
-import com.darkwisp.app.ml.NSpamWeights
 import com.darkwisp.app.nostr.NostrEvent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -25,7 +24,6 @@ internal class BackgroundSpamFilter(
     private val authorCache = SpamAuthorCache.shared
 
     @Volatile private var closed = false
-    @Volatile private var classifier: NSpamClassifier? = null
     @Volatile private var persistence: EventPersistence? = null
 
     suspend fun shouldSuppress(event: NostrEvent): Boolean {
@@ -62,17 +60,8 @@ internal class BackgroundSpamFilter(
         }
     }
 
-    @Synchronized
-    private fun loadClassifier(): NSpamClassifier? {
-        classifier?.let { return it }
-        val loaded = runCatching {
-            NSpamClassifier(NSpamWeights.loadFromAssets(appContext))
-        }.onFailure {
-            Log.w(TAG, "Unable to load NSpam model for Android notifications", it)
-        }.getOrNull() ?: return null
-        classifier = loaded
-        return loaded
-    }
+    private fun loadClassifier(): NSpamClassifier? =
+        SpamModerationRuntime.loadClassifier(appContext)
 
     @Synchronized
     private fun loadPersistence(): EventPersistence? {
