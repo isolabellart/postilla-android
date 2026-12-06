@@ -1516,4 +1516,21 @@
     <string name="settings_update_check_available">Postilla %1$s est disponible. L’avis de mise à jour apparaîtra en haut de l’application.</string>
     <string name="settings_update_check_preview">Version Preview : l’offre de test %1$s est active ; les mises à jour stables sont désactivées dans Preview.</string>
     <string name="settings_update_check_failed">Impossible de vérifier les mises à jour. Vérifiez votre connexion Internet et réessayez.</string>
+
+    <string name="nspam_report_spam">Signaler comme spam</string>
+    <string name="nspam_report_saved">Merci. Ce retour reste sur cet appareil.</string>
+    <string name="nspam_report_failed">Impossible d’enregistrer le signalement de spam.</string>
+    <string name="nspam_report_title">Signaler cette note</string>
+    <string name="nspam_report_explanation">Choisissez un motif. Le signalement reste privé, sauf si vous choisissez aussi de publier un rapport Nostr.</string>
+    <string name="nspam_reason_spam">Spam ou promotion indésirable</string>
+    <string name="nspam_reason_scam">Arnaque ou lien suspect</string>
+    <string name="nspam_reason_bot">Réponses automatisées ou de type bot</string>
+    <string name="nspam_reason_impersonation">Usurpation d’identité</string>
+    <string name="nspam_reason_repetitive">Contenu répété ou copié</string>
+    <string name="nspam_publish_nip56">Publier également un rapport NIP-56</string>
+    <string name="nspam_report_confirm">Enregistrer le signalement</string>
+    <string name="nspam_not_spam">Pas du spam</string>
+    <string name="nspam_not_spam_saved">Retour mis à jour. Cette note ne correspondra plus à vos règles anti-spam locales.</string>
+    <string name="nspam_nip56_published">Rapport Nostr accepté par un relais.</string>
+    <string name="nspam_nip56_failed">Retour local enregistré, mais le rapport Nostr n’a pas été confirmé.</string>
 </resources>
