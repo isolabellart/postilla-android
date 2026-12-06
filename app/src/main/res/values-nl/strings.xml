@@ -1479,4 +1479,5 @@
     <string name="nspam_not_spam_saved">Feedback bijgewerkt. Deze notitie valt niet langer onder je lokale spamregels.</string>
     <string name="nspam_nip56_published">Nostr-melding is door een relay geaccepteerd.</string>
     <string name="nspam_nip56_failed">Lokale feedback is opgeslagen, maar de Nostr-melding is niet bevestigd.</string>
+    <string name="nspam_feedback_saved_title">Feedback opgeslagen</string>
 </resources>
