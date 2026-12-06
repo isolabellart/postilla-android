@@ -169,11 +169,13 @@ fun Nip49ExportDialog(
                         scope.launch {
                             try {
                                 val passwordCopy = password
-                                encryptedKey = withContext(Dispatchers.Default) {
+                                val result = withContext(Dispatchers.Default) {
                                     Nip49.encrypt(secret, passwordCopy)
                                 }
+                                encryptedKey = result
+                                secret.fill(0)
                             } catch (e: Exception) {
-                                error = e.message ?: context.getString(R.string.nip49_export_failed)
+                                exportError = e.message ?: context.getString(R.string.nip49_export_failed)
                             } finally {
                                 isEncrypting = false
                                 password = ""
