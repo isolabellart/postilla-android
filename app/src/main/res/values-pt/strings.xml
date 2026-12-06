@@ -1464,4 +1464,21 @@
     <string name="settings_update_check_available">O Postilla %1$s está disponível. O aviso de atualização aparecerá no topo da aplicação.</string>
     <string name="settings_update_check_preview">Versão Preview: a oferta de teste %1$s está ativa; as atualizações estáveis estão desativadas na Preview.</string>
     <string name="settings_update_check_failed">Não foi possível verificar as atualizações. Verifica a ligação à Internet e tenta novamente.</string>
+
+    <string name="nspam_report_spam">Denunciar como spam</string>
+    <string name="nspam_report_saved">Obrigado. Este feedback permanece neste dispositivo.</string>
+    <string name="nspam_report_failed">Não foi possível guardar a denúncia de spam.</string>
+    <string name="nspam_report_title">Denunciar esta nota</string>
+    <string name="nspam_report_explanation">Escolhe um motivo. A denúncia permanece privada, a menos que também escolhas publicar um relatório Nostr.</string>
+    <string name="nspam_reason_spam">Spam ou promoção indesejada</string>
+    <string name="nspam_reason_scam">Burla ou ligação suspeita</string>
+    <string name="nspam_reason_bot">Respostas automatizadas ou semelhantes a bots</string>
+    <string name="nspam_reason_impersonation">Usurpação de identidade</string>
+    <string name="nspam_reason_repetitive">Conteúdo repetido ou copiado</string>
+    <string name="nspam_publish_nip56">Publicar também um relatório NIP-56</string>
+    <string name="nspam_report_confirm">Guardar denúncia</string>
+    <string name="nspam_not_spam">Não é spam</string>
+    <string name="nspam_not_spam_saved">Feedback atualizado. Esta nota deixa de corresponder às tuas regras locais de spam.</string>
+    <string name="nspam_nip56_published">Relatório Nostr aceite por um relay.</string>
+    <string name="nspam_nip56_failed">Feedback local guardado, mas o relatório Nostr não foi confirmado.</string>
 </resources>
