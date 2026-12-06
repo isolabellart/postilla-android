@@ -3,6 +3,7 @@ package com.darkwisp.app.repo
 import android.content.Context
 import android.content.SharedPreferences
 import com.darkwisp.app.nostr.NostrEvent
+import com.darkwisp.app.ml.NSpamPreprocessor
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URI
@@ -205,6 +206,7 @@ internal object NSpamFeedbackPolicy {
 
     fun normalize(content: String): String =
         Normalizer.normalize(content, Normalizer.Form.NFKC)
+            .filter { it !in NSpamPreprocessor.INVISIBLE_CHARS }
             .lowercase(Locale.ROOT)
             .replace(Regex("""\s+"""), " ")
             .trim()
@@ -218,7 +220,7 @@ internal object NSpamFeedbackPolicy {
             .joinToString("") { byte -> "%02x".format(byte) }
 
     fun urlFingerprints(content: String): Set<String> =
-        urlRegex.findAll(content)
+        urlRegex.findAll(normalize(content))
             .map { it.value.trimEnd('.', ',', ';', ':', '!', '?', ')', ']', '}') }
             .mapNotNull { canonicalUrl(it) }
             .map(::fingerprint)
