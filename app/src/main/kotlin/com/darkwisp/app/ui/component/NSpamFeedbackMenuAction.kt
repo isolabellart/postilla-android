@@ -47,6 +47,7 @@ internal fun NSpamFeedbackMenuAction(
     var revision by remember(event.id) { mutableIntStateOf(0) }
     val alreadyFlagged = remember(event.id, revision) { feedback.hasMatchingReport(event) }
     var showDialog by remember(event.id) { mutableStateOf(false) }
+    var showSavedDialog by remember(event.id) { mutableStateOf(false) }
     var selectedReason by remember(event.id) { mutableStateOf(NSpamFeedbackReason.SPAM) }
     var publishNip56 by remember(event.id) { mutableStateOf(false) }
 
@@ -136,8 +137,7 @@ internal fun NSpamFeedbackMenuAction(
                         showDialog = false
                         feedback.report(event, selectedReason)
                         revision++
-                        eventRepo.purgeNSpamFeedback()
-                        Toast.makeText(context, R.string.nspam_report_saved, Toast.LENGTH_SHORT).show()
+                        showSavedDialog = true
                         if (publishNip56) {
                             scope.launch {
                                 val confirmed = runCatching {
@@ -159,6 +159,39 @@ internal fun NSpamFeedbackMenuAction(
             dismissButton = {
                 TextButton(onClick = { showDialog = false }) {
                     Text(stringResource(android.R.string.cancel))
+                }
+            }
+        )
+    }
+
+    if (showSavedDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                showSavedDialog = false
+                eventRepo.purgeNSpamFeedback()
+            },
+            title = { Text(stringResource(R.string.nspam_feedback_saved_title)) },
+            text = { Text(stringResource(R.string.nspam_report_saved)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showSavedDialog = false
+                        eventRepo.purgeNSpamFeedback()
+                    }
+                ) {
+                    Text(stringResource(android.R.string.ok))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        feedback.markNotSpam(event)
+                        revision++
+                        showSavedDialog = false
+                        Toast.makeText(context, R.string.nspam_not_spam_saved, Toast.LENGTH_SHORT).show()
+                    }
+                ) {
+                    Text(stringResource(R.string.nspam_not_spam))
                 }
             }
         )
