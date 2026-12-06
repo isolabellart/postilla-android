@@ -20,17 +20,17 @@ Wisp and Dark Wisp already provide much of the underlying Nostr functionality: r
 Postilla's own focus is the experience around that foundation:
 
 - **A distinct mobile experience:** an editorial visual identity, redesigned navigation and a more integrated set of everyday tools.
-- **Nostr Marketplace:** publish and manage NIP-99 listings (kind 30402), discover products and services, save favourites, react, Zap and comment. NIP-22 support is partial: top-level listing comments are supported, but replies to comments are not yet implemented as NIP-22 threads.
-- **Stories:** temporary photo and video posts using the MiaLuna-compatible kind 1418 format, with private sharing of Stories and notes through NIP-17.
+- **Nostr Marketplace:** publish and manage NIP-99 listings (kind 30402), search for products and services, save favourites, react and Zap. Discussions use NIP-22 (kind 1111), including nested replies linked to the original listing.
+- **Stories:** temporary photo and video posts in the MiaLuna-compatible kind 1418 format, with text overlays and cards linking to shared posts. Stories and notes can be privately shared with selected contacts through NIP-17; delivery is confirmed against the recipient's published kind-10050 inbox relays. Optional private view receipts use kind 1417. When replying to a Story, playback pauses while writing and until relay delivery is confirmed, and the reply composer remains visible above the Android keyboard. If no relay confirms delivery, Postilla reports the failure and keeps the reply available for retry.
 - **Translation choices:** on-device translation based on Firefox Translation/Bergamot, with optional DeepL integration.
-- **Native background notifications:** a dedicated Android service handles supported Nostr activity. Background delivery for NIP-17 gift-wrapped direct messages remains a known limitation.
-- **A more independent Android runtime:** no runtime dependency on Google Play Services, Firebase or ML Kit. Translation can run locally without sending text to an external service; DeepL is optional.
+- **Android system notifications:** an optional persistent foreground service connects directly to configured Nostr relays and posts alerts in the Android notification shade — no Firebase Cloud Messaging or external push gateway. It covers mentions, replies and comments (including NIP-22), reactions, reposts, zaps, direct messages and selected NIP-29 groups. NIP-17 alerts use the account's published kind-10050 DM inbox relay list. Sender details can be shown when local decryption or compatible silent NIP-55 remote decryption is available; otherwise Postilla falls back to a generic alert. Private-message text is never shown in notification previews. Android permissions, network and relay availability, battery restrictions or an explicit force-stop can interrupt delivery.
+- **A more independent Android runtime:** Firefox Translation/Bergamot runs on-device without sending text to a translation server. DeepL is optional and remote.
 
 These are product and implementation differences, not a claim that Postilla is universally better than Wisp or Dark Wisp. The projects share a technical lineage and continue to evolve independently.
 
 ## Features
 
-- Nostr feeds, profiles, hashtag discovery, search, threads, long-form articles, polls and rich media.
+- Nostr feeds, profiles, hashtag discovery, search, threads, long-form articles, polls, rich media and NIP-29 group chats.
 - Publishing, replies, reposts, reactions, bookmarks and drafts.
 - NIP-17 encrypted messaging, legacy NIP-04 compatibility, supported media attachments and optional translation.
 - Stories, a NIP-99 Marketplace and Lightning through Breez SDK Spark or Nostr Wallet Connect (NIP-47).
@@ -39,7 +39,7 @@ These are product and implementation differences, not a claim that Postilla is u
 
 ## Protocols and limitations
 
-Nostr support includes NIP-01, 02, 04, 05, 09, 10, 11, 13, 17, 18, 19, 23, 25, 30, 37, 42, 44, 47, 51, 53, 55, 57, 65, 68, 69, 71, 78, 88 and 99, plus Blossom media servers and BOLT-11 invoices. Support is not identical for every NIP: NIP-22 listing comments are partial, and NIP-17 background notification delivery is limited. Event history and delivery depend on the relays used by each account and by other participants.
+Nostr support includes NIP-01, 02, 04, 05, 09, 10, 11, 13, 17, 18, 19, 22, 23, 25, 29, 30, 37, 42, 44, 47, 51, 53, 55, 57, 65, 68, 69, 71, 78, 88 and 99, plus Blossom media servers and BOLT-11 invoices. NIP-22 addressable-root discussions support nested replies, including Marketplace listing threads. Background NIP-17 notifications require the account's published kind-10050 inbox relay list; identifying the sender also requires local decryption or a remote signer that supports silent NIP-44 decryption. When that is unavailable, Postilla can still display a generic DM alert. All background delivery remains dependent on relay reachability, Android notification permission and battery/background restrictions. Event history and delivery depend on the relays used by each account and by other participants.
 
 ## Screenshots
 
@@ -90,7 +90,7 @@ The production application ID and signing identity are retained from the Dark Wi
 
 ## Build and contribute
 
-Requirements: JDK 17 and Android SDK 35 or later.
+Requirements: JDK 17 and Android SDK 37 (the project's compile SDK).
 
 ```bash
 git clone https://github.com/isolabellart/postilla-android.git
@@ -120,25 +120,25 @@ Un client Android indipendente e open source per Nostr, nato sulle fondamenta di
 Wisp e Dark Wisp includono già molte delle fondamenta Nostr: routing dei relay, messaggistica cifrata, firma remota, Lightning, feed e contenuti multimediali. Postilla riconosce questo lavoro ereditato e si distingue per ciò che ha costruito attorno a esso:
 
 - **Esperienza mobile:** identità visiva editoriale, navigazione ripensata e strumenti più integrati.
-- **Marketplace Nostr:** annunci NIP-99 (kind 30402), ricerca, preferiti, reazioni, Zap e commenti. I commenti NIP-22 sono parziali: sono supportati quelli di primo livello, non le risposte in thread NIP-22.
-- **Storie:** foto e video temporanei nel formato kind 1418 compatibile con MiaLuna, condivisibili in privato tramite NIP-17.
+- **Marketplace Nostr:** pubblicazione e gestione di annunci NIP-99 (kind 30402), ricerca di prodotti e servizi, preferiti, reazioni e Zap. Le discussioni usano NIP-22 (kind 1111) e supportano risposte annidate collegate all'annuncio originale.
+- **Storie:** foto e video temporanei nel formato kind 1418 compatibile con MiaLuna, con sovrapposizioni di testo e schede che rimandano ai post condivisi. Storie e note si possono inviare privatamente a contatti selezionati tramite NIP-17; la consegna è confermata dai relay inbox kind 10050 pubblicati dal destinatario. Le ricevute private di visualizzazione sono opzionali (kind 1417). Quando si risponde a una Storia, la riproduzione resta in pausa durante la scrittura e fino alla conferma del relay; il campo di risposta resta visibile sopra la tastiera Android. Se nessun relay conferma la consegna, Postilla segnala l'errore e conserva la risposta per un nuovo tentativo.
 - **Traduzione:** Firefox Translation/Bergamot sul dispositivo, con DeepL come servizio opzionale.
-- **Notifiche native:** un servizio Android gestisce le attività Nostr supportate; la consegna in background dei messaggi NIP-17 con gift wrap resta limitata.
-- **Runtime più indipendente:** nessuna dipendenza runtime da Google Play Services, Firebase o ML Kit.
+- **Notifiche Android di sistema:** un servizio persistente in primo piano si collega direttamente ai relay Nostr e pubblica avvisi nella tendina delle notifiche Android, senza Firebase Cloud Messaging o gateway push esterni. Copre menzioni, risposte e commenti (compreso NIP-22), reazioni, repost, Zap, messaggi privati e gruppi NIP-29 selezionati. Gli avvisi NIP-17 usano la lista personale pubblicata dei relay DM (kind 10050); per mostrare il mittente servono la decifratura locale o un signer remoto compatibile con la decifratura silenziosa NIP-55. Quando non è disponibile, l'avviso resta generico. Il testo dei messaggi privati non compare nelle anteprime. Permessi Android, rete e disponibilità dei relay, restrizioni della batteria o un Force stop possono interrompere la consegna.
+- **Runtime Android più indipendente:** Firefox Translation/Bergamot traduce sul dispositivo senza inviare il testo a un server di traduzione. DeepL è opzionale e remoto.
 
 Postilla non sostiene di essere migliore di Wisp o Dark Wisp in ogni ambito: i tre progetti condividono una discendenza tecnica e continuano a evolversi autonomamente.
 
 ## Funzionalità e protocolli
 
-Feed, profili, hashtag, ricerca, articoli, sondaggi, post multimediali, messaggi cifrati NIP-17 e compatibilità NIP-04, Storie, Marketplace NIP-99, wallet Breez SDK Spark, NWC, Zap, account multipli, firma locale o remota, preferenze relay, controlli per la privacy, Tor opzionale e attività live NIP-53.
+Feed, profili, hashtag, ricerca, articoli, sondaggi, post multimediali, messaggi cifrati NIP-17 e compatibilità NIP-04, gruppi NIP-29, Storie, Marketplace NIP-99, wallet Breez SDK Spark, NWC, Zap, account multipli, firma locale o remota, preferenze relay, controlli per la privacy, Tor opzionale e attività live NIP-53.
 
-Protocolli principali: NIP-01, 02, 04, 05, 09, 10, 11, 13, 17, 18, 19, 23, 25, 30, 37, 42, 44, 47, 51, 53, 55, 57, 65, 68, 69, 71, 78, 88 e 99, oltre a Blossom e BOLT-11. Il supporto NIP-22 è parziale e le notifiche in background per i messaggi NIP-17 sono limitate. Cronologia e consegna dipendono dai relay disponibili.
+Protocolli principali: NIP-01, 02, 04, 05, 09, 10, 11, 13, 17, 18, 19, 22, 23, 25, 29, 30, 37, 42, 44, 47, 51, 53, 55, 57, 65, 68, 69, 71, 78, 88 e 99, oltre a Blossom e BOLT-11. Le discussioni NIP-22 su radici indirizzabili, inclusi gli annunci Marketplace, supportano risposte annidate. Le notifiche NIP-17 in background richiedono la lista personale pubblicata dei relay DM (kind 10050); per identificare il mittente serve anche la decifratura locale o un signer remoto compatibile con la decifratura silenziosa NIP-44. In assenza di questa capacità l'avviso può restare generico. La consegna dipende inoltre da relay raggiungibili, permessi Android e restrizioni di batteria o background. Cronologia e consegna dipendono dai relay disponibili.
 
 ## Android, compilazione e licenza
 
 Kotlin, Jetpack Compose, Material 3, coroutines/Flow, ObjectBox e WebSocket OkHttp. Android minimo 8.0 (API 26), target SDK 35, compile SDK 37, ABI arm64-v8a. L'application ID di produzione resta `com.isolabellart.darkwispenhanced` per mantenere la continuità degli aggiornamenti firmati della linea Dark Wisp Enhanced; non migra i dati dall'app Dark Wisp originale.
 
-Requisiti: JDK 17 e Android SDK 35 o successivo. Test e build:
+Requisiti: JDK 17 e Android SDK 37 (compile SDK del progetto). Test e build:
 
 ```bash
 ./gradlew testStagingUnitTest
