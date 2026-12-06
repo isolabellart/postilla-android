@@ -286,7 +286,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         app, contactRepo, muteRepo, relayListRepo, relayPool, subManager, relayScoreBoard, pubkeyHex, socialGraphDb
     )
     val safetyPrefs = SafetyPreferences(app, pubkeyHex)
-    val spamAuthorCache = com.darkwisp.app.repo.SpamAuthorCache()
+    val spamAuthorCache = com.darkwisp.app.repo.SpamAuthorCache.shared
     @Volatile
     var nspamClassifier: com.darkwisp.app.ml.NSpamClassifier? = null
         private set

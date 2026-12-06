@@ -20,6 +20,9 @@ class SpamAuthorCache(maxEntries: Int = 2000) {
     }
 
     companion object {
+        /** Process-wide cache shared by foreground UI and the Android notification service. */
+        val shared = SpamAuthorCache()
+
         private const val RESCORE_THRESHOLD = 5
     }
 }

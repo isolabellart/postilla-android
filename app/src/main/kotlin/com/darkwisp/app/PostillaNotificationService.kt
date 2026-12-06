@@ -18,6 +18,8 @@ import android.util.LruCache
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import com.darkwisp.app.repo.NotificationServiceController
+import com.darkwisp.app.repo.BackgroundSpamFilter
+import com.darkwisp.app.repo.isSpamModerationCandidate
 import com.darkwisp.app.repo.KeyRepository
 import com.darkwisp.app.repo.SigningMode
 import com.darkwisp.app.nostr.NostrEvent
@@ -75,6 +77,8 @@ class PostillaNotificationService : Service() {
     private var foregroundReady = false
     @Volatile private var connectionGeneration = 0L
     private val relayAuthStates = mutableMapOf<String, Nip42RelayAuthState>()
+    private var backgroundSpamFilter: BackgroundSpamFilter? = null
+    private var backgroundSpamFilterPubkey: String? = null
 
     private data class NotificationPayload(
         val eventId: String,
@@ -159,6 +163,11 @@ class PostillaNotificationService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        if (backgroundSpamFilter == null || backgroundSpamFilterPubkey != config.userPubkey) {
+            backgroundSpamFilter?.close()
+            backgroundSpamFilter = BackgroundSpamFilter(applicationContext, config.userPubkey)
+            backgroundSpamFilterPubkey = config.userPubkey
+        }
         reconnectAll()
         return START_STICKY
     }
@@ -176,6 +185,9 @@ class PostillaNotificationService : Service() {
         sockets.clear()
         client?.let { shutdownClientInBackground(it, "service lifecycle") }
         client = null
+        backgroundSpamFilter?.close()
+        backgroundSpamFilter = null
+        backgroundSpamFilterPubkey = null
         super.onDestroy()
     }
 
@@ -795,7 +807,44 @@ class PostillaNotificationService : Service() {
             focusEventId = target?.focusEventId,
             referencedEventId = target?.referencedEventId
         )
-        showNotificationForActor(relayUrl, payload)
+        deliverNotificationWithSpamModeration(relayUrl, event, payload)
+    }
+
+    /**
+     * Keep Android shade notifications consistent with the in-app NSpam decision.
+     * The moderation work runs off the main thread; missing history/model fails open.
+     */
+    private fun deliverNotificationWithSpamModeration(
+        relayUrl: String,
+        event: NostrEvent,
+        payload: NotificationPayload
+    ) {
+        if (!isSpamModerationCandidate(event)) {
+            showNotificationForActor(relayUrl, payload)
+            return
+        }
+        val spamFilter = backgroundSpamFilter
+        if (spamFilter == null) {
+            showNotificationForActor(relayUrl, payload)
+            return
+        }
+        val generation = connectionGeneration
+        serviceScope.launch {
+            val suppress = try {
+                spamFilter.shouldSuppress(event)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.w(TAG, "Background spam moderation failed open", error)
+                false
+            }
+            if (stopped || generation != connectionGeneration || config.userPubkey.isBlank()) return@launch
+            if (suppress) {
+                Log.d(TAG, "Suppressed Android notification classified as spam")
+            } else {
+                showNotificationForActor(relayUrl, payload)
+            }
+        }
     }
 
     private fun parseZapRequest(receipt: NostrEvent): NostrEvent? {
