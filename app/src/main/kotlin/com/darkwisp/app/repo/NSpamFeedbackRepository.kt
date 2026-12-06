@@ -116,7 +116,7 @@ class NSpamFeedbackRepository(context: Context, userPubkey: String?) {
             falsePositives.add(event.id)
             prefs.edit().putStringSet(
                 KEY_FALSE_POSITIVES,
-                falsePositives.takeLast(MAX_FALSE_POSITIVES).toSet()
+                falsePositives.toList().takeLast(MAX_FALSE_POSITIVES).toSet()
             ).apply()
         }
     }
