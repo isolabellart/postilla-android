@@ -1795,22 +1795,24 @@
     <string name="media_availability_retry">Riprova</string>
 
     <string name="blossom_media_center_title">Media Center</string>
-    <string name="blossom_media_center_intro">Dopo un caricamento, Postilla chiede agli altri server Blossom configurati di conservare una copia dello stesso contenuto identificato dal suo SHA-256. Il caricamento originale resta valido anche se una replica non riesce: le copie mancanti rimangono in coda per un nuovo tentativo.</string>
+    <string name="blossom_media_center_intro">I tuoi caricamenti Blossom e lo stato delle copie. Apri questo pannello per gestire il mirroring automatico e i singoli file.</string>
     <string name="blossom_media_center_server_count">Server media configurati: %1$d</string>
     <string name="blossom_media_center_pending_count">Copie in attesa di replica: %1$d</string>
-    <string name="blossom_media_center_queue_empty">Non ci sono copie in attesa. I nuovi caricamenti vengono replicati automaticamente quando sono configurati altri server.</string>
     <string name="blossom_media_center_hash">SHA-256: %1$s…</string>
     <string name="blossom_media_center_destination">In attesa sul server: %1$s</string>
     <string name="blossom_media_center_retry">Riprova le copie in attesa</string>
     <string name="blossom_media_center_retrying">Nuovo tentativo in corso…</string>
-    <string name="blossom_media_center_protocol">Protocollo: Postilla preferisce BUD-13 POST /&lt;sha256&gt;. Usa il vecchio endpoint BUD-04 /mirror soltanto quando un server dichiara di non supportare BUD-13.</string>
-    <string name="blossom_media_center_availability">Quando apri un contenuto, Postilla controlla il suo SHA-256 sul server originale e nella lista kind 10063 dell’autore, cercando una copia disponibile quando può verificarla.</string>
-    <string name="blossom_media_center_limit">Il mirroring riduce il rischio legato a un singolo server, ma non garantisce la conservazione permanente né protegge da guasti condivisi tra più provider.</string>
 
     <string name="article_add_video">Aggiungi video all\'articolo</string>
     <string name="article_uploading_video">Caricamento video…</string>
     <string name="article_video_upload_failed">Caricamento del video non riuscito</string>
     <string name="article_video_too_large">Il video supera il limite di 256 MB.</string>
+    <string name="blossom_media_center_auto_title">Mirroring automatico</string>
+    <string name="blossom_media_center_auto_description">Quando è attivo, i nuovi caricamenti vengono copiati sugli altri server Blossom. Disattivalo per evitare repliche aggiuntive automatiche dopo il caricamento iniziale.</string>
+    <string name="blossom_media_library_title">File caricati (%1$d)</string>
+    <string name="blossom_media_library_description">Postilla registra i caricamenti effettuati da questo aggiornamento in poi. I file precedenti potrebbero non comparire in questo elenco locale.</string>
+    <string name="blossom_media_library_empty">Non sono ancora stati registrati caricamenti Blossom.</string>
+    <string name="blossom_media_center_mirror_now">Avvia mirroring</string>
     <string name="blossom_media_center_mirror_pending">Alcune copie sono ancora in attesa di replica. Controlla l’elenco e riprova.</string>
     <string name="blossom_media_center_no_destination">Aggiungi un altro server Blossom prima di replicare questo file.</string>
 </resources>
