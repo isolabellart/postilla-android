@@ -557,7 +557,7 @@
     <string name="new_notes_hide_forever">Hide forever</string>
     <string name="broadcast_mining">Mining PoW (%dk)…</string>
     <string name="broadcast_cancel_mining">Cancel mining</string>
-    <string name="broadcast_broadcasting">Broadcasting (%d/%d)</string>
+    <string name="broadcast_broadcasting">Broadcasting (%1$d/%2$d)</string>
     <string name="broadcast_published">Published to %d relay</string>
     <string name="broadcast_published_plural">Published to %d relays</string>
     <string name="settings_media">Media</string>
