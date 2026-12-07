@@ -36,6 +36,7 @@ android {
         // Staging preview validation only; this does not publish a release.
         versionCode = 224
         versionName = "2.0.22"
+        // Staging retry: validate Media Center, Blossom replicas and NIP-23 video together.
         resValue("string", "app_name", "Postilla")
 
         ndk {
