@@ -178,7 +178,7 @@ class BlossomRepository(
         )
         synchronized(pendingMirrorLock) {
             val updated = (listOf(item) + loadUploadedMedia().filterNot { it.sha256Hex == hash })
-                .take(MAX_LIBRARY_ITEMS)
+                
             prefs.edit().putString("blossom_uploaded_media_v1", json.encodeToString(updated)).apply()
             _uploadedMedia.value = updated
         }
@@ -792,8 +792,39 @@ class BlossomRepository(
         }
     }
 
+    /**
+     * Delete every known copy of a catalogued file. A missing copy (404) is already
+     * gone; any other failure keeps the item in the library so the user can retry.
+     * This deliberately never sends NIP-09 and never edits the referencing events.
+     */
+    suspend fun deleteUploadedMedia(
+        media: BlossomUploadedMedia,
+        signer: NostrSigner? = null
+    ): Boolean = withContext(Dispatchers.IO) {
+        val hash = media.sha256Hex.lowercase()
+        if (!Regex("^[0-9a-f]{64}$").matches(hash)) return@withContext false
+        val sourceHost = media.url.toHttpUrlOrNull()?.host
+        val candidates = (loadServers() + Blossom.DEFAULT_SERVER + listOfNotNull(sourceHost?.let { "https://$it" }))
+            .mapNotNull(::normalizeMirrorServer)
+            .distinctBy { it.toHttpUrlOrNull()?.host }
+        var allRemoved = true
+        for (server in candidates) {
+            if (!deleteBlob(server, hash, signer)) allRemoved = false
+        }
+        if (allRemoved) {
+            synchronized(pendingMirrorLock) {
+                val updated = loadUploadedMedia().filterNot { it.sha256Hex.equals(hash, true) }
+                prefs.edit().putString("blossom_uploaded_media_v1", json.encodeToString(updated)).apply()
+                _uploadedMedia.value = updated
+                val pending = loadPendingMirrors().filterNot { it.sha256Hex.equals(hash, true) }
+                prefs.edit().putString("blossom_pending_mirrors_v1", json.encodeToString(pending)).apply()
+                _pendingMirrors.value = pending
+            }
+        }
+        allRemoved
+    }
+
     companion object {
-        private const val MAX_LIBRARY_ITEMS = 250
 
         private fun prefsName(pubkeyHex: String?): String =
             if (pubkeyHex != null) "wisp_prefs_$pubkeyHex" else "wisp_prefs"
