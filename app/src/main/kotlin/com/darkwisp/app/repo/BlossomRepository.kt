@@ -9,6 +9,7 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
+import com.darkwisp.app.R
 import com.darkwisp.app.nostr.Blossom
 import com.darkwisp.app.nostr.EncryptedMedia
 import com.darkwisp.app.nostr.NostrEvent
@@ -704,7 +705,9 @@ class BlossomRepository(
         val hasOtherServer = (serverList + Blossom.DEFAULT_SERVER)
             .mapNotNull { it.toHttpUrlOrNull() }
             .any { it.host != source.host || it.port != source.port }
-        if (!hasOtherServer) return@withContext false
+        if (!hasOtherServer) {
+            throw IllegalStateException(context.getString(R.string.blossom_media_center_no_destination))
+        }
         replicateUploadedBlob(media.url, serverList, signer, force = true)
         loadPendingMirrors().none { it.sha256Hex == media.sha256Hex }
     }

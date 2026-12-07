@@ -1812,4 +1812,5 @@
     <string name="article_video_upload_failed">Caricamento del video non riuscito</string>
     <string name="article_video_too_large">Il video supera il limite di 256 MB.</string>
     <string name="blossom_media_center_mirror_pending">Alcune copie sono ancora in attesa di replica. Controlla l’elenco e riprova.</string>
+    <string name="blossom_media_center_no_destination">Aggiungi un altro server Blossom prima di replicare questo file.</string>
 </resources>

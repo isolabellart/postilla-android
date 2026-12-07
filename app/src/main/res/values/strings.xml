@@ -1822,4 +1822,5 @@
     <string name="article_video_upload_failed">Video upload failed</string>
     <string name="article_video_too_large">Video exceeds the 256 MB limit.</string>
     <string name="blossom_media_center_mirror_pending">Some copies are still waiting to be mirrored. Check the pending list and retry.</string>
+    <string name="blossom_media_center_no_destination">Add another Blossom server before mirroring this file.</string>
 </resources>
