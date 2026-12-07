@@ -1825,4 +1825,11 @@
     <string name="blossom_media_center_mirror_now">Mirror now</string>
     <string name="blossom_media_center_mirror_pending">Some copies are still waiting to be mirrored. Check the pending list and retry.</string>
     <string name="blossom_media_center_no_destination">Add another Blossom server before mirroring this file.</string>
+    <string name="blossom_media_mirror_capability_note">Some servers, including blossom.band and cdn.hzrd149.com, can store and serve files but do not support server-side mirroring.</string>
+    <string name="blossom_media_selected_count">%1$d selected</string>
+    <string name="blossom_media_delete_selected">Delete selected</string>
+    <string name="blossom_media_deleting">Deleting copies…</string>
+    <string name="blossom_media_delete_confirm_title">Delete media files?</string>
+    <string name="blossom_media_delete_confirm_message">Delete %1$d selected file(s) from all known configured Blossom servers? Nostr posts and events will remain unchanged; their media links may stop working.</string>
+    <string name="blossom_media_center_delete_partial">Some copies could not be deleted. The files remain in your library so you can retry.</string>
 </resources>
