@@ -1815,4 +1815,11 @@
     <string name="blossom_media_center_mirror_now">Avvia mirroring</string>
     <string name="blossom_media_center_mirror_pending">Alcune copie sono ancora in attesa di replica. Controlla l’elenco e riprova.</string>
     <string name="blossom_media_center_no_destination">Aggiungi un altro server Blossom prima di replicare questo file.</string>
+    <string name="blossom_media_mirror_capability_note">Alcuni server, tra cui blossom.band e cdn.hzrd149.com, possono ospitare e servire file ma non supportano il mirroring da server a server.</string>
+    <string name="blossom_media_selected_count">%1$d selezionati</string>
+    <string name="blossom_media_delete_selected">Elimina selezionati</string>
+    <string name="blossom_media_deleting">Eliminazione delle copie…</string>
+    <string name="blossom_media_delete_confirm_title">Eliminare i file multimediali?</string>
+    <string name="blossom_media_delete_confirm_message">Eliminare %1$d file selezionati da tutti i server Blossom configurati e conosciuti? I post e gli eventi Nostr resteranno invariati; i relativi collegamenti ai media potrebbero non funzionare più.</string>
+    <string name="blossom_media_center_delete_partial">Non è stato possibile eliminare alcune copie. I file restano nella libreria per consentire un nuovo tentativo.</string>
 </resources>
