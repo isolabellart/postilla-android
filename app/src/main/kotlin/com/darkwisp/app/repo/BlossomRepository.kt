@@ -527,6 +527,12 @@ class BlossomRepository(
             .trimEnd('/')
     }
 
+    /** These endpoints remain valid upload/read servers but do not implement Blossom mirroring. */
+    private fun supportsMirroring(server: String): Boolean {
+        val host = server.toHttpUrlOrNull()?.host?.lowercase() ?: return false
+        return host != "blossom.band" && host != "cdn.hzrd149.com"
+    }
+
     private suspend fun replicateUploadedBlob(
         sourceUrl: String,
         configuredServers: List<String>,
@@ -541,6 +547,7 @@ class BlossomRepository(
             .distinctBy { normalized ->
                 normalized.toHttpUrlOrNull()?.let { "${it.host}:${it.port}" } ?: normalized
             }
+            .filter(::supportsMirroring)
             .filter { destination ->
                 destination.toHttpUrlOrNull()?.let { it.host != source.host || it.port != source.port } == true
             }
@@ -550,6 +557,10 @@ class BlossomRepository(
         // Foreground uploads can also drain jobs left by a remote signer or by a
         // previous interrupted session. Credentials are generated just-in-time.
         for (pending in loadPendingMirrors()) {
+            if (!supportsMirroring(pending.destinationServer)) {
+                removePendingMirror(pending)
+                continue
+            }
             val pendingAuth = try {
                 if (signer != null) Blossom.createUploadAuth(signer, pending.sha256Hex)
                 else {
@@ -715,6 +726,10 @@ class BlossomRepository(
     /** Retries the visible pending queue using the active signer, or the local key when available. */
     suspend fun retryPendingMirrors(signer: NostrSigner? = null): Int = withContext(Dispatchers.IO) {
         for (item in loadPendingMirrors()) {
+            if (!supportsMirroring(item.destinationServer)) {
+                removePendingMirror(item)
+                continue
+            }
             val auth = try {
                 if (signer != null) Blossom.createUploadAuth(signer, item.sha256Hex)
                 else {
@@ -741,6 +756,10 @@ class BlossomRepository(
         val keypair = keyRepo.getKeypair() ?: return@withContext false
         val pending = loadPendingMirrors()
         for (item in pending) {
+            if (!supportsMirroring(item.destinationServer)) {
+                removePendingMirror(item)
+                continue
+            }
             val auth = Blossom.createUploadAuth(keypair.privkey, keypair.pubkey, item.sha256Hex)
             if (mirrorToServer(item.destinationServer, item.sha256Hex, item.sourceUrl, auth)) {
                 removePendingMirror(item)
