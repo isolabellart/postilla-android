@@ -1798,4 +1798,9 @@
     <string name="nspam_nip56_published">Nostr report accepted by a relay.</string>
     <string name="nspam_nip56_failed">Local feedback saved, but the Nostr report was not confirmed.</string>
     <string name="nspam_feedback_saved_title">Feedback saved</string>
+
+    <string name="media_unavailable">This media is unavailable on the creator’s Blossom servers.</string>
+    <string name="media_availability_checking">Checking media availability…</string>
+    <string name="media_availability_unknown">Media availability could not be confirmed.</string>
+    <string name="media_availability_retry">Retry</string>
 </resources>

@@ -1788,4 +1788,9 @@
     <string name="nspam_nip56_published">Segnalazione Nostr accettata da un relay.</string>
     <string name="nspam_nip56_failed">Feedback locale salvato, ma il report Nostr non è stato confermato.</string>
     <string name="nspam_feedback_saved_title">Segnalazione salvata</string>
+
+    <string name="media_unavailable">Questo contenuto non è disponibile sui server Blossom dell’autore.</string>
+    <string name="media_availability_checking">Verifica della disponibilità del contenuto…</string>
+    <string name="media_availability_unknown">Non è stato possibile verificare la disponibilità del contenuto.</string>
+    <string name="media_availability_retry">Riprova</string>
 </resources>

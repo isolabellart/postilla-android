@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import com.darkwisp.app.repo.EventRepository
 
 /**
  * Inline carousel for posts containing two or more media items. Mirrors the
@@ -51,7 +52,9 @@ internal sealed interface CarouselItem {
 @Composable
 internal fun MediaCarousel(
     items: List<CarouselItem>,
-    onOpenPager: (startIndex: Int) -> Unit,
+    onOpenPager: (startIndex: Int, resolvedMeta: MediaMeta) -> Unit,
+    eventRepo: EventRepository? = null,
+    authorPubkey: String? = null,
     modifier: Modifier = Modifier
 ) {
     if (items.isEmpty()) return
@@ -75,7 +78,9 @@ internal fun MediaCarousel(
         ) { page ->
             CarouselTile(
                 item = items[page],
-                onTap = { onOpenPager(page) }
+                eventRepo = eventRepo,
+                authorPubkey = authorPubkey,
+                onTap = { resolvedMeta -> onOpenPager(page, resolvedMeta) }
             )
         }
 
@@ -97,6 +102,30 @@ internal fun MediaCarousel(
 
 @Composable
 private fun CarouselTile(
+    item: CarouselItem,
+    eventRepo: EventRepository?,
+    authorPubkey: String?,
+    onTap: (MediaMeta) -> Unit
+) {
+    BlossomMediaAvailabilityGate(
+        meta = item.meta,
+        eventRepo = eventRepo,
+        authorPubkey = authorPubkey
+    ) { resolvedMeta ->
+        val resolvedItem = when (item) {
+            is CarouselItem.Image -> item.copy(meta = resolvedMeta)
+            is CarouselItem.Video -> item.copy(meta = resolvedMeta)
+            is CarouselItem.Unknown -> item.copy(meta = resolvedMeta)
+        }
+        CarouselTileContent(
+            item = resolvedItem,
+            onTap = { onTap(resolvedMeta) }
+        )
+    }
+}
+
+@Composable
+private fun CarouselTileContent(
     item: CarouselItem,
     onTap: () -> Unit
 ) {
