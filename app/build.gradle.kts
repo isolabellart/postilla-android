@@ -34,7 +34,7 @@ android {
         targetSdk = 35
         // Postilla 2.0.16: ignore stale NIP-51 profile pin-list revisions.
         // Staging preview validation only; this does not publish a release.
-        versionCode = 224
+        versionCode = 225
         versionName = "2.0.22"
         // Staging retry: validate Media Center, Blossom replicas and NIP-23 video together.
         resValue("string", "app_name", "Postilla")

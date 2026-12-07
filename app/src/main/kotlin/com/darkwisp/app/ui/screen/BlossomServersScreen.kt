@@ -3,6 +3,8 @@ package com.darkwisp.app.ui.screen
 import com.darkwisp.app.ui.component.PostillaSettingsTitle
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -11,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -19,6 +22,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DragHandle
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -28,6 +33,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -37,11 +43,14 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
@@ -54,7 +63,18 @@ import com.darkwisp.app.nostr.Blossom
 import com.darkwisp.app.relay.RelayPool
 import com.darkwisp.app.ui.component.NsecPasteGuard
 import com.darkwisp.app.viewmodel.BlossomServersViewModel
+import coil3.compose.AsyncImage
 import kotlin.math.roundToInt
+
+private fun formatBlossomMediaSize(sizeBytes: Long): String = when {
+    sizeBytes >= 1024L * 1024L -> String.format("%.1f MB", sizeBytes / (1024.0 * 1024.0))
+    sizeBytes >= 1024L -> String.format("%.0f KB", sizeBytes / 1024.0)
+    else -> "$sizeBytes B"
+}
+
+private fun formatBlossomMediaDate(uploadedAtMillis: Long): String =
+    java.text.SimpleDateFormat("dd MMM yyyy", java.util.Locale.getDefault())
+        .format(java.util.Date(uploadedAtMillis))
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -70,7 +90,11 @@ fun BlossomServersScreen(
     val published by viewModel.published.collectAsState()
     val pendingMirrors by viewModel.pendingMirrors.collectAsState()
     val retryingMirrors by viewModel.retryingMirrors.collectAsState()
+    val uploadedMedia by viewModel.uploadedMedia.collectAsState()
+    val automaticMirroringEnabled by viewModel.automaticMirroringEnabled.collectAsState()
+    val mirroringMediaHash by viewModel.mirroringMediaHash.collectAsState()
 
+    var mediaCenterExpanded by remember { mutableStateOf(false) }
     var draggedIndex by remember { mutableIntStateOf(-1) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
     var itemHeightPx by remember { mutableFloatStateOf(0f) }
@@ -105,94 +129,197 @@ fun BlossomServersScreen(
                 color = MaterialTheme.colorScheme.surfaceVariant,
                 shape = RoundedCornerShape(18.dp)
             ) {
-                Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { mediaCenterExpanded = !mediaCenterExpanded }
+                            .padding(16.dp)
+                    ) {
                         Icon(Icons.Outlined.Cloud, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         Spacer(Modifier.width(8.dp))
                         Text(
                             text = stringResource(R.string.blossom_media_center_title),
                             style = MaterialTheme.typography.titleMedium
                         )
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = stringResource(R.string.blossom_media_center_intro),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    Text(
-                        text = stringResource(R.string.blossom_media_center_server_count, servers.size),
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                    Text(
-                        text = stringResource(R.string.blossom_media_center_pending_count, pendingMirrors.size),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = if (pendingMirrors.isEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary
-                    )
-                    if (pendingMirrors.isEmpty()) {
-                        Spacer(Modifier.height(6.dp))
+                        Spacer(Modifier.weight(1f))
                         Text(
-                            stringResource(R.string.blossom_media_center_queue_empty),
-                            style = MaterialTheme.typography.bodySmall,
+                            text = uploadedMedia.size.toString(),
+                            style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                    } else {
-                        Spacer(Modifier.height(8.dp))
-                        pendingMirrors.take(5).forEach { pending ->
-                            Column(modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
-                                Text(
-                                    stringResource(R.string.blossom_media_center_hash, pending.sha256Hex.take(16)),
-                                    style = MaterialTheme.typography.labelSmall
+                        Spacer(Modifier.width(6.dp))
+                        Icon(
+                            imageVector = if (mediaCenterExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    if (mediaCenterExpanded) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.blossom_media_center_intro),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+
+                            Spacer(Modifier.height(12.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        stringResource(R.string.blossom_media_center_auto_title),
+                                        style = MaterialTheme.typography.titleSmall
+                                    )
+                                    Text(
+                                        stringResource(R.string.blossom_media_center_auto_description),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = automaticMirroringEnabled,
+                                    onCheckedChange = viewModel::setAutomaticMirroringEnabled
                                 )
+                            }
+
+                            Spacer(Modifier.height(12.dp))
+                            Text(
+                                stringResource(R.string.blossom_media_center_server_count, servers.size),
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                            Text(
+                                stringResource(R.string.blossom_media_center_pending_count, pendingMirrors.size),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (pendingMirrors.isEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary
+                            )
+
+                            if (pendingMirrors.isNotEmpty()) {
+                                Spacer(Modifier.height(6.dp))
+                                pendingMirrors.take(5).forEach { pending ->
+                                    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+                                        Text(
+                                            stringResource(R.string.blossom_media_center_hash, pending.sha256Hex.take(16)),
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                        Text(
+                                            stringResource(
+                                                R.string.blossom_media_center_destination,
+                                                pending.destinationServer.removePrefix("https://").removePrefix("http://")
+                                            ),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                TextButton(
+                                    onClick = { viewModel.retryPendingMirrors(signer) },
+                                    enabled = !retryingMirrors,
+                                    modifier = Modifier.align(Alignment.End)
+                                ) {
+                                    if (retryingMirrors) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(16.dp),
+                                            strokeWidth = 2.dp
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(stringResource(R.string.blossom_media_center_retrying))
+                                    } else {
+                                        Text(stringResource(R.string.blossom_media_center_retry))
+                                    }
+                                }
+                            }
+
+                            Spacer(Modifier.height(12.dp))
+                            Text(
+                                stringResource(R.string.blossom_media_library_title, uploadedMedia.size),
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                            Text(
+                                stringResource(R.string.blossom_media_library_description),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+
+                            if (uploadedMedia.isEmpty()) {
+                                Spacer(Modifier.height(8.dp))
                                 Text(
-                                    stringResource(
-                                        R.string.blossom_media_center_destination,
-                                        pending.destinationServer.removePrefix("https://").removePrefix("http://")
-                                    ),
+                                    stringResource(R.string.blossom_media_library_empty),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                            }
-                        }
-                        TextButton(
-                            onClick = { viewModel.retryPendingMirrors(signer) },
-                            enabled = !retryingMirrors,
-                            modifier = Modifier.align(Alignment.End)
-                        ) {
-                            if (retryingMirrors) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.width(16.dp).height(16.dp),
-                                    strokeWidth = 2.dp
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Text(stringResource(R.string.blossom_media_center_retrying))
                             } else {
-                                Text(stringResource(R.string.blossom_media_center_retry))
+                                Spacer(Modifier.height(8.dp))
+                                uploadedMedia.take(40).forEach { media ->
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)
+                                    ) {
+                                        if (media.mimeType.startsWith("image/")) {
+                                            AsyncImage(
+                                                model = media.url,
+                                                contentDescription = media.fileName,
+                                                modifier = Modifier.size(52.dp).clip(RoundedCornerShape(8.dp))
+                                            )
+                                        } else {
+                                            Surface(
+                                                modifier = Modifier.size(52.dp),
+                                                color = MaterialTheme.colorScheme.surface,
+                                                shape = RoundedCornerShape(8.dp)
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Icon(
+                                                        Icons.Outlined.Cloud,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.primary
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        Spacer(Modifier.width(10.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                media.fileName,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                style = MaterialTheme.typography.bodyMedium
+                                            )
+                                            Text(
+                                                "${media.mimeType} · ${formatBlossomMediaSize(media.sizeBytes)} · ${formatBlossomMediaDate(media.uploadedAtMillis)}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            Text(
+                                                media.sha256Hex.take(16),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        TextButton(
+                                            onClick = { viewModel.mirrorUploadedMedia(media, signer) },
+                                            enabled = mirroringMediaHash == null
+                                        ) {
+                                            if (mirroringMediaHash == media.sha256Hex) {
+                                                CircularProgressIndicator(
+                                                    modifier = Modifier.size(16.dp),
+                                                    strokeWidth = 2.dp
+                                                )
+                                            } else {
+                                                Text(stringResource(R.string.blossom_media_center_mirror_now))
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        stringResource(R.string.blossom_media_center_protocol),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        stringResource(R.string.blossom_media_center_availability),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        stringResource(R.string.blossom_media_center_limit),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
             }
-
             Spacer(Modifier.height(16.dp))
 
             Row(

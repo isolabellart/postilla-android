@@ -3,6 +3,7 @@ package com.darkwisp.app.viewmodel
 import android.app.Application
 import android.content.ContentResolver
 import android.net.Uri
+import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -168,6 +169,7 @@ class ArticleComposerViewModel(app: Application) : AndroidViewModel(app) {
             _uploadingVideo.value = true
             _error.value = null
             var tempFile: File? = null
+            var displayName: String? = null
             try {
                 val mimeType = resolver.getType(uri)
                     ?.takeIf { it.startsWith("video/") }
@@ -175,6 +177,16 @@ class ArticleComposerViewModel(app: Application) : AndroidViewModel(app) {
                 val extension = MimeTypeMap.getSingleton().getExtensionFromMimeType(mimeType)
                     ?.takeIf(String::isNotBlank) ?: "mp4"
                 val size = withContext(Dispatchers.IO) {
+                    displayName = resolver.query(
+                        uri,
+                        arrayOf(OpenableColumns.DISPLAY_NAME),
+                        null,
+                        null,
+                        null
+                    )?.use { cursor ->
+                        val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        if (cursor.moveToFirst() && nameIndex >= 0) cursor.getString(nameIndex) else null
+                    }
                     tempFile = File.createTempFile(
                         "postilla-article-video-",
                         ".$extension",
@@ -198,7 +210,7 @@ class ArticleComposerViewModel(app: Application) : AndroidViewModel(app) {
                     if (total == 0L) throw IllegalStateException("Selected video is empty")
                     total
                 }
-                val uploadedUrl = blossomRepository.uploadMediaFile(tempFile!!, mimeType, signer)
+                val uploadedUrl = blossomRepository.uploadMediaFile(tempFile!!, mimeType, signer, displayName)
                 val hash = Blossom.extractSha256FromUrl(uploadedUrl)
                 val imetaTag = buildList {
                     add("imeta")

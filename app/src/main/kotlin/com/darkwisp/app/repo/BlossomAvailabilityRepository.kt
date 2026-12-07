@@ -360,7 +360,7 @@ class BlossomAvailabilityRepository(context: Context) {
 
     companion object {
         private const val MAX_CANDIDATES = 8
-        private const val MAX_CONCURRENT_PROBES = 6
+        private const val MAX_CONCURRENT_PROBES = 2
         private const val MAX_REDIRECTS = 3
         private const val PER_SERVER_RESULT_TTL_MS = 30L * 60L * 1000L
 

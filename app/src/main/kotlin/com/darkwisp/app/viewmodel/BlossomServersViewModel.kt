@@ -2,6 +2,7 @@ package com.darkwisp.app.viewmodel
 
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
+import com.darkwisp.app.R
 import androidx.lifecycle.viewModelScope
 import com.darkwisp.app.nostr.Blossom
 import com.darkwisp.app.nostr.ClientMessage
@@ -11,6 +12,7 @@ import com.darkwisp.app.nostr.NostrSigner
 import com.darkwisp.app.relay.RelayPool
 import com.darkwisp.app.nostr.toHex
 import com.darkwisp.app.repo.BlossomRepository
+import com.darkwisp.app.repo.BlossomUploadedMedia
 import com.darkwisp.app.repo.KeyRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -22,6 +24,11 @@ class BlossomServersViewModel(app: Application) : AndroidViewModel(app) {
 
     val servers: StateFlow<List<String>> = blossomRepo.servers
     val pendingMirrors: StateFlow<List<com.darkwisp.app.repo.BlossomPendingMirror>> = blossomRepo.pendingMirrors
+    val uploadedMedia: StateFlow<List<BlossomUploadedMedia>> = blossomRepo.uploadedMedia
+    val automaticMirroringEnabled: StateFlow<Boolean> = blossomRepo.automaticMirroringEnabled
+
+    private val _mirroringMediaHash = MutableStateFlow<String?>(null)
+    val mirroringMediaHash: StateFlow<String?> = _mirroringMediaHash
 
     private val _retryingMirrors = MutableStateFlow(false)
     val retryingMirrors: StateFlow<Boolean> = _retryingMirrors
@@ -54,6 +61,25 @@ class BlossomServersViewModel(app: Application) : AndroidViewModel(app) {
                 _error.value = error.localizedMessage ?: "Mirror retry failed"
             } finally {
                 _retryingMirrors.value = false
+            }
+        }
+    }
+
+    fun setAutomaticMirroringEnabled(enabled: Boolean) {
+        blossomRepo.setAutomaticMirroringEnabled(enabled)
+    }
+
+    fun mirrorUploadedMedia(media: BlossomUploadedMedia, signer: NostrSigner?) {
+        if (_mirroringMediaHash.value != null) return
+        viewModelScope.launch {
+            _mirroringMediaHash.value = media.sha256Hex
+            try {
+                val complete = blossomRepo.mirrorUploadedMedia(media, signer)
+                _error.value = if (complete) null else getApplication<Application>().getString(R.string.blossom_media_center_mirror_pending)
+            } catch (error: Exception) {
+                _error.value = error.localizedMessage ?: "Mirror failed"
+            } finally {
+                _mirroringMediaHash.value = null
             }
         }
     }

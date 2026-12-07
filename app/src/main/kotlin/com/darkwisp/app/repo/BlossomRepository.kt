@@ -38,6 +38,16 @@ data class BlossomPendingMirror(
     val createdAtMillis: Long = System.currentTimeMillis()
 )
 
+@Serializable
+data class BlossomUploadedMedia(
+    val sha256Hex: String,
+    val url: String,
+    val fileName: String,
+    val mimeType: String,
+    val sizeBytes: Long,
+    val uploadedAtMillis: Long = System.currentTimeMillis()
+)
+
 class BlossomRepository(
     private val context: Context,
     pubkeyHex: String? = null,
@@ -50,6 +60,10 @@ class BlossomRepository(
     private val json = Json { ignoreUnknownKeys = true }
     private val _pendingMirrors = MutableStateFlow(loadPendingMirrors())
     val pendingMirrors: StateFlow<List<BlossomPendingMirror>> = _pendingMirrors
+    private val _uploadedMedia = MutableStateFlow(loadUploadedMedia())
+    val uploadedMedia: StateFlow<List<BlossomUploadedMedia>> = _uploadedMedia
+    private val _automaticMirroringEnabled = MutableStateFlow(loadAutomaticMirroringEnabled())
+    val automaticMirroringEnabled: StateFlow<Boolean> = _automaticMirroringEnabled
     private val keyRepo = KeyRepository(context)
 
     private val _servers = MutableStateFlow(loadServers())
@@ -59,6 +73,10 @@ class BlossomRepository(
     private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == "blossom_servers") _servers.value = loadServers()
         if (key == "blossom_pending_mirrors_v1") _pendingMirrors.value = loadPendingMirrors()
+        if (key == "blossom_uploaded_media_v1") _uploadedMedia.value = loadUploadedMedia()
+        if (key == "blossom_auto_mirroring_v1") {
+            _automaticMirroringEnabled.value = loadAutomaticMirroringEnabled()
+        }
     }
 
     init {
@@ -103,11 +121,15 @@ class BlossomRepository(
         prefs.registerOnSharedPreferenceChangeListener(prefsListener)
         _servers.value = loadServers()
         _pendingMirrors.value = loadPendingMirrors()
+        _uploadedMedia.value = loadUploadedMedia()
+        _automaticMirroringEnabled.value = loadAutomaticMirroringEnabled()
     }
 
     fun refreshFromPrefs() {
         _servers.value = loadServers()
         _pendingMirrors.value = loadPendingMirrors()
+        _uploadedMedia.value = loadUploadedMedia()
+        _automaticMirroringEnabled.value = loadAutomaticMirroringEnabled()
     }
 
     private fun loadServers(): List<String> {
@@ -119,11 +141,54 @@ class BlossomRepository(
         }
     }
 
+    private fun loadAutomaticMirroringEnabled(): Boolean =
+        prefs.getBoolean("blossom_auto_mirroring_v1", true)
+
+    fun setAutomaticMirroringEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("blossom_auto_mirroring_v1", enabled).apply()
+        _automaticMirroringEnabled.value = enabled
+        if (enabled && _pendingMirrors.value.isNotEmpty()) {
+            val pubkey = keyRepo.getPubkeyHex()
+            if (pubkey != null && keyRepo.getKeypair() != null) scheduleMirrorWorker(pubkey)
+        }
+    }
+
+    private fun loadUploadedMedia(): List<BlossomUploadedMedia> {
+        val raw = prefs.getString("blossom_uploaded_media_v1", null) ?: return emptyList()
+        return runCatching {
+            json.decodeFromString<List<BlossomUploadedMedia>>(raw)
+                .sortedByDescending { it.uploadedAtMillis }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun recordUploadedMedia(
+        url: String,
+        mimeType: String,
+        sizeBytes: Long,
+        fileName: String?
+    ) {
+        val hash = Blossom.extractSha256FromUrl(url) ?: return
+        val item = BlossomUploadedMedia(
+            sha256Hex = hash,
+            url = url,
+            fileName = fileName?.takeIf { it.isNotBlank() } ?: hash.take(16),
+            mimeType = mimeType.ifBlank { "application/octet-stream" },
+            sizeBytes = sizeBytes.coerceAtLeast(0L)
+        )
+        synchronized(pendingMirrorLock) {
+            val updated = (listOf(item) + loadUploadedMedia().filterNot { it.sha256Hex == hash })
+                .take(MAX_LIBRARY_ITEMS)
+            prefs.edit().putString("blossom_uploaded_media_v1", json.encodeToString(updated)).apply()
+            _uploadedMedia.value = updated
+        }
+    }
+
     suspend fun uploadMedia(
         fileBytes: ByteArray,
         mimeType: String,
         ext: String,
-        signer: NostrSigner? = null
+        signer: NostrSigner? = null,
+        fileName: String? = null
     ): String = withContext(Dispatchers.IO) {
         val sha256Hex = Blossom.sha256Hex(fileBytes)
         val mediaAuthHeader = if (signer != null) {
@@ -163,6 +228,12 @@ class BlossomRepository(
                     server, body, mediaAuthHeader, mimeType, ::getUploadAuthHeader
                 )
                 invalidateMediaAvailability(uploadedUrl)
+                recordUploadedMedia(
+                    url = uploadedUrl,
+                    mimeType = mimeType,
+                    sizeBytes = fileBytes.size.toLong(),
+                    fileName = fileName ?: "${sha256Hex.take(16)}.$ext"
+                )
                 try {
                     replicateUploadedBlob(uploadedUrl, serverList, signer)
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -338,7 +409,8 @@ class BlossomRepository(
     suspend fun uploadMediaFile(
         file: File,
         mimeType: String,
-        signer: NostrSigner? = null
+        signer: NostrSigner? = null,
+        displayName: String? = null
     ): String = withContext(Dispatchers.IO) {
         require(file.isFile && file.canRead()) { "Media file is not readable" }
         val sha256Hex = sha256File(file)
@@ -366,6 +438,12 @@ class BlossomRepository(
                 if (returnedHash != null && !returnedHash.equals(sha256Hex, ignoreCase = true)) {
                     throw IllegalStateException("Blossom server returned a different video hash")
                 }
+                recordUploadedMedia(
+                    url = uploadedUrl,
+                    mimeType = mimeType,
+                    sizeBytes = file.length(),
+                    fileName = displayName ?: file.name
+                )
                 try {
                     replicateUploadedBlob(uploadedUrl, serverList, signer)
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -451,8 +529,10 @@ class BlossomRepository(
     private suspend fun replicateUploadedBlob(
         sourceUrl: String,
         configuredServers: List<String>,
-        signer: NostrSigner?
+        signer: NostrSigner?,
+        force: Boolean = false
     ) {
+        if (!force && !_automaticMirroringEnabled.value) return
         val hash = Blossom.extractSha256FromUrl(sourceUrl) ?: return
         val source = sourceUrl.toHttpUrlOrNull() ?: return
         val destinations = (configuredServers + Blossom.DEFAULT_SERVER)
@@ -610,6 +690,25 @@ class BlossomRepository(
         )
     }
 
+    /** Force-mirror one catalogued upload even when automatic mirroring is disabled. */
+    suspend fun mirrorUploadedMedia(
+        media: BlossomUploadedMedia,
+        signer: NostrSigner? = null
+    ): Boolean = withContext(Dispatchers.IO) {
+        val serverList = loadServers().map { url ->
+            if (url.trimEnd('/').equals("https://nostr.build", ignoreCase = true)) {
+                "https://blossom.band"
+            } else url
+        }
+        val source = media.url.toHttpUrlOrNull() ?: return@withContext false
+        val hasOtherServer = (serverList + Blossom.DEFAULT_SERVER)
+            .mapNotNull { it.toHttpUrlOrNull() }
+            .any { it.host != source.host || it.port != source.port }
+        if (!hasOtherServer) return@withContext false
+        replicateUploadedBlob(media.url, serverList, signer, force = true)
+        loadPendingMirrors().none { it.sha256Hex == media.sha256Hex }
+    }
+
     /** Retries the visible pending queue using the active signer, or the local key when available. */
     suspend fun retryPendingMirrors(signer: NostrSigner? = null): Int = withContext(Dispatchers.IO) {
         for (item in loadPendingMirrors()) {
@@ -634,6 +733,7 @@ class BlossomRepository(
     }
 
     suspend fun retryPendingMirrorsForWorker(pubkey: String): Boolean = withContext(Dispatchers.IO) {
+        if (!_automaticMirroringEnabled.value) return@withContext false
         if (keyRepo.getPubkeyHex() != pubkey) return@withContext false
         val keypair = keyRepo.getKeypair() ?: return@withContext false
         val pending = loadPendingMirrors()
@@ -690,6 +790,8 @@ class BlossomRepository(
     }
 
     companion object {
+        private const val MAX_LIBRARY_ITEMS = 250
+
         private fun prefsName(pubkeyHex: String?): String =
             if (pubkeyHex != null) "wisp_prefs_$pubkeyHex" else "wisp_prefs"
     }

@@ -85,43 +85,30 @@ internal fun BlossomMediaAvailabilityGate(
     val repository = remember(context.applicationContext) {
         BlossomAvailabilityRepository.getInstance(context.applicationContext)
     }
+    // Never hold media rendering behind remote HEAD/Range probes. The media
+    // starts loading immediately; a confirmed missing result replaces it only
+    // after the background availability check completes.
     var result by remember(hash, authorServers) {
         mutableStateOf(BlossomAvailabilityResult(BlossomAvailability.UNKNOWN))
     }
-    var checking by remember(hash, authorServers) { mutableStateOf(true) }
     var retry by remember(hash, authorServers) { mutableIntStateOf(0) }
 
     LaunchedEffect(hash, meta.url, authorServers, retry) {
-        checking = true
         result = repository.check(meta.url, authorServers, forceRefresh = retry > 0)
-        checking = false
     }
 
-    when (result.availability) {
-        BlossomAvailability.AVAILABLE -> {
-            content(meta.copy(url = result.resolvedUrl ?: meta.url))
+    if (result.availability == BlossomAvailability.UNAVAILABLE) {
+        BlossomUnavailableMedia(
+            meta = meta,
+            message = stringResource(R.string.media_unavailable),
+            isChecking = false
+        ) {
+            retry += 1
         }
-        BlossomAvailability.UNAVAILABLE -> {
-            BlossomUnavailableMedia(
-                meta = meta,
-                message = stringResource(R.string.media_unavailable),
-                isChecking = false
-            ) {
-                retry += 1
-            }
-        }
-        BlossomAvailability.UNKNOWN -> {
-            BlossomUnavailableMedia(
-                meta = meta,
-                message = stringResource(
-                    if (checking) R.string.media_availability_checking
-                    else R.string.media_availability_unknown
-                ),
-                isChecking = checking
-            ) {
-                retry += 1
-            }
-        }
+    } else {
+        // UNKNOWN is not treated as missing: render the original URL instead
+        // of replacing network uncertainty with a blocking placeholder.
+        content(meta.copy(url = result.resolvedUrl ?: meta.url))
     }
 }
 
