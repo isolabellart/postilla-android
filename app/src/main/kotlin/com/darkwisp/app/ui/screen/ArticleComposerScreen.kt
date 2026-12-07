@@ -72,6 +72,7 @@ import com.darkwisp.app.nostr.NostrSigner
 import com.darkwisp.app.relay.RelayPool
 import com.darkwisp.app.repo.EventRepository
 import com.darkwisp.app.viewmodel.ArticleComposerViewModel
+import com.darkwisp.app.ui.component.parseImetaTags
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
@@ -91,6 +92,9 @@ fun ArticleComposerScreen(
     val hashtags by viewModel.hashtags.collectAsState()
     val publishing by viewModel.publishing.collectAsState()
     val uploadingCover by viewModel.uploadingCover.collectAsState()
+    val uploadingVideo by viewModel.uploadingVideo.collectAsState()
+    val articleMediaTags by viewModel.articleMediaTags.collectAsState()
+    val mediaMetadata = remember(articleMediaTags) { parseImetaTags(articleMediaTags) }
     val error by viewModel.error.collectAsState()
     val preview by viewModel.preview.collectAsState()
     val context = LocalContext.current
@@ -127,6 +131,11 @@ fun ArticleComposerScreen(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) viewModel.uploadCover(uri, context.contentResolver, signer)
+    }
+    val videoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) viewModel.uploadInlineVideo(uri, context.contentResolver, signer)
     }
 
     Scaffold(
@@ -168,7 +177,7 @@ fun ArticleComposerScreen(
                     onClick = {
                         viewModel.publish(relayPool, signer, eventRepository, includeClientTag, onPublished)
                     },
-                    enabled = !publishing && !uploadingCover && title.isNotBlank() && body.isNotBlank() && signer != null,
+                    enabled = !publishing && !uploadingCover && !uploadingVideo && title.isNotBlank() && body.isNotBlank() && signer != null,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     if (publishing) {
@@ -291,7 +300,7 @@ fun ArticleComposerScreen(
                         Surface(
                             shape = RoundedCornerShape(8.dp),
                             color = MaterialTheme.colorScheme.surfaceVariant,
-                            modifier = Modifier.clickable(enabled = !publishing) { onMarkdownFormat(format) }
+                            modifier = Modifier.clickable(enabled = !publishing && !uploadingVideo) { onMarkdownFormat(format) }
                         ) {
                             Text(
                                 label,
@@ -300,6 +309,35 @@ fun ArticleComposerScreen(
                             )
                         }
                     }
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier.clickable(enabled = !publishing && !uploadingVideo) {
+                            videoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+                        }
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                        ) {
+                            if (uploadingVideo) {
+                                CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                                Spacer(Modifier.width(6.dp))
+                            }
+                            Text(
+                                stringResource(if (uploadingVideo) R.string.article_uploading_video else R.string.article_add_video),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                    }
+                }
+                if (uploadingVideo) {
+                    Text(
+                        stringResource(R.string.article_uploading_video),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             } else {
                 Text(title.ifBlank { stringResource(R.string.article_title_hint) }, style = MaterialTheme.typography.headlineMedium)
@@ -312,7 +350,7 @@ fun ArticleComposerScreen(
                     )
                 }
                 if (summary.isNotBlank()) Text(summary, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                ArticleMarkdownPreview(markdown = body, modifier = Modifier.fillMaxWidth())
+                ArticleMarkdownPreview(markdown = body, modifier = Modifier.fillMaxWidth(), mediaMetadata = mediaMetadata)
                 if (hashtags.isNotBlank()) {
                     Text(hashtags.split(',', ' ').filter { it.isNotBlank() }.joinToString(" ") {
                         if (it.startsWith("#")) it else "#$it"

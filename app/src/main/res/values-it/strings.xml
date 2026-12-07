@@ -1806,4 +1806,9 @@
     <string name="blossom_media_center_protocol">Protocollo: Postilla preferisce BUD-13 POST /&lt;sha256&gt;. Usa il vecchio endpoint BUD-04 /mirror soltanto quando un server dichiara di non supportare BUD-13.</string>
     <string name="blossom_media_center_availability">Quando apri un contenuto, Postilla controlla il suo SHA-256 sul server originale e nella lista kind 10063 dell’autore, cercando una copia disponibile quando può verificarla.</string>
     <string name="blossom_media_center_limit">Il mirroring riduce il rischio legato a un singolo server, ma non garantisce la conservazione permanente né protegge da guasti condivisi tra più provider.</string>
+
+    <string name="article_add_video">Aggiungi video all'articolo</string>
+    <string name="article_uploading_video">Caricamento video…</string>
+    <string name="article_video_upload_failed">Caricamento del video non riuscito</string>
+    <string name="article_video_too_large">Il video supera il limite di 256 MB.</string>
 </resources>

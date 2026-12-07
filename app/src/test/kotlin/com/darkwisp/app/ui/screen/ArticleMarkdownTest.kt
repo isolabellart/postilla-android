@@ -1,6 +1,7 @@
 package com.darkwisp.app.ui.screen
 
 import org.junit.Assert.assertEquals
+import com.darkwisp.app.ui.component.MediaMeta
 import org.junit.Test
 
 class ArticleMarkdownTest {
@@ -127,4 +128,22 @@ class ArticleMarkdownTest {
         )
     }
 
+
+    @Test
+    fun standaloneMp4UrlIsParsedAsVideo() {
+        val url = "https://media.example/video.mp4"
+        assertEquals(
+            listOf(ArticleMarkdownBlock.Video(MediaMeta(url, mime = "video/mp4"))),
+            parseArticleMarkdown(url)
+        )
+    }
+
+    @Test
+    fun extensionlessVideoUsesNip92MimeMetadata() {
+        val url = "https://media.example/sha256-address"
+        assertEquals(
+            listOf(ArticleMarkdownBlock.Video(MediaMeta(url, mime = "video/webm"))),
+            parseArticleMarkdown(url, mapOf(url to MediaMeta(url, mime = "video/webm")))
+        )
+    }
 }

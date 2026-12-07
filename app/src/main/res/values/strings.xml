@@ -1816,4 +1816,9 @@
     <string name="blossom_media_center_protocol">Protocol: BUD-13 POST /&lt;sha256&gt; is preferred. The older BUD-04 /mirror endpoint is used only when a server explicitly does not support BUD-13.</string>
     <string name="blossom_media_center_availability">When media is opened, Postilla checks its SHA-256 against the original server and the creator’s kind 10063 server list, then uses an available copy when it can confirm one.</string>
     <string name="blossom_media_center_limit">Mirroring reduces single-server risk, but it cannot guarantee permanent storage or protect against multiple providers failing together.</string>
+
+    <string name="article_add_video">Add video to article</string>
+    <string name="article_uploading_video">Uploading video…</string>
+    <string name="article_video_upload_failed">Video upload failed</string>
+    <string name="article_video_too_large">Video exceeds the 256 MB limit.</string>
 </resources>

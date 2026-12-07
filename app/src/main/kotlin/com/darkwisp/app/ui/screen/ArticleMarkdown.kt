@@ -35,6 +35,9 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.darkwisp.app.ui.component.LaTeXFormula
+import com.darkwisp.app.ui.component.MediaMeta
+import com.darkwisp.app.ui.component.InlineVideoPlayerWithFullscreen
+import com.darkwisp.app.ui.component.FullScreenVideoState
 import coil3.compose.AsyncImage
 
 internal enum class ArticleMarkdownFormat {
@@ -161,6 +164,7 @@ internal sealed interface ArticleMarkdownBlock {
     data class TaskItem(val checked: Boolean, val text: String) : ArticleMarkdownBlock
     data class Code(val text: String, val language: String? = null) : ArticleMarkdownBlock
     data class Image(val url: String, val alt: String?) : ArticleMarkdownBlock
+    data class Video(val meta: MediaMeta) : ArticleMarkdownBlock
     data class Table(val headers: List<String>, val rows: List<List<String>>) : ArticleMarkdownBlock
     data class NostrEmbed(val address: String) : ArticleMarkdownBlock
     data class Footnote(val id: String, val text: String) : ArticleMarkdownBlock
@@ -173,6 +177,27 @@ private val orderedListRegex = Regex("""^(\d+)[.)]\s+(.+)$""")
 private val unorderedListRegex = Regex("""^[-*+]\s+(.+)$""")
 private val taskRegex = Regex("""^[-*+]\s+\[([ xX])]\s+(.+)$""")
 private val imageRegex = Regex("""^!\[([^\]]*)]\((https?://\S+?)(?:\s+"[^"]*")?\)\s*$""")
+private val standaloneUrlRegex = Regex("""^https?://\S+$""", RegexOption.IGNORE_CASE)
+private val videoExtensionRegex = Regex("""\.(?:mp4|m4v|mov|webm|m3u8)(?:[?#].*)?$""", RegexOption.IGNORE_CASE)
+private val imageExtensionRegex = Regex("""\.(?:jpe?g|png|gif|webp|heic|heif)(?:[?#].*)?$""", RegexOption.IGNORE_CASE)
+
+private fun videoMetaFor(url: String, mediaMetadata: Map<String, MediaMeta>): MediaMeta? {
+    val meta = mediaMetadata[url]
+    return when {
+        meta?.mime?.startsWith("video/", ignoreCase = true) == true -> meta
+        videoExtensionRegex.containsMatchIn(url) -> meta ?: MediaMeta(url, mime = "video/mp4")
+        else -> null
+    }
+}
+
+private fun imageMetaFor(url: String, mediaMetadata: Map<String, MediaMeta>): MediaMeta? {
+    val meta = mediaMetadata[url]
+    return when {
+        meta?.mime?.startsWith("image/", ignoreCase = true) == true -> meta
+        imageExtensionRegex.containsMatchIn(url) -> meta ?: MediaMeta(url)
+        else -> null
+    }
+}
 private val nostrRegex = Regex("""^(?:nostr:)?(?:note1|nevent1|nprofile1|npub1|naddr1)[a-z0-9]+$""", RegexOption.IGNORE_CASE)
 private val footnoteDefinitionRegex = Regex("""^\[\^([^\]]+)]\s*:\s*(.+)$""")
 private val inlineRegex = Regex("""(\*\*.+?\*\*|~~.+?~~|\u0060[^\u0060]+\u0060|\[[^\]]+]\(https?://[^)]+\)|(?<!\*)\*[^*\n]+\*)""")
@@ -236,7 +261,7 @@ private fun isTableSeparator(line: String): Boolean {
     return cells.size >= 2 && cells.all { tableSeparatorRegex.matches(it) }
 }
 
-internal fun parseArticleMarkdown(markdown: String): List<ArticleMarkdownBlock> {
+internal fun parseArticleMarkdown(markdown: String, mediaMetadata: Map<String, MediaMeta> = emptyMap()): List<ArticleMarkdownBlock> {
     val lines = markdown.lines()
     val blocks = mutableListOf<ArticleMarkdownBlock>()
     var index = 0
@@ -246,7 +271,7 @@ internal fun parseArticleMarkdown(markdown: String): List<ArticleMarkdownBlock> 
             line == mathFence || line == bracketMathOpen ||
             singleLineMathRegex.matches(line) ||
             orderedListRegex.matches(line) || taskRegex.matches(line) || unorderedListRegex.matches(line) ||
-            ruleRegex.matches(line) || imageRegex.matches(line) || nostrRegex.matches(line) ||
+            ruleRegex.matches(line) || imageRegex.matches(line) || (standaloneUrlRegex.matches(line) && (videoMetaFor(line, mediaMetadata) != null || imageMetaFor(line, mediaMetadata) != null)) || nostrRegex.matches(line) ||
             footnoteDefinitionRegex.matches(line) ||
             (line.contains("|") && index + 1 < lines.size && isTableSeparator(lines[index + 1].trim()))
 
@@ -293,7 +318,23 @@ internal fun parseArticleMarkdown(markdown: String): List<ArticleMarkdownBlock> 
             }
             imageRegex.matches(line) -> {
                 val match = imageRegex.matchEntire(line)!!
-                blocks.add(ArticleMarkdownBlock.Image(match.groupValues[2], match.groupValues[1].ifEmpty { null }))
+                val url = match.groupValues[2]
+                val videoMeta = videoMetaFor(url, mediaMetadata)
+                if (videoMeta != null) {
+                    blocks.add(ArticleMarkdownBlock.Video(videoMeta))
+                } else {
+                    blocks.add(ArticleMarkdownBlock.Image(url, match.groupValues[1].ifEmpty { null }))
+                }
+                index++
+            }
+            standaloneUrlRegex.matches(line) -> {
+                val videoMeta = videoMetaFor(line, mediaMetadata)
+                val imageMeta = imageMetaFor(line, mediaMetadata)
+                when {
+                    videoMeta != null -> blocks.add(ArticleMarkdownBlock.Video(videoMeta))
+                    imageMeta != null -> blocks.add(ArticleMarkdownBlock.Image(line, imageMeta.alt))
+                    else -> blocks.add(ArticleMarkdownBlock.Paragraph(line))
+                }
                 index++
             }
             nostrRegex.matches(line) -> {
@@ -432,9 +473,13 @@ internal fun ArticleMarkdownTable(block: ArticleMarkdownBlock.Table) {
 }
 
 @Composable
-internal fun ArticleMarkdownPreview(markdown: String, modifier: Modifier = Modifier) {
+internal fun ArticleMarkdownPreview(
+    markdown: String,
+    modifier: Modifier = Modifier,
+    mediaMetadata: Map<String, MediaMeta> = emptyMap()
+) {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        parseArticleMarkdown(markdown).forEach { block ->
+        parseArticleMarkdown(markdown, mediaMetadata).forEach { block ->
             when (block) {
                 is ArticleMarkdownBlock.Heading -> {
                     val style = when (block.level) {
@@ -460,6 +505,10 @@ internal fun ArticleMarkdownPreview(markdown: String, modifier: Modifier = Modif
                 is ArticleMarkdownBlock.TaskItem -> ArticleMarkdownTaskItem(block)
                 is ArticleMarkdownBlock.Table -> ArticleMarkdownTable(block)
                 is ArticleMarkdownBlock.Image -> AsyncImage(model = block.url, contentDescription = block.alt, contentScale = ContentScale.FillWidth, modifier = Modifier.fillMaxWidth())
+                is ArticleMarkdownBlock.Video -> InlineVideoPlayerWithFullscreen(
+                    meta = block.meta,
+                    onFullScreen = { positionMs -> FullScreenVideoState.enter(block.meta.url, positionMs) }
+                )
                 is ArticleMarkdownBlock.NostrEmbed -> {
                     val link = "https://njump.me/" + block.address.removePrefix("nostr:")
                     Text(buildAnnotatedString { withLink(LinkAnnotation.Url(link)) { append(block.address) } }, color = MaterialTheme.colorScheme.primary)
