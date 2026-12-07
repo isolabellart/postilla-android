@@ -2,6 +2,13 @@ package com.darkwisp.app.repo
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.util.Log
+import androidx.work.BackoffPolicy
+import androidx.work.Constraints
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
 import com.darkwisp.app.nostr.Blossom
 import com.darkwisp.app.nostr.EncryptedMedia
 import com.darkwisp.app.nostr.NostrEvent
@@ -10,17 +17,39 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.encodeToString
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.RequestBody.Companion.asRequestBody
+import org.json.JSONObject
+import java.io.File
+import java.security.MessageDigest
+import java.util.concurrent.TimeUnit
 
-class BlossomRepository(private val context: Context, pubkeyHex: String? = null) {
+@Serializable
+data class BlossomPendingMirror(
+    val sha256Hex: String,
+    val sourceUrl: String,
+    val destinationServer: String,
+    val createdAtMillis: Long = System.currentTimeMillis()
+)
+
+class BlossomRepository(
+    private val context: Context,
+    pubkeyHex: String? = null,
+    prefsNameOverride: String? = null
+) {
+    private var currentPrefsName: String = prefsNameOverride ?: prefsName(pubkeyHex)
     private var prefs: SharedPreferences =
-        context.getSharedPreferences(prefsName(pubkeyHex), Context.MODE_PRIVATE)
+        context.getSharedPreferences(currentPrefsName, Context.MODE_PRIVATE)
+    private val pendingMirrorLock = Any()
     private val json = Json { ignoreUnknownKeys = true }
+    private val _pendingMirrors = MutableStateFlow(loadPendingMirrors())
+    val pendingMirrors: StateFlow<List<BlossomPendingMirror>> = _pendingMirrors
     private val keyRepo = KeyRepository(context)
 
     private val _servers = MutableStateFlow(loadServers())
@@ -29,6 +58,7 @@ class BlossomRepository(private val context: Context, pubkeyHex: String? = null)
     // Strong reference to prevent GC — syncs flow when prefs change from any instance
     private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == "blossom_servers") _servers.value = loadServers()
+        if (key == "blossom_pending_mirrors_v1") _pendingMirrors.value = loadPendingMirrors()
     }
 
     init {
@@ -68,13 +98,16 @@ class BlossomRepository(private val context: Context, pubkeyHex: String? = null)
     fun reload(pubkeyHex: String?) {
         clear()
         prefs.unregisterOnSharedPreferenceChangeListener(prefsListener)
-        prefs = context.getSharedPreferences(prefsName(pubkeyHex), Context.MODE_PRIVATE)
+        currentPrefsName = prefsName(pubkeyHex)
+        prefs = context.getSharedPreferences(currentPrefsName, Context.MODE_PRIVATE)
         prefs.registerOnSharedPreferenceChangeListener(prefsListener)
         _servers.value = loadServers()
+        _pendingMirrors.value = loadPendingMirrors()
     }
 
     fun refreshFromPrefs() {
         _servers.value = loadServers()
+        _pendingMirrors.value = loadPendingMirrors()
     }
 
     private fun loadServers(): List<String> {
@@ -126,9 +159,20 @@ class BlossomRepository(private val context: Context, pubkeyHex: String? = null)
         var lastException: Exception? = null
         for (server in candidates) {
             try {
-                return@withContext uploadToServer(
+                val uploadedUrl = uploadToServer(
                     server, body, mediaAuthHeader, mimeType, ::getUploadAuthHeader
                 )
+                invalidateMediaAvailability(uploadedUrl)
+                try {
+                    replicateUploadedBlob(uploadedUrl, serverList, signer)
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    Log.w("BlossomRepository", "Primary upload succeeded but replication setup failed", error)
+                }
+                return@withContext uploadedUrl
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
             } catch (e: Exception) {
                 lastException = e
             }
@@ -230,6 +274,14 @@ class BlossomRepository(private val context: Context, pubkeyHex: String? = null)
         for (server in candidates) {
             try {
                 val url = uploadToServerRaw(server, body, authHeader)
+                invalidateMediaAvailability(url)
+                try {
+                    replicateUploadedBlob(url, serverList, signer)
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    Log.w("BlossomRepository", "Encrypted upload succeeded but replication setup failed", error)
+                }
                 return@withContext EncryptedUploadResult(
                     url = url,
                     keyHex = encrypted.keyHex,
@@ -252,30 +304,347 @@ class BlossomRepository(private val context: Context, pubkeyHex: String? = null)
     private fun uploadToServerRaw(
         server: String,
         body: okhttp3.RequestBody,
-        authHeader: String
+        authHeader: String,
+        mimeType: String = "application/octet-stream"
     ): String {
         val url = server.trimEnd('/') + "/upload"
         val request = Request.Builder()
             .url(url)
             .put(body)
             .header("Authorization", authHeader)
-            .header("Content-Type", "application/octet-stream")
+            .header("Content-Type", mimeType)
             .build()
 
-        val response = httpClient.newCall(request).execute()
-        if (response.isSuccessful) {
-            val responseBody = response.body?.string()
-                ?: throw Exception("Empty response")
-            val responseJson = json.parseToJsonElement(responseBody)
-            val urlField = (responseJson as? kotlinx.serialization.json.JsonObject)
-                ?.get("url")
-                ?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }
-                ?: throw Exception("No url in response")
-            return urlField
+        return httpClient.newCall(request).execute().use { response ->
+            if (response.isSuccessful) {
+                val responseBody = response.body?.string()
+                    ?: throw Exception("Empty response")
+                val responseJson = json.parseToJsonElement(responseBody)
+                (responseJson as? kotlinx.serialization.json.JsonObject)
+                    ?.get("url")
+                    ?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }
+                    ?: throw Exception("No url in response")
+            } else {
+                throw Exception("Upload failed: ${response.code} ${response.message}")
+            }
         }
-        throw Exception("Upload failed: ${response.code} ${response.message}")
     }
 
+
+    /**
+     * Stream a file through OkHttp instead of loading the whole video into RAM.
+     * The same repeatable file body is reused for failover to the next primary server.
+     */
+    suspend fun uploadMediaFile(
+        file: File,
+        mimeType: String,
+        signer: NostrSigner? = null
+    ): String = withContext(Dispatchers.IO) {
+        require(file.isFile && file.canRead()) { "Media file is not readable" }
+        val sha256Hex = sha256File(file)
+        val authHeader = if (signer != null) {
+            Blossom.createUploadAuth(signer, sha256Hex)
+        } else {
+            val keypair = keyRepo.getKeypair() ?: throw IllegalStateException("Not logged in")
+            Blossom.createUploadAuth(keypair.privkey, keypair.pubkey, sha256Hex)
+        }
+
+        // Videos use BUD-02 /upload so the server does not transform their bytes.
+        val body = file.asRequestBody(mimeType.toMediaType())
+        val serverList = loadServers().map { url ->
+            if (url.trimEnd('/').equals("https://nostr.build", ignoreCase = true)) {
+                "https://blossom.band"
+            } else url
+        }
+        val candidates = (serverList + Blossom.DEFAULT_SERVER).distinct()
+        var lastException: Exception? = null
+        for (server in candidates) {
+            try {
+                val uploadedUrl = uploadToServerRaw(server, body, authHeader, mimeType)
+                invalidateMediaAvailability(uploadedUrl)
+                val returnedHash = Blossom.extractSha256FromUrl(uploadedUrl)
+                if (returnedHash != null && !returnedHash.equals(sha256Hex, ignoreCase = true)) {
+                    throw IllegalStateException("Blossom server returned a different video hash")
+                }
+                try {
+                    replicateUploadedBlob(uploadedUrl, serverList, signer)
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    Log.w("BlossomRepository", "Primary video upload succeeded but replication setup failed", error)
+                }
+                return@withContext uploadedUrl
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                lastException = error
+            }
+        }
+        throw lastException ?: Exception("Upload failed: no servers available")
+    }
+
+    private fun invalidateMediaAvailability(url: String) {
+        val hash = Blossom.extractSha256FromUrl(url) ?: return
+        runCatching {
+            BlossomAvailabilityRepository.getInstance(context.applicationContext).invalidate(hash)
+        }.onFailure {
+            Log.w("BlossomRepository", "Could not invalidate cached media availability for hash=$hash", it)
+        }
+    }
+
+    private fun sha256File(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().buffered().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private fun loadPendingMirrors(): List<BlossomPendingMirror> = synchronized(pendingMirrorLock) {
+        val raw = prefs.getString("blossom_pending_mirrors_v1", null) ?: return@synchronized emptyList()
+        runCatching { json.decodeFromString<List<BlossomPendingMirror>>(raw) }.getOrDefault(emptyList())
+    }
+
+    private fun savePendingMirrors(items: List<BlossomPendingMirror>) = synchronized(pendingMirrorLock) {
+        val bounded = items.distinctBy { "${it.sha256Hex}|${it.destinationServer}" }.takeLast(100)
+        prefs.edit().putString("blossom_pending_mirrors_v1", json.encodeToString(bounded)).apply()
+        _pendingMirrors.value = bounded
+    }
+
+    private fun enqueuePendingMirror(item: BlossomPendingMirror) {
+        synchronized(pendingMirrorLock) {
+            val current = loadPendingMirrors()
+            savePendingMirrors(current.filterNot {
+                it.sha256Hex == item.sha256Hex && it.destinationServer == item.destinationServer
+            } + item)
+        }
+    }
+
+    private fun removePendingMirror(item: BlossomPendingMirror) {
+        synchronized(pendingMirrorLock) {
+            savePendingMirrors(loadPendingMirrors().filterNot {
+                it.sha256Hex == item.sha256Hex && it.destinationServer == item.destinationServer
+            })
+        }
+    }
+
+    private fun normalizeMirrorServer(raw: String): String? {
+        val parsed = raw.trim().toHttpUrlOrNull() ?: return null
+        if (!parsed.isHttps || parsed.host.isBlank() ||
+            parsed.username.isNotEmpty() || parsed.password.isNotEmpty() ||
+            com.darkwisp.app.nostr.Stories.isLocalOrPrivateHost(parsed.host)
+        ) return null
+        return parsed.newBuilder()
+            .encodedPath(if (parsed.encodedPath == "/") "/" else parsed.encodedPath.trimEnd('/') + "/")
+            .query(null)
+            .fragment(null)
+            .build()
+            .toString()
+            .trimEnd('/')
+    }
+
+    private suspend fun replicateUploadedBlob(
+        sourceUrl: String,
+        configuredServers: List<String>,
+        signer: NostrSigner?
+    ) {
+        val hash = Blossom.extractSha256FromUrl(sourceUrl) ?: return
+        val source = sourceUrl.toHttpUrlOrNull() ?: return
+        val destinations = (configuredServers + Blossom.DEFAULT_SERVER)
+            .mapNotNull(::normalizeMirrorServer)
+            .distinctBy { normalized ->
+                normalized.toHttpUrlOrNull()?.let { "${it.host}:${it.port}" } ?: normalized
+            }
+            .filter { destination ->
+                destination.toHttpUrlOrNull()?.let { it.host != source.host || it.port != source.port } == true
+            }
+
+        val pubkey = signer?.pubkeyHex ?: keyRepo.getPubkeyHex()
+
+        // Foreground uploads can also drain jobs left by a remote signer or by a
+        // previous interrupted session. Credentials are generated just-in-time.
+        for (pending in loadPendingMirrors()) {
+            val pendingAuth = try {
+                if (signer != null) Blossom.createUploadAuth(signer, pending.sha256Hex)
+                else {
+                    val keypair = keyRepo.getKeypair()
+                    if (keypair == null) null
+                    else Blossom.createUploadAuth(keypair.privkey, keypair.pubkey, pending.sha256Hex)
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.w("BlossomRepository", "Could not authorize queued mirror to ${pending.destinationServer}", error)
+                null
+            }
+            if (pendingAuth != null && mirrorToServer(
+                    pending.destinationServer,
+                    pending.sha256Hex,
+                    pending.sourceUrl,
+                    pendingAuth
+                )
+            ) {
+                removePendingMirror(pending)
+            }
+        }
+
+        for (destination in destinations) {
+            val auth = try {
+                if (signer != null) Blossom.createUploadAuth(signer, hash)
+                else {
+                    val keypair = keyRepo.getKeypair() ?: null
+                    if (keypair == null) null
+                    else Blossom.createUploadAuth(keypair.privkey, keypair.pubkey, hash)
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.w("BlossomRepository", "Could not authorize mirror to $destination", error)
+                null
+            }
+
+            val pending = BlossomPendingMirror(hash, sourceUrl, destination)
+            val success = auth?.let { mirrorToServer(destination, hash, sourceUrl, it) } ?: false
+            if (success) {
+                removePendingMirror(pending)
+            } else {
+                enqueuePendingMirror(pending)
+                Log.w("BlossomRepository", "Mirror queued for $destination hash=$hash")
+            }
+        }
+
+        if (pubkey != null && keyRepo.getPubkeyHex() == pubkey && keyRepo.getKeypair() != null &&
+            loadPendingMirrors().isNotEmpty()
+        ) {
+            scheduleMirrorWorker(pubkey)
+        }
+    }
+
+    private suspend fun mirrorToServer(
+        destination: String,
+        hash: String,
+        sourceUrl: String,
+        authHeader: String
+    ): Boolean = withContext(Dispatchers.IO) {
+        val client = com.darkwisp.app.relay.HttpClientFactory.createHttpClient(
+            connectTimeoutSeconds = 5,
+            readTimeoutSeconds = 10,
+            writeTimeoutSeconds = 10,
+            followRedirects = false
+        )
+        try {
+            val blobUrl = destination.trimEnd('/') + "/" + hash
+            val existing = runCatching {
+                client.newCall(Request.Builder().url(blobUrl).head().build()).execute().use { it.code }
+            }.getOrDefault(-1)
+            if (existing in 200..299) return@withContext true
+
+            val postBody = sourceUrl.toRequestBody("text/plain; charset=utf-8".toMediaType())
+            val postRequest = Request.Builder()
+                .url(blobUrl)
+                .post(postBody)
+                .header("Authorization", authHeader)
+                .header("Content-Type", "text/plain; charset=utf-8")
+                .build()
+            var status = client.newCall(postRequest).execute().use { it.code }
+
+            if (status == 405 || status == 501) {
+                val legacyBody = JSONObject().put("url", sourceUrl)
+                    .toString().toRequestBody("application/json".toMediaType())
+                val legacyRequest = Request.Builder()
+                    .url(destination.trimEnd('/') + "/mirror")
+                    .put(legacyBody)
+                    .header("Authorization", authHeader)
+                    .header("Content-Type", "application/json")
+                    .build()
+                status = client.newCall(legacyRequest).execute().use { it.code }
+            }
+
+            if (status !in 200..299) return@withContext false
+
+            val verifyHead = runCatching {
+                client.newCall(Request.Builder().url(blobUrl).head().build()).execute().use { it.code }
+            }.getOrDefault(-1)
+            if (verifyHead in 200..299) return@withContext true
+            if (verifyHead != 405 && verifyHead != 501) return@withContext false
+
+            val rangeRequest = Request.Builder()
+                .url(blobUrl)
+                .get()
+                .header("Range", "bytes=0-0")
+                .build()
+            client.newCall(rangeRequest).execute().use { it.isSuccessful }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Log.w("BlossomRepository", "Mirror request failed for $destination hash=$hash", error)
+            false
+        } finally {
+            com.darkwisp.app.relay.HttpClientFactory.safeShutdownClient(client)
+        }
+    }
+
+    private fun scheduleMirrorWorker(pubkey: String) {
+        val data = androidx.work.Data.Builder()
+            .putString(BlossomMirrorWorker.KEY_PUBKEY, pubkey)
+            .putString(BlossomMirrorWorker.KEY_PREFS_NAME, currentPrefsName)
+            .build()
+        val request = OneTimeWorkRequestBuilder<BlossomMirrorWorker>()
+            .setInputData(data)
+            .setConstraints(
+                Constraints.Builder()
+                    .setRequiredNetworkType(NetworkType.CONNECTED)
+                    .build()
+            )
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+            .build()
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            "postilla-blossom-mirror-$pubkey",
+            ExistingWorkPolicy.APPEND_OR_REPLACE,
+            request
+        )
+    }
+
+    /** Retries the visible pending queue using the active signer, or the local key when available. */
+    suspend fun retryPendingMirrors(signer: NostrSigner? = null): Int = withContext(Dispatchers.IO) {
+        for (item in loadPendingMirrors()) {
+            val auth = try {
+                if (signer != null) Blossom.createUploadAuth(signer, item.sha256Hex)
+                else {
+                    val keypair = keyRepo.getKeypair()
+                    if (keypair == null) null
+                    else Blossom.createUploadAuth(keypair.privkey, keypair.pubkey, item.sha256Hex)
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.w("BlossomRepository", "Could not authorize manual mirror retry", error)
+                null
+            }
+            if (auth != null && mirrorToServer(item.destinationServer, item.sha256Hex, item.sourceUrl, auth)) {
+                removePendingMirror(item)
+            }
+        }
+        loadPendingMirrors().size
+    }
+
+    suspend fun retryPendingMirrorsForWorker(pubkey: String): Boolean = withContext(Dispatchers.IO) {
+        if (keyRepo.getPubkeyHex() != pubkey) return@withContext false
+        val keypair = keyRepo.getKeypair() ?: return@withContext false
+        val pending = loadPendingMirrors()
+        for (item in pending) {
+            val auth = Blossom.createUploadAuth(keypair.privkey, keypair.pubkey, item.sha256Hex)
+            if (mirrorToServer(item.destinationServer, item.sha256Hex, item.sourceUrl, auth)) {
+                removePendingMirror(item)
+            }
+        }
+        loadPendingMirrors().isNotEmpty()
+    }
 
     suspend fun deleteBlob(
         serverBaseUrl: String,

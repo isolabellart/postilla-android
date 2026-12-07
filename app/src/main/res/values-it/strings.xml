@@ -1793,4 +1793,17 @@
     <string name="media_availability_checking">Verifica della disponibilità del contenuto…</string>
     <string name="media_availability_unknown">Non è stato possibile verificare la disponibilità del contenuto.</string>
     <string name="media_availability_retry">Riprova</string>
+
+    <string name="blossom_media_center_title">Media Center</string>
+    <string name="blossom_media_center_intro">Dopo un caricamento, Postilla chiede agli altri server Blossom configurati di conservare una copia dello stesso contenuto identificato dal suo SHA-256. Il caricamento originale resta valido anche se una replica non riesce: le copie mancanti rimangono in coda per un nuovo tentativo.</string>
+    <string name="blossom_media_center_server_count">Server media configurati: %1$d</string>
+    <string name="blossom_media_center_pending_count">Copie in attesa di replica: %1$d</string>
+    <string name="blossom_media_center_queue_empty">Non ci sono copie in attesa. I nuovi caricamenti vengono replicati automaticamente quando sono configurati altri server.</string>
+    <string name="blossom_media_center_hash">SHA-256: %1$s…</string>
+    <string name="blossom_media_center_destination">In attesa sul server: %1$s</string>
+    <string name="blossom_media_center_retry">Riprova le copie in attesa</string>
+    <string name="blossom_media_center_retrying">Nuovo tentativo in corso…</string>
+    <string name="blossom_media_center_protocol">Protocollo: Postilla preferisce BUD-13 POST /&lt;sha256&gt;. Usa il vecchio endpoint BUD-04 /mirror soltanto quando un server dichiara di non supportare BUD-13.</string>
+    <string name="blossom_media_center_availability">Quando apri un contenuto, Postilla controlla il suo SHA-256 sul server originale e nella lista kind 10063 dell’autore, cercando una copia disponibile quando può verificarla.</string>
+    <string name="blossom_media_center_limit">Il mirroring riduce il rischio legato a un singolo server, ma non garantisce la conservazione permanente né protegge da guasti condivisi tra più provider.</string>
 </resources>

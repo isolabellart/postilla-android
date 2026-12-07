@@ -21,6 +21,10 @@ class BlossomServersViewModel(app: Application) : AndroidViewModel(app) {
     val blossomRepo = BlossomRepository(app, keyRepo.getPubkeyHex())
 
     val servers: StateFlow<List<String>> = blossomRepo.servers
+    val pendingMirrors: StateFlow<List<com.darkwisp.app.repo.BlossomPendingMirror>> = blossomRepo.pendingMirrors
+
+    private val _retryingMirrors = MutableStateFlow(false)
+    val retryingMirrors: StateFlow<Boolean> = _retryingMirrors
 
     private val _newServerUrl = MutableStateFlow("")
     val newServerUrl: StateFlow<String> = _newServerUrl
@@ -38,6 +42,20 @@ class BlossomServersViewModel(app: Application) : AndroidViewModel(app) {
 
     fun refreshServers() {
         blossomRepo.refreshFromPrefs()
+    }
+
+    fun retryPendingMirrors(signer: NostrSigner?) {
+        if (_retryingMirrors.value) return
+        viewModelScope.launch {
+            _retryingMirrors.value = true
+            try {
+                blossomRepo.retryPendingMirrors(signer)
+            } catch (error: Exception) {
+                _error.value = error.localizedMessage ?: "Mirror retry failed"
+            } finally {
+                _retryingMirrors.value = false
+            }
+        }
     }
 
     fun updateNewServerUrl(url: String) {
