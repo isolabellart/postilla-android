@@ -1832,4 +1832,5 @@
     <string name="blossom_media_delete_confirm_title">Delete media files?</string>
     <string name="blossom_media_delete_confirm_message">Delete %1$d selected file(s) from all known configured Blossom servers? Nostr posts and events will remain unchanged; their media links may stop working.</string>
     <string name="blossom_media_center_delete_partial">Some copies could not be deleted. The files remain in your library so you can retry.</string>
+    <string name="blossom_media_load_more">Load more (%1$d remaining)</string>
 </resources>
