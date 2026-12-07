@@ -87,19 +87,23 @@ class BlossomServersViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun deleteUploadedMedia(media: BlossomUploadedMedia, signer: NostrSigner?) {
-        val hash = media.sha256Hex
-        if (hash in _deletingMediaHashes.value) return
+    fun deleteUploadedMedia(mediaItems: List<BlossomUploadedMedia>, signer: NostrSigner?) {
+        val requested = mediaItems.distinctBy { it.sha256Hex }
+        if (requested.isEmpty() || requested.any { it.sha256Hex in _deletingMediaHashes.value }) return
         viewModelScope.launch {
-            _deletingMediaHashes.value = _deletingMediaHashes.value + hash
+            _deletingMediaHashes.value = _deletingMediaHashes.value + requested.map { it.sha256Hex }
+            var failed = false
             try {
-                val complete = blossomRepo.deleteUploadedMedia(media, signer)
-                _error.value = if (complete) null else
+                for (media in requested) {
+                    if (!blossomRepo.deleteUploadedMedia(media, signer)) failed = true
+                }
+                _error.value = if (failed)
                     getApplication<Application>().getString(R.string.blossom_media_center_delete_partial)
+                else null
             } catch (error: Exception) {
                 _error.value = error.localizedMessage ?: "Delete failed"
             } finally {
-                _deletingMediaHashes.value = _deletingMediaHashes.value - hash
+                _deletingMediaHashes.value = _deletingMediaHashes.value - requested.map { it.sha256Hex }.toSet()
             }
         }
     }
