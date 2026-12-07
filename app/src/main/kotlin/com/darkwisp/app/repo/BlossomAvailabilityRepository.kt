@@ -3,6 +3,7 @@ package com.darkwisp.app.repo
 import android.content.Context
 import android.content.SharedPreferences
 import com.darkwisp.app.nostr.Blossom
+import com.darkwisp.app.nostr.Stories
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
@@ -314,7 +315,7 @@ class BlossomAvailabilityRepository(context: Context) {
     private fun writeProbeCache(key: String, probe: Pair<BlossomProbeResult, String?>) {
         val ttl = when (probe.first) {
             BlossomProbeResult.AVAILABLE, BlossomProbeResult.MISSING -> PER_SERVER_RESULT_TTL_MS
-            BlossomProbeResult.UNKNOWN -> UNKNOWN_TTL_MS
+            BlossomProbeResult.UNKNOWN -> BlossomAvailabilityPolicy.UNKNOWN_TTL_MS
         }
         val raw = JSONObject()
             .put("result", probe.first.name)
