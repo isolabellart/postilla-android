@@ -98,6 +98,7 @@ fun BlossomServersScreen(
     val deletingMediaHashes by viewModel.deletingMediaHashes.collectAsState()
 
     var selectedMediaHashes by remember { mutableStateOf(setOf<String>()) }
+    var visibleMediaLimit by remember { mutableIntStateOf(40) }
     var confirmDeleteMedia by remember { mutableStateOf(false) }
     var mediaCenterExpanded by remember { mutableStateOf(false) }
     var draggedIndex by remember { mutableIntStateOf(-1) }
@@ -310,7 +311,7 @@ fun BlossomServersScreen(
                                 )
                             } else {
                                 Spacer(Modifier.height(8.dp))
-                                uploadedMedia.chunked(2).forEach { pair ->
+                                uploadedMedia.take(visibleMediaLimit).chunked(2).forEach { pair ->
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)
@@ -393,6 +394,14 @@ fun BlossomServersScreen(
                                         if (pair.size == 1) Spacer(Modifier.weight(1f))
                                     }
                                     Spacer(Modifier.height(8.dp))
+                                }
+                                if (uploadedMedia.size > visibleMediaLimit) {
+                                    TextButton(
+                                        onClick = { visibleMediaLimit = (visibleMediaLimit + 40).coerceAtMost(uploadedMedia.size) },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(stringResource(R.string.blossom_media_load_more, uploadedMedia.size - visibleMediaLimit))
+                                    }
                                 }
                             }
                         }
