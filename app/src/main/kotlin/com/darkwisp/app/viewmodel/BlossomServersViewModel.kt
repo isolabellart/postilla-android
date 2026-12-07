@@ -30,6 +30,9 @@ class BlossomServersViewModel(app: Application) : AndroidViewModel(app) {
     private val _mirroringMediaHash = MutableStateFlow<String?>(null)
     val mirroringMediaHash: StateFlow<String?> = _mirroringMediaHash
 
+    private val _deletingMediaHashes = MutableStateFlow<Set<String>>(emptySet())
+    val deletingMediaHashes: StateFlow<Set<String>> = _deletingMediaHashes
+
     private val _retryingMirrors = MutableStateFlow(false)
     val retryingMirrors: StateFlow<Boolean> = _retryingMirrors
 
@@ -80,6 +83,23 @@ class BlossomServersViewModel(app: Application) : AndroidViewModel(app) {
                 _error.value = error.localizedMessage ?: "Mirror failed"
             } finally {
                 _mirroringMediaHash.value = null
+            }
+        }
+    }
+
+    fun deleteUploadedMedia(media: BlossomUploadedMedia, signer: NostrSigner?) {
+        val hash = media.sha256Hex
+        if (hash in _deletingMediaHashes.value) return
+        viewModelScope.launch {
+            _deletingMediaHashes.value = _deletingMediaHashes.value + hash
+            try {
+                val complete = blossomRepo.deleteUploadedMedia(media, signer)
+                _error.value = if (complete) null else
+                    getApplication<Application>().getString(R.string.blossom_media_center_delete_partial)
+            } catch (error: Exception) {
+                _error.value = error.localizedMessage ?: "Delete failed"
+            } finally {
+                _deletingMediaHashes.value = _deletingMediaHashes.value - hash
             }
         }
     }
