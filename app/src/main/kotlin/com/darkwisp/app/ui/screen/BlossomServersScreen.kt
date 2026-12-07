@@ -25,6 +25,8 @@ import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -93,12 +95,36 @@ fun BlossomServersScreen(
     val uploadedMedia by viewModel.uploadedMedia.collectAsState()
     val automaticMirroringEnabled by viewModel.automaticMirroringEnabled.collectAsState()
     val mirroringMediaHash by viewModel.mirroringMediaHash.collectAsState()
+    val deletingMediaHashes by viewModel.deletingMediaHashes.collectAsState()
 
+    var selectedMediaHashes by remember { mutableStateOf(setOf<String>()) }
+    var confirmDeleteMedia by remember { mutableStateOf(false) }
     var mediaCenterExpanded by remember { mutableStateOf(false) }
     var draggedIndex by remember { mutableIntStateOf(-1) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
     var itemHeightPx by remember { mutableFloatStateOf(0f) }
     val density = LocalDensity.current
+
+    if (confirmDeleteMedia) {
+        AlertDialog(
+            onDismissRequest = { confirmDeleteMedia = false },
+            title = { Text(stringResource(R.string.blossom_media_delete_confirm_title)) },
+            text = { Text(stringResource(R.string.blossom_media_delete_confirm_message, selectedMediaHashes.size)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    val selected = uploadedMedia.filter { it.sha256Hex in selectedMediaHashes }
+                    confirmDeleteMedia = false
+                    selectedMediaHashes = emptySet()
+                    viewModel.deleteUploadedMedia(selected, signer)
+                }) { Text(stringResource(R.string.btn_delete)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDeleteMedia = false }) {
+                    Text(stringResource(R.string.btn_cancel))
+                }
+            }
+        )
+    }
 
     Scaffold(
         contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
@@ -245,7 +271,36 @@ fun BlossomServersScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-
+                            Text(
+                                stringResource(R.string.blossom_media_mirror_capability_note),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.tertiary
+                            )
+                            if (selectedMediaHashes.isNotEmpty()) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        stringResource(R.string.blossom_media_selected_count, selectedMediaHashes.size),
+                                        modifier = Modifier.weight(1f),
+                                        style = MaterialTheme.typography.labelLarge
+                                    )
+                                    TextButton(onClick = { selectedMediaHashes = emptySet() }) {
+                                        Text(stringResource(R.string.btn_cancel))
+                                    }
+                                    TextButton(
+                                        onClick = { confirmDeleteMedia = true },
+                                        enabled = deletingMediaHashes.isEmpty()
+                                    ) {
+                                        if (deletingMediaHashes.isNotEmpty()) {
+                                            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                                        } else {
+                                            Text(stringResource(R.string.blossom_media_delete_selected))
+                                        }
+                                    }
+                                }
+                            }
                             if (uploadedMedia.isEmpty()) {
                                 Spacer(Modifier.height(8.dp))
                                 Text(
@@ -255,65 +310,89 @@ fun BlossomServersScreen(
                                 )
                             } else {
                                 Spacer(Modifier.height(8.dp))
-                                uploadedMedia.take(40).forEach { media ->
+                                uploadedMedia.chunked(2).forEach { pair ->
                                     Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)
                                     ) {
-                                        if (media.mimeType.startsWith("image/")) {
-                                            AsyncImage(
-                                                model = media.url,
-                                                contentDescription = media.fileName,
-                                                modifier = Modifier.size(52.dp).clip(RoundedCornerShape(8.dp))
-                                            )
-                                        } else {
+                                        pair.forEach { media ->
+                                            val selected = media.sha256Hex in selectedMediaHashes
                                             Surface(
-                                                modifier = Modifier.size(52.dp),
-                                                color = MaterialTheme.colorScheme.surface,
-                                                shape = RoundedCornerShape(8.dp)
+                                                modifier = Modifier.weight(1f).clickable {
+                                                    selectedMediaHashes = if (selected) selectedMediaHashes - media.sha256Hex
+                                                    else selectedMediaHashes + media.sha256Hex
+                                                },
+                                                color = if (selected) MaterialTheme.colorScheme.secondaryContainer
+                                                    else MaterialTheme.colorScheme.surface,
+                                                shape = RoundedCornerShape(12.dp),
+                                                tonalElevation = 1.dp
                                             ) {
-                                                Box(contentAlignment = Alignment.Center) {
-                                                    Icon(
-                                                        Icons.Outlined.Cloud,
-                                                        contentDescription = null,
-                                                        tint = MaterialTheme.colorScheme.primary
+                                                Column(Modifier.padding(8.dp)) {
+                                                    Box {
+                                                        if (media.mimeType.startsWith("image/")) {
+                                                            AsyncImage(
+                                                                model = media.url,
+                                                                contentDescription = media.fileName,
+                                                                modifier = Modifier.fillMaxWidth().height(112.dp)
+                                                                    .clip(RoundedCornerShape(8.dp))
+                                                            )
+                                                        } else {
+                                                            Box(
+                                                                modifier = Modifier.fillMaxWidth().height(112.dp),
+                                                                contentAlignment = Alignment.Center
+                                                            ) {
+                                                                Icon(Icons.Outlined.Cloud, contentDescription = null,
+                                                                    tint = MaterialTheme.colorScheme.primary,
+                                                                    modifier = Modifier.size(36.dp))
+                                                            }
+                                                        }
+                                                        Checkbox(
+                                                            checked = selected,
+                                                            onCheckedChange = { checked ->
+                                                                selectedMediaHashes = if (checked) selectedMediaHashes + media.sha256Hex
+                                                                else selectedMediaHashes - media.sha256Hex
+                                                            },
+                                                            modifier = Modifier.align(Alignment.TopEnd)
+                                                        )
+                                                    }
+                                                    Text(
+                                                        media.fileName,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        style = MaterialTheme.typography.bodyMedium
                                                     )
+                                                    Text(
+                                                        "${media.mimeType} · ${formatBlossomMediaSize(media.sizeBytes)}",
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                    Text(
+                                                        formatBlossomMediaDate(media.uploadedAtMillis),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                    TextButton(
+                                                        onClick = { viewModel.mirrorUploadedMedia(media, signer) },
+                                                        enabled = mirroringMediaHash == null && deletingMediaHashes.isEmpty()
+                                                    ) {
+                                                        if (mirroringMediaHash == media.sha256Hex) {
+                                                            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                                                        } else {
+                                                            Text(stringResource(R.string.blossom_media_center_mirror_now))
+                                                        }
+                                                    }
+                                                    if (media.sha256Hex in deletingMediaHashes) {
+                                                        Text(stringResource(R.string.blossom_media_deleting),
+                                                            style = MaterialTheme.typography.labelSmall)
+                                                    }
                                                 }
                                             }
                                         }
-                                        Spacer(Modifier.width(10.dp))
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                media.fileName,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                style = MaterialTheme.typography.bodyMedium
-                                            )
-                                            Text(
-                                                "${media.mimeType} · ${formatBlossomMediaSize(media.sizeBytes)} · ${formatBlossomMediaDate(media.uploadedAtMillis)}",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                            Text(
-                                                media.sha256Hex.take(16),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                        TextButton(
-                                            onClick = { viewModel.mirrorUploadedMedia(media, signer) },
-                                            enabled = mirroringMediaHash == null
-                                        ) {
-                                            if (mirroringMediaHash == media.sha256Hex) {
-                                                CircularProgressIndicator(
-                                                    modifier = Modifier.size(16.dp),
-                                                    strokeWidth = 2.dp
-                                                )
-                                            } else {
-                                                Text(stringResource(R.string.blossom_media_center_mirror_now))
-                                            }
-                                        }
+                                        if (pair.size == 1) Spacer(Modifier.weight(1f))
                                     }
+                                    Spacer(Modifier.height(8.dp))
                                 }
                             }
                         }
