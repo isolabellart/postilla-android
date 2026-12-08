@@ -832,14 +832,16 @@ private fun LivingMarkArtwork(
                     val point = centres[sample] +
                         normals[sample] * (
                             halfWidths[sample] * (random.nextFloat() * 2f - 1f)
-                            )
+                        )
                     val radius = minSide * (0.004f + random.nextFloat() * 0.005f)
                     drawCircle(
                         color = pigment.copy(alpha = 0.55f + random.nextFloat() * 0.25f),
                         radius = radius,
                         center = point
                     )
-                    // Small travelling sparks break away from the brush tail.
+                }
+
+                // Small travelling sparks break away from the brush tail.
                 repeat(9 + random.nextInt(7)) {
                     val sample = 5 + random.nextInt(sampleCount - 9)
                     val previous = centres[(sample - 1).coerceAtLeast(0)]
@@ -906,7 +908,7 @@ private fun LivingMarkArtwork(
                 )
 
                 // Uneven rays radiate from the moving head; their length blooms during the zap.
-                val rayCount = 22
+                val rayCount = if (isActiveComet) 22 else 12
                 repeat(rayCount) { ray ->
                     val angle = ray.toFloat() / rayCount * 6.28318f +
                         (random.nextFloat() - 0.5f) * 0.22f
@@ -958,8 +960,8 @@ private fun LivingMarkArtwork(
                     }
                 }
 
-                // A few larger fragments escape the flare like flecks thrown from wet paint.
-                repeat(7 + random.nextInt(7)) {
+                // Larger fragments escape the flare like flecks thrown from wet paint.
+                repeat(if (isActiveComet) 14 else 6) {
                     val angle = random.nextFloat() * 6.28318f
                     val direction = Offset(cos(angle), sin(angle))
                     val distance = minSide *
@@ -973,7 +975,6 @@ private fun LivingMarkArtwork(
                         center = fragment
                     )
                 }
-            }
             }
         }
     }
