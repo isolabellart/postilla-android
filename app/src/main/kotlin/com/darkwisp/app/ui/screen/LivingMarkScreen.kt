@@ -1,6 +1,9 @@
 package com.darkwisp.app.ui.screen
 
 import android.content.Context
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -79,7 +82,7 @@ private const val LIVING_MARK_ID_TAG = "postilla_living_mark_id"
 private const val LIVING_MARK_VERSION = "v1"
 private const val LIVING_MARK_PREFS = "postilla_living_mark_cache"
 private const val LIVING_MARK_CACHE_KEY = "verified_receipts"
-private const val MAX_CACHED_LIVING_MARK_RECEIPTS = 5000
+private const val MAX_CACHED_LIVING_MARK_RECEIPTS = 1000
 
 private data class LivingMark(
     val receipt: NostrEvent,
@@ -98,6 +101,7 @@ fun LivingMarkScreen(
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val marks = remember { mutableStateListOf<LivingMark>() }
+    val latestMarkAnimation = remember { Animatable(1f) }
 
     var recipientPubkey by remember { mutableStateOf<String?>(null) }
     var recipientLud16 by remember { mutableStateOf<String?>(null) }
@@ -108,6 +112,16 @@ fun LivingMarkScreen(
     var showZapDialog by remember { mutableStateOf(false) }
     var statusRes by remember { mutableStateOf<Int?>(null) }
     var pendingRequestId by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(marks.lastOrNull()?.receiptId) {
+        if (marks.isNotEmpty()) {
+            latestMarkAnimation.snapTo(0f)
+            latestMarkAnimation.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 850, easing = FastOutSlowInEasing)
+            )
+        }
+    }
 
     LaunchedEffect(Unit) {
         // Pin the creator's verified public identity; always read lud16 from fresh Nostr metadata.
@@ -263,7 +277,7 @@ fun LivingMarkScreen(
                 fontWeight = FontWeight.SemiBold
             )
 
-            LivingMarkArtwork(marks = marks)
+            LivingMarkArtwork(marks = marks, latestMarkProgress = latestMarkAnimation.value)
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -402,7 +416,7 @@ fun LivingMarkScreen(
 }
 
 @Composable
-private fun LivingMarkArtwork(marks: List<LivingMark>) {
+private fun LivingMarkArtwork(marks: List<LivingMark>, latestMarkProgress: Float) {
     val charcoal = Color(0xFF292B2A)
     val ivory = Color(0xFFF5F0E6)
     val copper = Color(0xFFB8734F)
@@ -435,7 +449,9 @@ private fun LivingMarkArtwork(marks: List<LivingMark>) {
             }
 
             // Rendering is bounded for smoothness; the visible count remains complete.
-            marks.takeLast(500).forEach { mark ->
+            val visibleMarks = marks.takeLast(500)
+            visibleMarks.forEachIndexed { index, mark ->
+                val progress = if (index == visibleMarks.lastIndex) latestMarkProgress.coerceIn(0f, 1f) else 1f
                 val random = Random(mark.receiptId.hashCode())
                 val x = random.nextFloat() * size.width
                 val y = random.nextFloat() * size.height
@@ -458,12 +474,12 @@ private fun LivingMarkArtwork(marks: List<LivingMark>) {
                 }
                 drawPath(
                     path = path,
-                    color = copper.copy(alpha = 0.76f),
-                    style = Stroke(width = 1.5f + random.nextFloat() * 2.0f)
+                    color = copper.copy(alpha = 0.76f * progress),
+                    style = Stroke(width = (1.5f + random.nextFloat() * 2.0f) * (0.65f + 0.35f * progress))
                 )
                 drawCircle(
-                    color = ivory.copy(alpha = 0.72f),
-                    radius = 1.4f + random.nextFloat() * 1.8f,
+                    color = ivory.copy(alpha = 0.72f * progress),
+                    radius = (1.4f + random.nextFloat() * 1.8f) * (0.35f + 0.65f * progress),
                     center = end
                 )
             }
