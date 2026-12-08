@@ -908,7 +908,7 @@ private fun LivingMarkArtwork(
                     val splashColor = when (random.nextInt(10)) {
                         in 0..4 -> orange
                         in 5..6 -> charcoal
-                        7..8 -> ivory
+                        in 7..8 -> ivory
                         else -> copper
                     }
                     if (random.nextFloat() < 0.27f) {
