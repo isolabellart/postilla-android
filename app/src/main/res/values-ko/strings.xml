@@ -1511,4 +1511,7 @@
     <string name="living_mark_relay_notice">이 화면은 클라이언트가 접근할 수 있는 릴레이의 검증된 영수증을 사용합니다. 릴레이 기록이나 제공자의 서명 키 변경으로 데이터가 불완전할 수 있습니다.</string>
     <string name="living_mark_anonymous_note">Zap은 기본적으로 익명입니다. Zap 화면에서 Nostr 신원을 공개하도록 선택할 수 있습니다.</string>
     <string name="living_mark_free_note">Postilla는 모두에게 무료이며 동일한 기능을 제공합니다. 기여는 자발적이며 기능이나 혜택을 잠금 해제하지 않습니다.</string>
+    <string name="living_mark_save_artwork">작품 저장</string>
+    <string name="living_mark_artwork_saved">작품을 PNG로 저장했습니다.</string>
+    <string name="living_mark_artwork_save_failed">작품을 저장하지 못했습니다. 다시 시도해 주세요.</string>
 </resources>

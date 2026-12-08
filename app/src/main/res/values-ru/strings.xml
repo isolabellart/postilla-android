@@ -1489,4 +1489,7 @@
     <string name="living_mark_relay_notice">Здесь показаны проверенные квитанции с доступных клиенту relay. История relay или смена ключа подписи провайдера могут сделать данные неполными.</string>
     <string name="living_mark_anonymous_note">По умолчанию запы анонимны. В окне Zap можно выбрать показ своей личности Nostr.</string>
     <string name="living_mark_free_note">Postilla остаётся бесплатной и одинаковой для всех. Вклад доброволен и не открывает функции или привилегии.</string>
+    <string name="living_mark_save_artwork">Сохранить работу</string>
+    <string name="living_mark_artwork_saved">Работа сохранена в формате PNG.</string>
+    <string name="living_mark_artwork_save_failed">Не удалось сохранить работу. Попробуйте ещё раз.</string>
 </resources>

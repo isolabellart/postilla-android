@@ -1528,4 +1528,7 @@
     <string name="living_mark_relay_notice">Deze weergave gebruikt geverifieerde bewijzen van de relays die je client kan bereiken. Relaygeschiedenis of een wijziging van de ondertekeningssleutel van de aanbieder kan de gegevens onvolledig maken.</string>
     <string name="living_mark_anonymous_note">Zaps zijn standaard anoniem. Je kunt ervoor kiezen je Nostr-identiteit te tonen in het Zap-venster.</string>
     <string name="living_mark_free_note">Postilla blijft gratis en voor iedereen hetzelfde. Bijdragen zijn vrijwillig en ontgrendelen geen functies of privileges.</string>
+    <string name="living_mark_save_artwork">Kunstwerk opslaan</string>
+    <string name="living_mark_artwork_saved">Kunstwerk opgeslagen als PNG.</string>
+    <string name="living_mark_artwork_save_failed">Het kunstwerk kon niet worden opgeslagen. Probeer het opnieuw.</string>
 </resources>

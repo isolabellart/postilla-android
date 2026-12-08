@@ -1583,4 +1583,7 @@
     <string name="living_mark_relay_notice">Esta vista utiliza recibos verificados disponibles en los relays accesibles para tu cliente. El historial o un cambio de clave del proveedor pueden dejarla incompleta.</string>
     <string name="living_mark_anonymous_note">Los zaps son anónimos de forma predeterminada. Puedes elegir mostrar tu identidad Nostr en la ventana de Zap.</string>
     <string name="living_mark_free_note">Postilla sigue siendo gratuita e igual para todos. Las contribuciones son voluntarias y no desbloquean funciones ni privilegios.</string>
+    <string name="living_mark_save_artwork">Guardar la obra</string>
+    <string name="living_mark_artwork_saved">Obra guardada como PNG.</string>
+    <string name="living_mark_artwork_save_failed">No se pudo guardar la obra. Inténtalo de nuevo.</string>
 </resources>

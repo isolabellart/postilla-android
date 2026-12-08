@@ -1582,4 +1582,7 @@
     <string name="living_mark_relay_notice">Cette vue utilise les reçus vérifiés disponibles sur les relais accessibles à votre client. L’historique ou un changement de clé du fournisseur peut rendre les données incomplètes.</string>
     <string name="living_mark_anonymous_note">Les zaps sont anonymes par défaut. Vous pouvez choisir d’afficher votre identité Nostr dans la fenêtre Zap.</string>
     <string name="living_mark_free_note">Postilla reste gratuite et identique pour tout le monde. Les contributions sont volontaires et ne débloquent aucune fonction ni aucun privilège.</string>
+    <string name="living_mark_save_artwork">Enregistrer l’œuvre</string>
+    <string name="living_mark_artwork_saved">Œuvre enregistrée au format PNG.</string>
+    <string name="living_mark_artwork_save_failed">Impossible d’enregistrer l’œuvre. Réessayez.</string>
 </resources>

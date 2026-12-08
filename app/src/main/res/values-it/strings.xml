@@ -1868,4 +1868,7 @@
     <string name="living_mark_relay_notice">L’opera mostra le ricevute verificate disponibili sui relay raggiungibili dal client. La cronologia o un cambio della chiave del provider possono renderla incompleta.</string>
     <string name="living_mark_anonymous_note">Gli zap sono anonimi per impostazione predefinita. Puoi scegliere di mostrare la tua identità Nostr nella schermata Zap.</string>
     <string name="living_mark_free_note">Postilla resta gratuita e uguale per tutti. I contributi sono volontari e non sbloccano funzioni o privilegi.</string>
+    <string name="living_mark_save_artwork">Salva il dipinto</string>
+    <string name="living_mark_artwork_saved">Dipinto salvato in formato PNG.</string>
+    <string name="living_mark_artwork_save_failed">Impossibile salvare il dipinto. Riprova.</string>
 </resources>

@@ -1529,4 +1529,7 @@
     <string name="living_mark_relay_notice">此视图使用客户端能够访问的 relay 所提供的已验证收据。Relay 历史记录或服务商签名密钥变更可能导致数据不完整。</string>
     <string name="living_mark_anonymous_note">Zap 默认匿名。你可以在 Zap 窗口中选择公开自己的 Nostr 身份。</string>
     <string name="living_mark_free_note">Postilla 对所有人始终免费且功能一致。贡献完全自愿，不会解锁任何功能或特权。</string>
+    <string name="living_mark_save_artwork">保存作品</string>
+    <string name="living_mark_artwork_saved">作品已保存为 PNG。</string>
+    <string name="living_mark_artwork_save_failed">无法保存作品，请重试。</string>
 </resources>

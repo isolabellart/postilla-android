@@ -1582,4 +1582,7 @@
     <string name="living_mark_relay_notice">Diese Ansicht verwendet verifizierte Belege von erreichbaren Relays. Relay-Verlauf oder ein Wechsel des Signaturschlüssels des Anbieters können unvollständige Daten verursachen.</string>
     <string name="living_mark_anonymous_note">Zaps sind standardmäßig anonym. Im Zap-Fenster kannst du deine Nostr-Identität freiwillig anzeigen.</string>
     <string name="living_mark_free_note">Postilla bleibt für alle kostenlos und gleich. Beiträge sind freiwillig und schalten keine Funktionen oder Vorteile frei.</string>
+    <string name="living_mark_save_artwork">Artwork speichern</string>
+    <string name="living_mark_artwork_saved">Artwork als PNG gespeichert.</string>
+    <string name="living_mark_artwork_save_failed">Das Artwork konnte nicht gespeichert werden. Bitte versuche es erneut.</string>
 </resources>

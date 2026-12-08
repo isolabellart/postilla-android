@@ -1,6 +1,9 @@
 package com.darkwisp.app.ui.screen
 
 import android.content.Context
+import android.graphics.Bitmap
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -28,6 +31,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -39,12 +43,21 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
@@ -65,6 +78,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -100,6 +114,8 @@ fun LivingMarkScreen(
     onGoToWallet: () -> Unit
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val artworkGraphicsLayer = rememberGraphicsLayer()
+    val screenScope = rememberCoroutineScope()
     val marks = remember { mutableStateListOf<LivingMark>() }
     val latestMarkAnimation = remember { Animatable(1f) }
 
@@ -112,6 +128,28 @@ fun LivingMarkScreen(
     var showZapDialog by remember { mutableStateOf(false) }
     var statusRes by remember { mutableStateOf<Int?>(null) }
     var pendingRequestId by remember { mutableStateOf<String?>(null) }
+
+    val saveArtworkLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("image/png")
+    ) { destination ->
+        if (destination != null) {
+            screenScope.launch {
+                val saved = runCatching {
+                    val bitmap = artworkGraphicsLayer.toImageBitmap().asAndroidBitmap()
+                    withContext(Dispatchers.IO) {
+                        context.contentResolver.openOutputStream(destination)?.use { output ->
+                            check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output))
+                        } ?: error("Could not open the selected destination")
+                    }
+                }.isSuccess
+                statusRes = if (saved) {
+                    R.string.living_mark_artwork_saved
+                } else {
+                    R.string.living_mark_artwork_save_failed
+                }
+            }
+        }
+    }
 
     LaunchedEffect(marks.lastOrNull()?.receiptId) {
         if (marks.isNotEmpty()) {
@@ -277,7 +315,11 @@ fun LivingMarkScreen(
                 fontWeight = FontWeight.SemiBold
             )
 
-            LivingMarkArtwork(marks = marks, latestMarkProgress = latestMarkAnimation.value)
+            LivingMarkArtwork(
+                marks = marks,
+                latestMarkProgress = latestMarkAnimation.value,
+                graphicsLayer = artworkGraphicsLayer
+            )
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -294,6 +336,18 @@ fun LivingMarkScreen(
                     stringResource(R.string.living_mark_count_label),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodyMedium
+                )
+            }
+
+            OutlinedButton(
+                onClick = { saveArtworkLauncher.launch("The-Living-Mark.png") },
+                enabled = marks.isNotEmpty(),
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Text(
+                    stringResource(R.string.living_mark_save_artwork),
+                    fontWeight = FontWeight.SemiBold
                 )
             }
 
@@ -328,7 +382,8 @@ fun LivingMarkScreen(
             statusRes?.let { messageRes ->
                 Text(
                     stringResource(messageRes),
-                    color = if (messageRes == R.string.living_mark_payment_failed) {
+                    color = if (messageRes == R.string.living_mark_payment_failed ||
+                        messageRes == R.string.living_mark_artwork_save_failed) {
                         MaterialTheme.colorScheme.error
                     } else {
                         MaterialTheme.colorScheme.primary
@@ -416,71 +471,205 @@ fun LivingMarkScreen(
 }
 
 @Composable
-private fun LivingMarkArtwork(marks: List<LivingMark>, latestMarkProgress: Float) {
+private fun LivingMarkArtwork(
+    marks: List<LivingMark>,
+    latestMarkProgress: Float,
+    graphicsLayer: GraphicsLayer
+) {
     val charcoal = Color(0xFF292B2A)
     val ivory = Color(0xFFF5F0E6)
-    val copper = Color(0xFFB8734F)
+    val palette = listOf(
+        Color(0xFFF08331),
+        Color(0xFFB8734F),
+        ivory,
+        Color(0xFFD8B363)
+    )
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(292.dp)
+            .height(340.dp)
             .clip(RoundedCornerShape(22.dp))
             .background(charcoal)
     ) {
-        Canvas(Modifier.fillMaxSize()) {
+        Canvas(
+            Modifier
+                .fillMaxSize()
+                .drawWithContent {
+                    graphicsLayer.record {
+                        this@drawWithContent.drawContent()
+                    }
+                    drawLayer(graphicsLayer)
+                }
+        ) {
             drawRect(charcoal)
-            repeat(34) { index ->
+
+            // A restrained, canvas-like ground texture behind the painted contributions.
+            repeat(48) { index ->
                 val random = Random(index * 7919 + 31)
                 val start = Offset(
                     random.nextFloat() * size.width,
                     random.nextFloat() * size.height
                 )
                 val end = Offset(
-                    (start.x + random.nextFloat() * 110f - 55f).coerceIn(0f, size.width),
-                    (start.y + random.nextFloat() * 110f - 55f).coerceIn(0f, size.height)
+                    (start.x + random.nextFloat() * 150f - 75f).coerceIn(0f, size.width),
+                    (start.y + random.nextFloat() * 150f - 75f).coerceIn(0f, size.height)
                 )
                 drawLine(
-                    color = ivory.copy(alpha = 0.045f),
+                    color = ivory.copy(alpha = 0.055f),
                     start = start,
                     end = end,
-                    strokeWidth = 0.7f
+                    strokeWidth = 1.1f
                 )
             }
 
-            // Rendering is bounded for smoothness; the visible count remains complete.
+            // Keep rendering bounded while retaining the complete verified contribution count.
             val visibleMarks = marks.takeLast(500)
             visibleMarks.forEachIndexed { index, mark ->
-                val progress = if (index == visibleMarks.lastIndex) latestMarkProgress.coerceIn(0f, 1f) else 1f
+                val progress = if (index == visibleMarks.lastIndex) {
+                    latestMarkProgress.coerceIn(0f, 1f)
+                } else {
+                    1f
+                }
                 val random = Random(mark.receiptId.hashCode())
-                val x = random.nextFloat() * size.width
-                val y = random.nextFloat() * size.height
+                val start = Offset(
+                    size.width * (0.10f + random.nextFloat() * 0.80f),
+                    size.height * (0.10f + random.nextFloat() * 0.80f)
+                )
                 val angle = random.nextFloat() * 6.28318f
-                val length = 18f + random.nextFloat() * 72f
+                val length = size.width * (0.12f + random.nextFloat() * 0.15f)
                 val dx = cos(angle) * length
                 val dy = sin(angle) * length
-                val start = Offset(x, y)
                 val control = Offset(
-                    (x + dx * 0.55f + random.nextFloat() * 30f - 15f).coerceIn(0f, size.width),
-                    (y + dy * 0.55f + random.nextFloat() * 30f - 15f).coerceIn(0f, size.height)
+                    (start.x + dx * 0.45f + random.nextFloat() * 100f - 50f)
+                        .coerceIn(0f, size.width),
+                    (start.y + dy * 0.45f + random.nextFloat() * 100f - 50f)
+                        .coerceIn(0f, size.height)
                 )
                 val end = Offset(
-                    (x + dx).coerceIn(0f, size.width),
-                    (y + dy).coerceIn(0f, size.height)
+                    (start.x + dx).coerceIn(0f, size.width),
+                    (start.y + dy).coerceIn(0f, size.height)
+                )
+
+                // Reveal the new stroke progressively, instead of simply fading in a thin line.
+                val t = progress
+                val inverseT = 1f - t
+                val controlAtProgress = Offset(
+                    start.x + (control.x - start.x) * t,
+                    start.y + (control.y - start.y) * t
+                )
+                val endAtProgress = Offset(
+                    inverseT * inverseT * start.x +
+                        2f * inverseT * t * control.x +
+                        t * t * end.x,
+                    inverseT * inverseT * start.y +
+                        2f * inverseT * t * control.y +
+                        t * t * end.y
                 )
                 val path = Path().apply {
                     moveTo(start.x, start.y)
-                    quadraticTo(control.x, control.y, end.x, end.y)
+                    quadraticTo(
+                        controlAtProgress.x,
+                        controlAtProgress.y,
+                        endAtProgress.x,
+                        endAtProgress.y
+                    )
                 }
+
+                val pigment = palette[random.nextInt(palette.size)]
+                val highlight = if (pigment == ivory) Color.White else ivory
+                val thickness = size.minDimension * (0.027f + random.nextFloat() * 0.020f)
+
+                // Soft underpainting gives each contribution weight and depth.
                 drawPath(
                     path = path,
-                    color = copper.copy(alpha = 0.76f * progress),
-                    style = Stroke(width = (1.5f + random.nextFloat() * 2.0f) * (0.65f + 0.35f * progress))
+                    color = Color(0xFF120E0B).copy(alpha = 0.58f * t),
+                    style = Stroke(
+                        width = thickness * 1.55f,
+                        cap = StrokeCap.Round,
+                        join = StrokeJoin.Round
+                    )
                 )
+                drawPath(
+                    path = path,
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            pigment.copy(alpha = 0.88f * t),
+                            pigment.copy(alpha = 0.98f * t),
+                            highlight.copy(alpha = 0.88f * t)
+                        ),
+                        start = start,
+                        end = endAtProgress
+                    ),
+                    style = Stroke(
+                        width = thickness,
+                        cap = StrokeCap.Round,
+                        join = StrokeJoin.Round
+                    )
+                )
+
+                // A bright, uneven ridge makes the stroke read like real loaded bristles.
+                drawPath(
+                    path = path,
+                    color = highlight.copy(alpha = 0.52f * t),
+                    style = Stroke(
+                        width = thickness * 0.16f,
+                        cap = StrokeCap.Round,
+                        join = StrokeJoin.Round
+                    )
+                )
+
+                val normalX = -sin(angle)
+                val normalY = cos(angle)
+                repeat(4) {
+                    val offset = (random.nextFloat() - 0.5f) * thickness * 0.74f
+                    val bristlePath = Path().apply {
+                        moveTo(
+                            start.x + normalX * offset,
+                            start.y + normalY * offset
+                        )
+                        quadraticTo(
+                            controlAtProgress.x + normalX * offset,
+                            controlAtProgress.y + normalY * offset,
+                            endAtProgress.x + normalX * offset,
+                            endAtProgress.y + normalY * offset
+                        )
+                    }
+                    drawPath(
+                        path = bristlePath,
+                        color = (if (random.nextBoolean()) highlight else pigment)
+                            .copy(alpha = (0.25f + random.nextFloat() * 0.30f) * t),
+                        style = Stroke(
+                            width = (thickness * (0.035f + random.nextFloat() * 0.045f))
+                                .coerceAtLeast(1.2f),
+                            cap = StrokeCap.Round
+                        )
+                    )
+                }
+
+                // A few small flecks break the edge like paint lifted from a brush.
+                repeat(6) {
+                    val spotT = random.nextFloat() * t
+                    val inverseSpot = 1f - spotT
+                    val spot = Offset(
+                        inverseSpot * inverseSpot * start.x +
+                            2f * inverseSpot * spotT * control.x +
+                            spotT * spotT * end.x,
+                        inverseSpot * inverseSpot * start.y +
+                            2f * inverseSpot * spotT * control.y +
+                            spotT * spotT * end.y
+                    )
+                    drawCircle(
+                        color = pigment.copy(alpha = 0.52f * t),
+                        radius = thickness * (0.045f + random.nextFloat() * 0.075f),
+                        center = spot
+                    )
+                }
+
                 drawCircle(
-                    color = ivory.copy(alpha = 0.72f * progress),
-                    radius = (1.4f + random.nextFloat() * 1.8f) * (0.35f + 0.65f * progress),
-                    center = end
+                    color = highlight.copy(alpha = 0.72f * t),
+                    radius = thickness * 0.10f,
+                    center = endAtProgress
                 )
             }
         }

@@ -1581,4 +1581,7 @@
     <string name="living_mark_relay_notice">この表示は、クライアントから接続できるリレーで取得した検証済みレシートを使用します。リレーの履歴やプロバイダーの署名鍵の変更により、不完全な場合があります。</string>
     <string name="living_mark_anonymous_note">Zapは初期設定で匿名です。Zap画面でNostr IDを表示することも選べます。</string>
     <string name="living_mark_free_note">Postillaは誰にとっても無料で、同じ機能を提供し続けます。貢献は任意で、機能や特典は解除されません。</string>
+    <string name="living_mark_save_artwork">作品を保存</string>
+    <string name="living_mark_artwork_saved">作品をPNGとして保存しました。</string>
+    <string name="living_mark_artwork_save_failed">作品を保存できませんでした。もう一度お試しください。</string>
 </resources>

@@ -1878,4 +1878,7 @@
     <string name="living_mark_relay_notice">This view uses verified receipts available from the relays reached by your client. Relay history or provider signing-key changes may make it incomplete.</string>
     <string name="living_mark_anonymous_note">Zaps are anonymous by default. You can choose to show your Nostr identity in the Zap sheet.</string>
     <string name="living_mark_free_note">Postilla remains free and the same for everyone. Contributions are voluntary and unlock no features or privileges.</string>
+    <string name="living_mark_save_artwork">Save artwork</string>
+    <string name="living_mark_artwork_saved">Artwork saved as PNG.</string>
+    <string name="living_mark_artwork_save_failed">Could not save the artwork. Please try again.</string>
 </resources>
