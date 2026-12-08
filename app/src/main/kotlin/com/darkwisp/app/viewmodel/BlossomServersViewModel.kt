@@ -17,6 +17,7 @@ import com.darkwisp.app.repo.BlossomRepository
 import com.darkwisp.app.repo.BlossomUploadedMedia
 import com.darkwisp.app.repo.KeyRepository
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -123,14 +124,14 @@ class BlossomServersViewModel(app: Application) : AndroidViewModel(app) {
                     val pageEvents = ConcurrentHashMap<String, NostrEvent>()
                     val eoseRelays = ConcurrentHashMap.newKeySet<String>()
                     val pageComplete = CompletableDeferred<Unit>()
-                    val eventCollector = launch {
+                    val eventCollector = launch(start = CoroutineStart.UNDISPATCHED) {
                         relayPool.relayEvents.collect { relayEvent ->
                             if (relayEvent.subscriptionId == subscriptionId) {
                                 pageEvents.putIfAbsent(relayEvent.event.id, relayEvent.event)
                             }
                         }
                     }
-                    val eoseCollector = launch {
+                    val eoseCollector = launch(start = CoroutineStart.UNDISPATCHED) {
                         relayPool.relayEoseSignals.collect { signal ->
                             if (signal.subscriptionId == subscriptionId) {
                                 eoseRelays.add(signal.relayUrl)

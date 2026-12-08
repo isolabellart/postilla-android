@@ -34,6 +34,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -75,6 +76,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.flow.collect
 
 private enum class MediaCatalogCategory { ALL, IMAGES, VIDEOS, AUDIO, OTHER }
 
@@ -88,6 +90,7 @@ private fun mediaSizeLabel(size: Long): String = when {
     else -> "$size B"
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MediaCenterScreen(
     viewModel: BlossomServersViewModel,
