@@ -1534,4 +1534,13 @@
     <string name="living_mark_save_artwork">Salvar obra</string>
     <string name="living_mark_artwork_saved">Obra salva como PNG.</string>
     <string name="living_mark_artwork_save_failed">Não foi possível salvar a obra. Tente novamente.</string>
+    <string name="media_menu_view">Ver</string>
+    <string name="media_menu_download">Baixar arquivo</string>
+    <string name="media_menu_publish_note">Publicar em nota</string>
+    <string name="media_menu_copy_hash">Copiar hash</string>
+    <string name="media_menu_copy_url">Copiar URL</string>
+    <string name="media_menu_mirror">Espelhar</string>
+    <string name="media_menu_delete">Excluir</string>
+    <string name="media_menu_more_options">Mais opções</string>
+    <string name="media_download_failed">Não foi possível iniciar o download.</string>
 </resources>

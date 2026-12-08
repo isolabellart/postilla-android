@@ -1586,4 +1586,13 @@
     <string name="living_mark_save_artwork">Enregistrer l’œuvre</string>
     <string name="living_mark_artwork_saved">Œuvre enregistrée au format PNG.</string>
     <string name="living_mark_artwork_save_failed">Impossible d’enregistrer l’œuvre. Réessayez.</string>
+    <string name="media_menu_view">Voir</string>
+    <string name="media_menu_download">Télécharger le fichier</string>
+    <string name="media_menu_publish_note">Publier dans une note</string>
+    <string name="media_menu_copy_hash">Copier le hash</string>
+    <string name="media_menu_copy_url">Copier l’URL</string>
+    <string name="media_menu_mirror">Répliquer</string>
+    <string name="media_menu_delete">Supprimer</string>
+    <string name="media_menu_more_options">Plus d’options</string>
+    <string name="media_download_failed">Impossible de démarrer le téléchargement.</string>
 </resources>

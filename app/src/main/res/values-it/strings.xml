@@ -1872,4 +1872,13 @@
     <string name="living_mark_save_artwork">Salva il dipinto</string>
     <string name="living_mark_artwork_saved">Dipinto salvato in formato PNG.</string>
     <string name="living_mark_artwork_save_failed">Impossibile salvare il dipinto. Riprova.</string>
+    <string name="media_menu_view">Vista</string>
+    <string name="media_menu_download">Scarica file</string>
+    <string name="media_menu_publish_note">Pubblica in nota</string>
+    <string name="media_menu_copy_hash">Copia hash</string>
+    <string name="media_menu_copy_url">Copia URL</string>
+    <string name="media_menu_mirror">Mirror</string>
+    <string name="media_menu_delete">Elimina</string>
+    <string name="media_menu_more_options">Altre opzioni</string>
+    <string name="media_download_failed">Impossibile avviare il download.</string>
 </resources>

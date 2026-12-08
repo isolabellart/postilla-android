@@ -1,5 +1,10 @@
 package com.darkwisp.app.ui.screen
 
+import android.app.DownloadManager
+import android.content.Context
+import android.net.Uri
+import android.os.Environment
+import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -12,6 +17,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,6 +34,11 @@ import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Image as ImageIcon
 import androidx.compose.material.icons.filled.PlayCircle
@@ -36,6 +48,8 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -62,6 +76,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.darkwisp.app.R
@@ -78,8 +94,37 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.flow.collect
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 private enum class MediaCatalogCategory { ALL, IMAGES, VIDEOS, AUDIO, OTHER }
+private enum class MediaCatalogAction { VIEW, DOWNLOAD, PUBLISH_NOTE, COPY_HASH, COPY_URL, MIRROR, DELETE }
+
+private fun enqueueBlossomDownload(context: Context, media: BlossomUploadedMedia) {
+    val parsedUrl = media.url.toHttpUrlOrNull()
+    if (parsedUrl == null || !parsedUrl.isHttps || parsedUrl.username.isNotEmpty() ||
+        parsedUrl.password.isNotEmpty() || com.darkwisp.app.nostr.Stories.isLocalOrPrivateHost(parsedUrl.host)
+    ) {
+        Toast.makeText(context, context.getString(R.string.media_download_failed), Toast.LENGTH_LONG).show()
+        return
+    }
+
+    val fileName = media.fileName.substringAfterLast('/')
+        .replace(Regex("[^A-Za-z0-9._-]"), "_")
+        .ifBlank { media.sha256Hex.take(12) + ".bin" }
+    runCatching {
+        val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
+            ?: error("Download service unavailable")
+        val request = DownloadManager.Request(Uri.parse(parsedUrl.toString()))
+            .setTitle(fileName)
+            .setDescription(context.getString(R.string.blossom_media_center_title))
+            .setMimeType(media.mimeType)
+            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+            .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
+        manager.enqueue(request)
+    }.onFailure {
+        Toast.makeText(context, context.getString(R.string.media_download_failed), Toast.LENGTH_LONG).show()
+    }
+}
 
 private fun mediaYear(media: BlossomUploadedMedia): Int =
     Calendar.getInstance().apply { timeInMillis = media.uploadedAtMillis }.get(Calendar.YEAR)
@@ -97,7 +142,8 @@ fun MediaCenterScreen(
     viewModel: BlossomServersViewModel,
     relayPool: RelayPool,
     onBack: () -> Unit,
-    signer: NostrSigner? = null
+    signer: NostrSigner? = null,
+    onPublishInNote: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -120,6 +166,8 @@ fun MediaCenterScreen(
     var selectedYear by remember { mutableStateOf<Int?>(null) }
     var selectedHashes by remember { mutableStateOf(setOf<String>()) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var deleteTarget by remember { mutableStateOf<BlossomUploadedMedia?>(null) }
+    var previewMedia by remember { mutableStateOf<BlossomUploadedMedia?>(null) }
 
     LaunchedEffect(context) {
         ConnectivityFlow.observe(context).collect { status ->
@@ -154,23 +202,66 @@ fun MediaCenterScreen(
 
     if (confirmDelete) {
         AlertDialog(
-            onDismissRequest = { confirmDelete = false },
+            onDismissRequest = { confirmDelete = false; deleteTarget = null },
             title = { Text(stringResource(R.string.blossom_media_delete_confirm_title)) },
-            text = { Text(stringResource(R.string.blossom_media_delete_confirm_message, selectedHashes.size)) },
+            text = {
+                Text(stringResource(
+                    R.string.blossom_media_delete_confirm_message,
+                    if (deleteTarget != null) 1 else selectedHashes.size
+                ))
+            },
             confirmButton = {
                 TextButton(onClick = {
-                    val selected = allMedia.filter { it.sha256Hex in selectedHashes }
+                    val target = deleteTarget
+                    val selected = if (target != null) listOf(target)
+                        else allMedia.filter { it.sha256Hex in selectedHashes }
                     confirmDelete = false
+                    deleteTarget = null
                     selectedHashes = emptySet()
                     viewModel.deleteUploadedMedia(selected, signer)
                 }) { Text(stringResource(R.string.btn_delete)) }
             },
             dismissButton = {
-                TextButton(onClick = { confirmDelete = false }) {
+                TextButton(onClick = { confirmDelete = false; deleteTarget = null }) {
                     Text(stringResource(R.string.btn_cancel))
                 }
             }
         )
+    }
+
+    previewMedia?.let { media ->
+        Dialog(
+            onDismissRequest = { previewMedia = null },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(0.94f).widthIn(max = 640.dp),
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surface
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        media.fileName,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    AsyncImage(
+                        model = media.url,
+                        contentDescription = media.fileName,
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 620.dp),
+                        contentScale = androidx.compose.ui.layout.ContentScale.Fit
+                    )
+                    TextButton(
+                        onClick = { previewMedia = null },
+                        modifier = Modifier.align(Alignment.End)
+                    ) { Text(stringResource(R.string.btn_cancel)) }
+                }
+            }
+        }
     }
 
     Scaffold(
@@ -361,9 +452,20 @@ fun MediaCenterScreen(
                             selectedHashes = if (checked) selectedHashes + media.sha256Hex
                                 else selectedHashes - media.sha256Hex
                         },
-                        onCopy = {
-                            viewModel.resolvePrimaryMediaUrl(media) { url ->
-                                clipboard.setText(AnnotatedString(url))
+                        onMenuAction = { action ->
+                            when (action) {
+                                MediaCatalogAction.VIEW -> previewMedia = media
+                                MediaCatalogAction.DOWNLOAD -> enqueueBlossomDownload(context, media)
+                                MediaCatalogAction.PUBLISH_NOTE -> onPublishInNote(media.url)
+                                MediaCatalogAction.COPY_HASH -> clipboard.setText(AnnotatedString(media.sha256Hex))
+                                MediaCatalogAction.COPY_URL -> viewModel.resolvePrimaryMediaUrl(media) { url ->
+                                    clipboard.setText(AnnotatedString(url))
+                                }
+                                MediaCatalogAction.MIRROR -> viewModel.mirrorUploadedMedia(media, signer)
+                                MediaCatalogAction.DELETE -> {
+                                    deleteTarget = media
+                                    confirmDelete = true
+                                }
                             }
                         }
                     )
@@ -379,7 +481,7 @@ private fun MediaCatalogCard(
     wifiConnected: Boolean,
     selected: Boolean,
     onSelected: (Boolean) -> Unit,
-    onCopy: () -> Unit
+    onMenuAction: (MediaCatalogAction) -> Unit
 ) {
     val isImage = media.mimeType.startsWith("image/")
     val isVideo = media.mimeType.startsWith("video/")
@@ -481,8 +583,65 @@ private fun MediaCatalogCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
-                IconButton(onClick = onCopy, modifier = Modifier.size(34.dp)) {
-                    Icon(Icons.Filled.ContentCopy, contentDescription = stringResource(R.string.media_catalog_copy_link))
+                Box {
+                    var menuExpanded by remember(media.sha256Hex) { mutableStateOf(false) }
+                    IconButton(
+                        onClick = { menuExpanded = true },
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Icon(
+                            Icons.Filled.MoreVert,
+                            contentDescription = stringResource(R.string.media_menu_more_options)
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = { menuExpanded = false }
+                    ) {
+                        fun select(action: MediaCatalogAction) {
+                            menuExpanded = false
+                            onMenuAction(action)
+                        }
+                        if (isImage) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.media_menu_view)) },
+                                onClick = { select(MediaCatalogAction.VIEW) },
+                                trailingIcon = { Icon(Icons.Filled.Visibility, contentDescription = null) }
+                            )
+                        }
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.media_menu_download)) },
+                            onClick = { select(MediaCatalogAction.DOWNLOAD) },
+                            trailingIcon = { Icon(Icons.Filled.FileDownload, contentDescription = null) }
+                        )
+                        if (isImage) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.media_menu_publish_note)) },
+                                onClick = { select(MediaCatalogAction.PUBLISH_NOTE) },
+                                trailingIcon = { Icon(Icons.Filled.Share, contentDescription = null) }
+                            )
+                        }
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.media_menu_copy_hash)) },
+                            onClick = { select(MediaCatalogAction.COPY_HASH) },
+                            trailingIcon = { Icon(Icons.Filled.ContentCopy, contentDescription = null) }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.media_menu_copy_url)) },
+                            onClick = { select(MediaCatalogAction.COPY_URL) },
+                            trailingIcon = { Icon(Icons.Filled.ContentCopy, contentDescription = null) }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.media_menu_mirror)) },
+                            onClick = { select(MediaCatalogAction.MIRROR) },
+                            trailingIcon = { Icon(Icons.Filled.Refresh, contentDescription = null) }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.media_menu_delete), color = MaterialTheme.colorScheme.error) },
+                            onClick = { select(MediaCatalogAction.DELETE) },
+                            trailingIcon = { Icon(Icons.Filled.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) }
+                        )
+                    }
                 }
             }
         }

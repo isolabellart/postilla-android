@@ -1533,4 +1533,13 @@
     <string name="living_mark_save_artwork">保存作品</string>
     <string name="living_mark_artwork_saved">作品已保存为 PNG。</string>
     <string name="living_mark_artwork_save_failed">无法保存作品，请重试。</string>
+    <string name="media_menu_view">查看</string>
+    <string name="media_menu_download">下载文件</string>
+    <string name="media_menu_publish_note">发布为笔记</string>
+    <string name="media_menu_copy_hash">复制哈希</string>
+    <string name="media_menu_copy_url">复制 URL</string>
+    <string name="media_menu_mirror">镜像</string>
+    <string name="media_menu_delete">删除</string>
+    <string name="media_menu_more_options">更多选项</string>
+    <string name="media_download_failed">无法开始下载。</string>
 </resources>

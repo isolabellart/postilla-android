@@ -1585,4 +1585,13 @@
     <string name="living_mark_save_artwork">作品を保存</string>
     <string name="living_mark_artwork_saved">作品をPNGとして保存しました。</string>
     <string name="living_mark_artwork_save_failed">作品を保存できませんでした。もう一度お試しください。</string>
+    <string name="media_menu_view">表示</string>
+    <string name="media_menu_download">ファイルをダウンロード</string>
+    <string name="media_menu_publish_note">ノートに投稿</string>
+    <string name="media_menu_copy_hash">ハッシュをコピー</string>
+    <string name="media_menu_copy_url">URLをコピー</string>
+    <string name="media_menu_mirror">ミラー</string>
+    <string name="media_menu_delete">削除</string>
+    <string name="media_menu_more_options">その他のオプション</string>
+    <string name="media_download_failed">ダウンロードを開始できませんでした。</string>
 </resources>

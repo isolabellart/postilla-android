@@ -1882,4 +1882,13 @@
     <string name="living_mark_save_artwork">Save artwork</string>
     <string name="living_mark_artwork_saved">Artwork saved as PNG.</string>
     <string name="living_mark_artwork_save_failed">Could not save the artwork. Please try again.</string>
+    <string name="media_menu_view">View</string>
+    <string name="media_menu_download">Download file</string>
+    <string name="media_menu_publish_note">Publish in note</string>
+    <string name="media_menu_copy_hash">Copy hash</string>
+    <string name="media_menu_copy_url">Copy URL</string>
+    <string name="media_menu_mirror">Mirror</string>
+    <string name="media_menu_delete">Delete</string>
+    <string name="media_menu_more_options">More options</string>
+    <string name="media_download_failed">Could not start this download.</string>
 </resources>

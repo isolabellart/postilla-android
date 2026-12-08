@@ -1532,4 +1532,13 @@
     <string name="living_mark_save_artwork">Kunstwerk opslaan</string>
     <string name="living_mark_artwork_saved">Kunstwerk opgeslagen als PNG.</string>
     <string name="living_mark_artwork_save_failed">Het kunstwerk kon niet worden opgeslagen. Probeer het opnieuw.</string>
+    <string name="media_menu_view">Bekijken</string>
+    <string name="media_menu_download">Bestand downloaden</string>
+    <string name="media_menu_publish_note">In notitie plaatsen</string>
+    <string name="media_menu_copy_hash">Hash kopiëren</string>
+    <string name="media_menu_copy_url">URL kopiëren</string>
+    <string name="media_menu_mirror">Spiegelen</string>
+    <string name="media_menu_delete">Verwijderen</string>
+    <string name="media_menu_more_options">Meer opties</string>
+    <string name="media_download_failed">Download kon niet worden gestart.</string>
 </resources>

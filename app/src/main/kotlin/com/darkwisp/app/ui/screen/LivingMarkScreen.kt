@@ -73,7 +73,9 @@ import com.darkwisp.app.nostr.Filter
 import com.darkwisp.app.nostr.Nip57
 import com.darkwisp.app.nostr.NostrEvent
 import com.darkwisp.app.relay.HttpClientFactory
+import com.darkwisp.app.ui.component.HapticHelper
 import com.darkwisp.app.ui.component.ZapDialog
+import com.darkwisp.app.ui.component.ZapSoundFeedback
 import com.darkwisp.app.viewmodel.FeedViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -232,7 +234,8 @@ fun LivingMarkScreen(
                     verifyLivingMarkReceipt(event, targetPubkey, expectedLud16, serverPubkey)
                 } ?: return@collect
 
-                if (marks.none { it.receiptId == mark.receiptId }) {
+                val isNewReceipt = marks.none { it.receiptId == mark.receiptId }
+                if (isNewReceipt) {
                     marks.add(mark)
                     marks.sortBy { it.createdAt }
                     saveLivingMarkReceipts(context, marks.map { it.receipt })
@@ -241,6 +244,10 @@ fun LivingMarkScreen(
                 if (mark.requestId != null && mark.requestId == pendingRequestId) {
                     statusRes = R.string.living_mark_verified
                     isZapInProgress = false
+                    if (isNewReceipt) {
+                        HapticHelper.zapBuzz()
+                        ZapSoundFeedback.play(context)
+                    }
                 }
             }
         }
@@ -415,7 +422,8 @@ fun LivingMarkScreen(
                             CircularProgressIndicator(
                                 modifier = Modifier.width(16.dp).height(16.dp),
                                 strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.onPrimary
+                                color = com.darkwisp.app.ui.theme.PostillaPalette.Orange,
+                                trackColor = com.darkwisp.app.ui.theme.PostillaPalette.Orange.copy(alpha = 0.18f)
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
@@ -425,8 +433,8 @@ fun LivingMarkScreen(
                         }
                         LinearProgressIndicator(
                             modifier = Modifier.fillMaxWidth().height(3.dp),
-                            color = MaterialTheme.colorScheme.onPrimary,
-                            trackColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.24f)
+                            color = com.darkwisp.app.ui.theme.PostillaPalette.Orange,
+                            trackColor = Color(0xFF6B5144).copy(alpha = 0.72f)
                         )
                     }
                 } else {

@@ -1586,4 +1586,13 @@
     <string name="living_mark_save_artwork">Artwork speichern</string>
     <string name="living_mark_artwork_saved">Artwork als PNG gespeichert.</string>
     <string name="living_mark_artwork_save_failed">Das Artwork konnte nicht gespeichert werden. Bitte versuche es erneut.</string>
+    <string name="media_menu_view">Ansehen</string>
+    <string name="media_menu_download">Datei herunterladen</string>
+    <string name="media_menu_publish_note">In Notiz veröffentlichen</string>
+    <string name="media_menu_copy_hash">Hash kopieren</string>
+    <string name="media_menu_copy_url">URL kopieren</string>
+    <string name="media_menu_mirror">Spiegeln</string>
+    <string name="media_menu_delete">Löschen</string>
+    <string name="media_menu_more_options">Weitere Optionen</string>
+    <string name="media_download_failed">Download konnte nicht gestartet werden.</string>
 </resources>

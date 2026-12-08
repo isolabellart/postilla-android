@@ -1989,7 +1989,14 @@ fun WispNavHost(
                 viewModel = blossomServersViewModel,
                 relayPool = feedViewModel.relayPool,
                 onBack = { navController.popBackStack() },
-                signer = activeSigner
+                signer = activeSigner,
+                onPublishInNote = { mediaUrl ->
+                    replyTarget = null
+                    quoteTarget = null
+                    composeViewModel.clear()
+                    composeViewModel.appendContent(mediaUrl)
+                    navController.navigate(Routes.COMPOSE)
+                }
             )
         }
 

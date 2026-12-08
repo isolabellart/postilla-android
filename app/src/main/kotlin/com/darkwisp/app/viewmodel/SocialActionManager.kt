@@ -639,11 +639,12 @@ class SocialActionManager(
                 },
                 onFailure = { e ->
                     if (isPaymentInFlight(e)) {
-                        // Payment was sent but we lost the connection before confirmation.
-                        // Treat as success to avoid prompting the user to pay again.
-                        val myPubkey = if (isAnonymous) "" else (getUserPubkey() ?: "")
-                        eventRepo.addOptimisticZap(event.id, myPubkey, amountMsats / 1000, message, isPrivate)
-                        _zapSuccess.tryEmit(event.id)
+                        // Payment may have reached the wallet, but no confirmation was received.
+                        // Do not emit success, animate, or count it optimistically. Keep the
+                        // receipt subscription open so a late NIP-57 receipt can still arrive.
+                        _zapError.tryEmit(
+                            "Payment status uncertain. Check your wallet before trying again; do not send another zap yet."
+                        )
                     } else {
                         _zapError.tryEmit(e.message ?: "Zap failed")
                         // Close receipt subscription on failure

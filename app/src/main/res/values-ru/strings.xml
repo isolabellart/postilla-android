@@ -1493,4 +1493,13 @@
     <string name="living_mark_save_artwork">Сохранить работу</string>
     <string name="living_mark_artwork_saved">Работа сохранена в формате PNG.</string>
     <string name="living_mark_artwork_save_failed">Не удалось сохранить работу. Попробуйте ещё раз.</string>
+    <string name="media_menu_view">Просмотр</string>
+    <string name="media_menu_download">Скачать файл</string>
+    <string name="media_menu_publish_note">Опубликовать в заметке</string>
+    <string name="media_menu_copy_hash">Копировать хеш</string>
+    <string name="media_menu_copy_url">Копировать URL</string>
+    <string name="media_menu_mirror">Зеркалировать</string>
+    <string name="media_menu_delete">Удалить</string>
+    <string name="media_menu_more_options">Другие действия</string>
+    <string name="media_download_failed">Не удалось начать загрузку.</string>
 </resources>

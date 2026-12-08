@@ -87,6 +87,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -115,6 +116,7 @@ import com.darkwisp.app.ui.component.ProfilePicture
 import com.darkwisp.app.ui.component.RelayIcon
 import com.darkwisp.app.ui.component.WispDrawerContent
 import com.darkwisp.app.ui.component.ZapDialog
+import com.darkwisp.app.ui.component.ZapSoundFeedback
 import com.darkwisp.app.repo.RelayInfoRepository
 import com.darkwisp.app.repo.InterfacePreferences
 import com.darkwisp.app.relay.ScoredRelay
@@ -300,6 +302,9 @@ fun FeedScreen(
     val connectedCount by viewModel.relayPool.connectedCount.collectAsState()
     val liveNowStreams by viewModel.liveNowStreams.collectAsState()
     val storyGroups by viewModel.storyGroups.collectAsState()
+    val latestStoryEventIds by rememberUpdatedState(
+        storyGroups.flatMap { group -> group.stories.map { it.id } }.toSet()
+    )
     val trackedOwnStories by viewModel.trackedOwnStories.collectAsState()
     val showStoriesStrip = (feedType != FeedType.WITH_REPLIES && contentFilter == FeedContentFilter.STORIES_ONLY) ||
         (contentFilter == FeedContentFilter.ALL && !storiesHidden && feedType != FeedType.TRENDING)
@@ -604,6 +609,9 @@ fun FeedScreen(
     // Collect zap success events for animation
     LaunchedEffect(Unit) {
         viewModel.zapSuccess.collect { eventId ->
+            if (eventId in latestStoryEventIds) {
+                ZapSoundFeedback.play(drawerPrefsContext)
+            }
             zapAnimatingIds = zapAnimatingIds + eventId
             delay(1500)
             zapAnimatingIds = zapAnimatingIds - eventId
@@ -1867,6 +1875,8 @@ fun FeedScreen(
                         ?: Result.failure(IllegalStateException("NIP-17 story replies are unavailable"))
                 },
                 onZap = { storyEvent -> zapTargetEvent = storyEvent },
+                zapInProgress = zapInProgress,
+                zapAnimatingIds = zapAnimatingIds,
                 onOpenProfile = { pk ->
                     viewingStoryAuthorPubkey = null
                     onProfileClick(pk)
