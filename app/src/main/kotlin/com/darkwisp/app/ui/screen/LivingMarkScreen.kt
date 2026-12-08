@@ -52,7 +52,6 @@ import com.darkwisp.app.R
 import com.darkwisp.app.nostr.Bolt11
 import com.darkwisp.app.nostr.ClientMessage
 import com.darkwisp.app.nostr.Filter
-import com.darkwisp.app.nostr.Nip05
 import com.darkwisp.app.nostr.Nip57
 import com.darkwisp.app.nostr.NostrEvent
 import com.darkwisp.app.relay.HttpClientFactory
@@ -74,7 +73,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
 
-private const val LIVING_MARK_CREATOR_NIP05 = "isolabellart@isolabellart.it.com"
+private const val LIVING_MARK_CREATOR_PUBKEY = "f4db5270bd991b17bea1e6d035f45dee392919c29474bbac10342d223c74e0d0"
 private const val LIVING_MARK_TAG = "postilla_living_mark"
 private const val LIVING_MARK_ID_TAG = "postilla_living_mark_id"
 private const val LIVING_MARK_VERSION = "v1"
@@ -110,16 +109,8 @@ fun LivingMarkScreen(
     var pendingRequestId by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
-        val resolvedPubkey = Nip05.resolvePubkey(
-            LIVING_MARK_CREATOR_NIP05,
-            HttpClientFactory.getNip05Client()
-        )
-        if (resolvedPubkey.isNullOrBlank()) {
-            profileErrorRes = R.string.living_mark_profile_unavailable
-            isLoading = false
-            return@LaunchedEffect
-        }
-
+        // Pin the creator's verified public identity; always read lud16 from fresh Nostr metadata.
+        val resolvedPubkey = LIVING_MARK_CREATOR_PUBKEY
         recipientPubkey = resolvedPubkey
         feedViewModel.forceProfileFetch(resolvedPubkey)
 
@@ -130,7 +121,12 @@ fun LivingMarkScreen(
         }
 
         val profile = feedViewModel.eventRepo.getProfileData(resolvedPubkey)
-        val lud16 = profile?.lud16
+        if (profile == null) {
+            profileErrorRes = R.string.living_mark_profile_unavailable
+            isLoading = false
+            return@LaunchedEffect
+        }
+        val lud16 = profile.lud16
         if (lud16.isNullOrBlank()) {
             profileErrorRes = R.string.living_mark_lightning_unavailable
             isLoading = false
