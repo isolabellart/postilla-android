@@ -1867,6 +1867,7 @@
     <string name="living_mark_intro">A shared artwork shaped by verified Lightning zaps.</string>
     <string name="living_mark_explanation">Each verified zap adds one new mark. You can contribute again whenever you wish.</string>
     <string name="living_mark_leave_mark">Leave your mark</string>
+    <string name="living_mark_processing">Your mark is on its way…</string>
     <string name="living_mark_count_label">verified marks</string>
     <string name="living_mark_loading_profile">Finding the Postilla creator profile…</string>
     <string name="living_mark_profile_unavailable">The creator profile could not be verified right now.</string>
