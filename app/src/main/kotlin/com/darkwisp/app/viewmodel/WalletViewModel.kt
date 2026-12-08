@@ -816,8 +816,37 @@ class WalletViewModel(
                             walletServicePubkey = walletServicePubkey
                         )
                         accountScope.launch {
-                            delay(3_000)
-                            _profileRefreshKey.value++
+                            var lastBackupProfile: com.darkwisp.app.nostr.ProfileData? = null
+                            var lastServiceProfile: com.darkwisp.app.nostr.ProfileData? = null
+                            repeat(10) {
+                                delay(750)
+                                val backupProfile = eventRepo.getProfileData(newest.pubkey)
+                                val serviceProfile = walletServicePubkey?.let(eventRepo::getProfileData)
+                                if (backupProfile != lastBackupProfile || serviceProfile != lastServiceProfile) {
+                                    lastBackupProfile = backupProfile
+                                    lastServiceProfile = serviceProfile
+                                    _profileRefreshKey.value++
+                                }
+
+                                val current = _nwcRestoreState.value as? NwcRestoreState.Found
+                                    ?: return@launch
+                                if (current.createdAt != newest.created_at ||
+                                    current.authorPubkey != newest.pubkey
+                                ) return@launch
+
+                                val resolvedAddress = Nip47.resolveLightningAddress(
+                                    current.lightningAddress,
+                                    backupProfile?.lud16,
+                                    serviceProfile?.lud16
+                                )
+                                if (resolvedAddress != current.lightningAddress) {
+                                    _nwcRestoreState.value = current.copy(lightningAddress = resolvedAddress)
+                                }
+                                if (!resolvedAddress.isNullOrBlank()) return@launch
+                                if (backupProfile != null &&
+                                    (walletServicePubkey == null || serviceProfile != null)
+                                ) return@launch
+                            }
                         }
                     }
                 }
