@@ -1478,6 +1478,7 @@
     <string name="living_mark_intro">Общее произведение, которое создаётся из проверенных Lightning-запов.</string>
     <string name="living_mark_explanation">Каждый проверенный зап добавляет новый след. Вы можете вносить вклад снова, когда захотите.</string>
     <string name="living_mark_leave_mark">Оставить свой след</string>
+    <string name="living_mark_processing">Ваш след уже в пути…</string>
     <string name="living_mark_count_label">проверенных следов</string>
     <string name="living_mark_loading_profile">Ищем профиль создателя Postilla…</string>
     <string name="living_mark_profile_unavailable">Сейчас не удалось проверить профиль создателя.</string>
