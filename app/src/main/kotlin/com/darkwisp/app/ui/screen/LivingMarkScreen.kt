@@ -79,7 +79,6 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
@@ -156,7 +155,7 @@ fun LivingMarkScreen(
             latestMarkAnimation.snapTo(0f)
             latestMarkAnimation.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 850, easing = FastOutSlowInEasing)
+                animationSpec = tween(durationMillis = 1100, easing = FastOutSlowInEasing)
             )
         }
     }
@@ -531,6 +530,7 @@ private fun LivingMarkArtwork(
                 } else {
                     1f
                 }
+                if (progress <= 0f) return@forEachIndexed
                 val random = Random(mark.receiptId.hashCode())
                 val start = Offset(
                     size.width * (0.10f + random.nextFloat() * 0.80f),
@@ -579,6 +579,11 @@ private fun LivingMarkArtwork(
                 val pigment = palette[random.nextInt(palette.size)]
                 val highlight = if (pigment == ivory) Color.White else ivory
                 val thickness = size.minDimension * (0.027f + random.nextFloat() * 0.020f)
+                val gradientEnd = if (t < 0.015f) {
+                    Offset(start.x + 1f, start.y + 1f)
+                } else {
+                    endAtProgress
+                }
 
                 // Soft underpainting gives each contribution weight and depth.
                 drawPath(
@@ -599,7 +604,7 @@ private fun LivingMarkArtwork(
                             highlight.copy(alpha = 0.88f * t)
                         ),
                         start = start,
-                        end = endAtProgress
+                        end = gradientEnd
                     ),
                     style = Stroke(
                         width = thickness,
