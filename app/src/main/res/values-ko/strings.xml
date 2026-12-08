@@ -1500,6 +1500,7 @@
     <string name="living_mark_intro">검증된 Lightning Zap으로 함께 만들어 가는 작품입니다.</string>
     <string name="living_mark_explanation">검증된 Zap 하나마다 새로운 흔적이 추가됩니다. 원할 때 언제든 다시 참여할 수 있습니다.</string>
     <string name="living_mark_leave_mark">흔적 남기기</string>
+    <string name="living_mark_processing">흔적이 전송되고 있습니다…</string>
     <string name="living_mark_count_label">검증된 흔적</string>
     <string name="living_mark_loading_profile">Postilla 제작자 프로필을 찾는 중…</string>
     <string name="living_mark_profile_unavailable">현재 제작자 프로필을 확인할 수 없습니다.</string>
