@@ -1570,6 +1570,7 @@
     <string name="living_mark_intro">検証済みのLightning Zapによって形づくられる、みんなのアート作品です。</string>
     <string name="living_mark_explanation">検証済みのZapごとに新しい跡が加わります。いつでも何度でも参加できます。</string>
     <string name="living_mark_leave_mark">あなたの跡を残す</string>
+    <string name="living_mark_processing">あなたの印が届くところです…</string>
     <string name="living_mark_count_label">検証済みの跡</string>
     <string name="living_mark_loading_profile">Postillaの制作者プロフィールを確認しています…</string>
     <string name="living_mark_profile_unavailable">現在、制作者のプロフィールを検証できませんでした。</string>
