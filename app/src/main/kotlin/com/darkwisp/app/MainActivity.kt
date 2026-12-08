@@ -27,7 +27,6 @@ import com.darkwisp.app.repo.InterfacePreferences
 import com.darkwisp.app.repo.PostillaUpdateManager
 import com.darkwisp.app.repo.LocaleRepository
 import com.darkwisp.app.relay.ConnectivityFlow
-import com.darkwisp.app.relay.ConnectivityStatus
 import com.darkwisp.app.ui.component.LocalMediaSettings
 import com.darkwisp.app.ui.component.MediaSettings
 import com.darkwisp.app.ui.component.PipController
@@ -119,10 +118,11 @@ class MainActivity : FragmentActivity() {
             }
             var cellularAvailable by remember { mutableStateOf(false) }
             LaunchedEffect(Unit) {
-                ConnectivityFlow.observe(this@MainActivity).collect { status ->
-                    val active = status as? ConnectivityStatus.Active
-                    wifiAvailable = active?.let { it.isWifi && it.isValidated } == true
-                    cellularAvailable = active?.let { it.isMobile && it.isValidated } == true
+                ConnectivityFlow.observe(this@MainActivity).collect {
+                    // Inspect Android's active default network, not merely any available
+                    // Wi-Fi/cellular transport reported by NetworkCallback.
+                    wifiAvailable = ConnectivityFlow.isWifiConnected(this@MainActivity)
+                    cellularAvailable = ConnectivityFlow.isCellularConnected(this@MainActivity)
                 }
             }
             var isDarkTheme by rememberSaveable { mutableStateOf(prefs.getBoolean("dark_theme", true)) }
