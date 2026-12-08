@@ -481,6 +481,7 @@ private fun LivingMarkArtwork(
     graphicsLayer: GraphicsLayer
 ) {
     val charcoal = Color(0xFF292B2A)
+    val canvasTone = Color(0xFFE8E2D7)
     val ivory = Color(0xFFF5F0E6)
     val orange = Color(0xFFF08331)
     val copper = Color(0xFFB8734F)
@@ -503,7 +504,7 @@ private fun LivingMarkArtwork(
                     drawLayer(graphicsLayer)
                 }
         ) {
-            drawRect(charcoal)
+            drawRect(canvasTone)
 
             // A very quiet canvas grain; the coloured marks remain the only artwork.
             repeat(30) { index ->
@@ -517,7 +518,7 @@ private fun LivingMarkArtwork(
                     (start.y + grain.nextFloat() * 90f - 45f).coerceIn(0f, size.height)
                 )
                 drawLine(
-                    color = ivory.copy(alpha = 0.035f),
+                    color = charcoal.copy(alpha = 0.075f),
                     start = start,
                     end = end,
                     strokeWidth = 0.8f
@@ -590,13 +591,18 @@ private fun LivingMarkArtwork(
                 )
 
                 // Orange and ivory lead; copper and gold act as occasional counterpoints.
-                val pigment = when (random.nextInt(10)) {
-                    in 0..4 -> orange
-                    in 5..7 -> ivory
-                    8 -> copper
+                val pigment = when (random.nextInt(100)) {
+                    in 0..43 -> orange
+                    in 44..66 -> charcoal
+                    in 67..88 -> ivory
+                    in 89..95 -> copper
                     else -> gold
                 }
-                val highlight = if (pigment == ivory) Color.White else Color(0xFFFFE4C4)
+                val highlight = when (pigment) {
+                    charcoal -> Color(0xFF514B45)
+                    ivory -> Color.White
+                    else -> Color(0xFFFFE4C4)
+                }
 
                 // One zap lays down a broad, pressure-varied gesture, not a thin path.
                 val strokeWidth = minSide * (0.060f + random.nextFloat() * 0.040f)
@@ -710,7 +716,7 @@ private fun LivingMarkArtwork(
 
                 drawPath(
                     path = shadowPath,
-                    color = Color(0xFF100C09).copy(alpha = 0.43f)
+                    color = Color(0xFF100C09).copy(alpha = 0.12f)
                 )
                 drawPath(
                     path = bodyPath,
@@ -841,140 +847,126 @@ private fun LivingMarkArtwork(
                     )
                 }
 
-                // Small travelling sparks break away from the brush tail.
-                repeat(9 + random.nextInt(7)) {
-                    val sample = 5 + random.nextInt(sampleCount - 9)
-                    val previous = centres[(sample - 1).coerceAtLeast(0)]
-                    val next = centres[(sample + 1).coerceAtMost(sampleCount)]
-                    val tangent = next - previous
-                    val tangentLength = kotlin.math.sqrt(
-                        tangent.x * tangent.x + tangent.y * tangent.y
-                    ).coerceAtLeast(0.001f)
-                    val direction = Offset(tangent.x / tangentLength, tangent.y / tangentLength)
-                    val sparkPosition = centres[sample] +
+                // Pollock-like fling: long enamel threads break away from the main gesture.
+                repeat(5 + random.nextInt(7)) {
+                    val sample = 3 + random.nextInt(sampleCount - 7)
+                    val origin = centres[sample] +
                         normals[sample] * (
-                            (random.nextFloat() - 0.5f) * halfWidths[sample] * 2.4f
+                            (random.nextFloat() - 0.5f) * halfWidths[sample] * 1.8f
                         )
-                    val sparkLength = minSide * (0.012f + random.nextFloat() * 0.034f)
-                    val sparkEnd = sparkPosition + direction * sparkLength
-                    drawLine(
-                        color = if (random.nextBoolean()) highlight.copy(alpha = 0.58f)
-                        else gold.copy(alpha = 0.62f),
-                        start = sparkPosition,
-                        end = sparkEnd,
-                        strokeWidth = minSide * (0.0018f + random.nextFloat() * 0.0028f),
-                        cap = StrokeCap.Round
-                    )
-                }
-
-                // The comet head: layered pigment halos, a hot ivory core, and a broken starburst.
-                val cometHead = centres.last()
-                val isActiveComet = mark.receiptId == animatedMarkId
-                val pulse = if (isActiveComet) {
-                    sin(progress * 3.1415926f).coerceIn(0f, 1f)
-                } else {
-                    0f
-                }
-                val flareScale = if (isActiveComet) {
-                    0.72f + progress * 0.70f
-                } else {
-                    0.84f
-                }
-                val haloAlpha = if (isActiveComet) {
-                    0.10f + pulse * 0.24f
-                } else {
-                    0.12f
-                }
-
-                drawCircle(
-                    color = orange.copy(alpha = haloAlpha),
-                    radius = minSide * 0.052f * flareScale,
-                    center = cometHead
-                )
-                drawCircle(
-                    color = gold.copy(alpha = haloAlpha * 0.86f),
-                    radius = minSide * 0.032f * flareScale,
-                    center = cometHead
-                )
-                drawCircle(
-                    color = highlight.copy(alpha = if (isActiveComet) 0.48f + pulse * 0.38f else 0.48f),
-                    radius = minSide * 0.014f * flareScale,
-                    center = cometHead
-                )
-                drawCircle(
-                    color = Color.White.copy(alpha = if (isActiveComet) 0.82f + pulse * 0.16f else 0.72f),
-                    radius = minSide * 0.0055f * flareScale,
-                    center = cometHead
-                )
-
-                // Uneven rays radiate from the moving head; their length blooms during the zap.
-                val rayCount = if (isActiveComet) 22 else 12
-                repeat(rayCount) { ray ->
-                    val angle = ray.toFloat() / rayCount * 6.28318f +
-                        (random.nextFloat() - 0.5f) * 0.22f
+                    val angle = random.nextFloat() * 6.28318f
                     val direction = Offset(cos(angle), sin(angle))
                     val normal = Offset(-direction.y, direction.x)
-                    val innerRadius = minSide * (0.013f + random.nextFloat() * 0.009f)
-                    val outerRadius = minSide *
-                        (0.030f + random.nextFloat() * 0.050f) * flareScale
-                    val rayStart = cometHead + direction * innerRadius
-                    val rayEnd = cometHead + direction * outerRadius +
-                        normal * ((random.nextFloat() - 0.5f) * minSide * 0.014f)
-                    val rayControl = rayStart + (rayEnd - rayStart) * 0.58f +
-                        normal * ((random.nextFloat() - 0.5f) * minSide * 0.014f)
-                    val rayPath = Path().apply {
-                        moveTo(rayStart.x, rayStart.y)
+                    val flingLength = minSide * (0.035f + random.nextFloat() * 0.19f)
+                    val flingEnd = origin + direction * flingLength
+                    val flingControl = origin + direction * flingLength * 0.48f +
+                        normal * ((random.nextFloat() - 0.5f) * flingLength * 0.42f)
+                    val thread = Path().apply {
+                        moveTo(origin.x, origin.y)
                         quadraticTo(
-                            rayControl.x,
-                            rayControl.y,
-                            rayEnd.x,
-                            rayEnd.y
+                            flingControl.x,
+                            flingControl.y,
+                            flingEnd.x,
+                            flingEnd.y
                         )
                     }
-                    val rayColor = when (ray % 5) {
-                        0, 1 -> ivory
-                        2 -> gold
-                        3 -> orange
-                        else -> highlight
-                    }
-                    val rayAlpha = if (isActiveComet) {
-                        0.28f + pulse * 0.52f
-                    } else {
-                        0.28f
-                    }
                     drawPath(
-                        path = rayPath,
-                        color = rayColor.copy(alpha = rayAlpha),
+                        path = thread,
+                        color = if (random.nextBoolean()) pigment.copy(alpha = 0.78f)
+                        else highlight.copy(alpha = 0.76f),
                         style = Stroke(
-                            width = minSide * (0.0018f + random.nextFloat() * 0.0028f),
+                            width = minSide * (0.0015f + random.nextFloat() * 0.0055f),
                             cap = StrokeCap.Round,
                             join = StrokeJoin.Round
                         )
                     )
-                    if (ray % 3 == 0) {
-                        drawCircle(
-                            color = rayColor.copy(alpha = rayAlpha * 0.88f),
-                            radius = minSide * (0.0018f + random.nextFloat() * 0.0028f),
-                            center = rayEnd
+                    if (random.nextFloat() < 0.42f) {
+                        val drop = flingEnd + direction * minSide * 0.012f
+                        drawLine(
+                            color = pigment.copy(alpha = 0.86f),
+                            start = flingEnd,
+                            end = drop,
+                            strokeWidth = minSide * (0.0025f + random.nextFloat() * 0.004f),
+                            cap = StrokeCap.Round
                         )
                     }
                 }
 
-                // Larger fragments escape the flare like flecks thrown from wet paint.
-                repeat(if (isActiveComet) 14 else 6) {
+                // A dense field of thrown paint: varied droplets, splashes and elongated flicks.
+                repeat(34 + random.nextInt(35)) {
+                    val sample = 2 + random.nextInt(sampleCount - 3)
+                    val origin = centres[sample] +
+                        normals[sample] * (
+                            (random.nextFloat() - 0.5f) * halfWidths[sample] * 2.8f
+                        )
                     val angle = random.nextFloat() * 6.28318f
                     val direction = Offset(cos(angle), sin(angle))
-                    val distance = minSide *
-                        (0.038f + random.nextFloat() * 0.092f) * flareScale
-                    val fragment = cometHead + direction * distance
-                    val radius = minSide * (0.0022f + random.nextFloat() * 0.0048f)
+                    val distance = minSide * (0.012f + random.nextFloat() * 0.17f)
+                    val point = origin + direction * distance
+                    val radius = minSide * (0.0012f + random.nextFloat() * 0.0065f)
+                    val splashColor = when (random.nextInt(10)) {
+                        in 0..4 -> orange
+                        in 5..6 -> charcoal
+                        7..8 -> ivory
+                        else -> copper
+                    }
+                    if (random.nextFloat() < 0.27f) {
+                        val tail = point - direction * radius * (2.5f + random.nextFloat() * 5f)
+                        drawLine(
+                            color = splashColor.copy(alpha = 0.72f + random.nextFloat() * 0.22f),
+                            start = tail,
+                            end = point,
+                            strokeWidth = radius * (0.35f + random.nextFloat() * 0.75f),
+                            cap = StrokeCap.Round
+                        )
+                    } else {
+                        drawOval(
+                            color = splashColor.copy(alpha = 0.62f + random.nextFloat() * 0.32f),
+                            topLeft = Offset(point.x - radius, point.y - radius * 0.72f),
+                            size = Size(
+                                radius * (1.1f + random.nextFloat() * 1.8f),
+                                radius * (0.8f + random.nextFloat() * 1.5f)
+                            )
+                        )
+                    }
+                }
+
+                // A few heavier drops stretch into gravity-pulled paint tears.
+                repeat(2 + random.nextInt(5)) {
+                    val sample = 7 + random.nextInt(sampleCount - 10)
+                    val origin = centres[sample] +
+                        normals[sample] * (
+                            (random.nextFloat() - 0.5f) * halfWidths[sample] * 2.2f
+                        )
+                    val dropLength = minSide * (0.025f + random.nextFloat() * 0.075f)
+                    val dropWidth = minSide * (0.003f + random.nextFloat() * 0.007f)
+                    val drip = Path().apply {
+                        moveTo(origin.x, origin.y)
+                        cubicTo(
+                            origin.x + dropWidth,
+                            origin.y + dropLength * 0.28f,
+                            origin.x - dropWidth * 0.45f,
+                            origin.y + dropLength * 0.72f,
+                            origin.x + (random.nextFloat() - 0.5f) * dropWidth,
+                            origin.y + dropLength
+                        )
+                    }
+                    drawPath(
+                        path = drip,
+                        color = pigment.copy(alpha = 0.78f),
+                        style = Stroke(
+                            width = dropWidth,
+                            cap = StrokeCap.Round,
+                            join = StrokeJoin.Round
+                        )
+                    )
                     drawCircle(
-                        color = if (random.nextBoolean()) orange.copy(alpha = 0.72f)
-                        else ivory.copy(alpha = 0.76f),
-                        radius = radius,
-                        center = fragment
+                        color = pigment.copy(alpha = 0.86f),
+                        radius = dropWidth * 0.72f,
+                        center = Offset(origin.x, origin.y + dropLength)
                     )
                 }
+
             }
         }
     }
