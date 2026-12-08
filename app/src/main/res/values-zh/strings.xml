@@ -1518,6 +1518,7 @@
     <string name="living_mark_intro">由经过验证的 Lightning Zap 共同塑造的艺术作品。</string>
     <string name="living_mark_explanation">每一笔经过验证的 Zap 都会增加一道新印记。你可以随时再次参与。</string>
     <string name="living_mark_leave_mark">留下你的印记</string>
+    <string name="living_mark_processing">你的印记正在到来…</string>
     <string name="living_mark_count_label">个已验证印记</string>
     <string name="living_mark_loading_profile">正在查找 Postilla 创作者的个人资料…</string>
     <string name="living_mark_profile_unavailable">目前无法验证创作者的个人资料。</string>
