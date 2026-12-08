@@ -1594,4 +1594,7 @@
     <string name="media_menu_delete">削除</string>
     <string name="media_menu_more_options">その他のオプション</string>
     <string name="media_download_failed">ダウンロードを開始できませんでした。</string>
+    <string name="wallet_nwc_restore_account">Nostrアカウント</string>
+    <string name="wallet_nwc_restore_client">作成アプリ</string>
+    <string name="wallet_nwc_restore_client_unknown">アプリを特定できません</string>
 </resources>

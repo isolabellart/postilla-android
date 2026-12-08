@@ -1502,4 +1502,7 @@
     <string name="media_menu_delete">Удалить</string>
     <string name="media_menu_more_options">Другие действия</string>
     <string name="media_download_failed">Не удалось начать загрузку.</string>
+    <string name="wallet_nwc_restore_account">Аккаунт Nostr</string>
+    <string name="wallet_nwc_restore_client">Создано в</string>
+    <string name="wallet_nwc_restore_client_unknown">Приложение не определено</string>
 </resources>

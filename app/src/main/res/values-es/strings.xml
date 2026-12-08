@@ -1596,4 +1596,7 @@
     <string name="media_menu_delete">Eliminar</string>
     <string name="media_menu_more_options">Más opciones</string>
     <string name="media_download_failed">No se pudo iniciar la descarga.</string>
+    <string name="wallet_nwc_restore_account">Cuenta de Nostr</string>
+    <string name="wallet_nwc_restore_client">Creado con</string>
+    <string name="wallet_nwc_restore_client_unknown">Aplicación no identificada</string>
 </resources>

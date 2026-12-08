@@ -381,6 +381,8 @@ fun WalletScreen(
                                 connectionString = viewModel.connectionString.collectAsState().value,
                                 statusLines = viewModel.statusLines.collectAsState().value,
                                 nwcRestoreState = viewModel.nwcRestoreState.collectAsState().value,
+                                profileRefreshKey = viewModel.profileRefreshKey.collectAsState().value,
+                                profileLookup = { viewModel.getProfileData(it) },
                                 onConnectionStringChange = { viewModel.updateConnectionString(it) },
                                 onConnect = { viewModel.connectNwcWallet() },
                                 onDisconnect = { viewModel.disconnectWallet() },
@@ -877,6 +879,8 @@ private fun WalletConnectionContent(
     connectionString: String,
     statusLines: List<String>,
     nwcRestoreState: NwcRestoreState = NwcRestoreState.Idle,
+    profileRefreshKey: Int = 0,
+    profileLookup: (String) -> com.darkwisp.app.nostr.ProfileData? = { null },
     onConnectionStringChange: (String) -> Unit,
     onConnect: () -> Unit,
     onDisconnect: () -> Unit,
@@ -974,6 +978,12 @@ private fun WalletConnectionContent(
             val fmt = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM)
             fmt.format(java.util.Date(nwcRestoreState.createdAt * 1000L))
         }
+        val backupProfile = remember(nwcRestoreState.authorPubkey, profileRefreshKey) {
+            profileLookup(nwcRestoreState.authorPubkey)
+        }
+        val shortPubkey = remember(nwcRestoreState.authorPubkey) {
+            "${nwcRestoreState.authorPubkey.take(8)}…${nwcRestoreState.authorPubkey.takeLast(8)}"
+        }
         Surface(
             shape = RoundedCornerShape(14.dp),
             color = accent.copy(alpha = 0.16f),
@@ -1000,6 +1010,38 @@ private fun WalletConnectionContent(
                     stringResource(R.string.wallet_nwc_restore_body, dateStr),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    stringResource(R.string.wallet_nwc_restore_account),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    backupProfile?.displayString ?: shortPubkey,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                if (backupProfile != null) {
+                    Text(
+                        shortPubkey,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    stringResource(R.string.wallet_nwc_restore_client),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    nwcRestoreState.clientName
+                        ?: stringResource(R.string.wallet_nwc_restore_client_unknown),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
                 Spacer(Modifier.height(12.dp))
                 Button(

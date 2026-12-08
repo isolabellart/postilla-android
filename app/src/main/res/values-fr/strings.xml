@@ -1595,4 +1595,7 @@
     <string name="media_menu_delete">Supprimer</string>
     <string name="media_menu_more_options">Plus d’options</string>
     <string name="media_download_failed">Impossible de démarrer le téléchargement.</string>
+    <string name="wallet_nwc_restore_account">Compte Nostr</string>
+    <string name="wallet_nwc_restore_client">Créé avec</string>
+    <string name="wallet_nwc_restore_client_unknown">Application non identifiée</string>
 </resources>

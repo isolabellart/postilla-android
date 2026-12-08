@@ -1542,4 +1542,7 @@
     <string name="media_menu_delete">删除</string>
     <string name="media_menu_more_options">更多选项</string>
     <string name="media_download_failed">无法开始下载。</string>
+    <string name="wallet_nwc_restore_account">Nostr 账户</string>
+    <string name="wallet_nwc_restore_client">创建应用</string>
+    <string name="wallet_nwc_restore_client_unknown">无法识别应用</string>
 </resources>

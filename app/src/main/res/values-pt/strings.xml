@@ -1543,4 +1543,7 @@
     <string name="media_menu_delete">Excluir</string>
     <string name="media_menu_more_options">Mais opções</string>
     <string name="media_download_failed">Não foi possível iniciar o download.</string>
+    <string name="wallet_nwc_restore_account">Conta Nostr</string>
+    <string name="wallet_nwc_restore_client">Criado com</string>
+    <string name="wallet_nwc_restore_client_unknown">Aplicativo não identificado</string>
 </resources>

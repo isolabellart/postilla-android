@@ -1595,4 +1595,7 @@
     <string name="media_menu_delete">Löschen</string>
     <string name="media_menu_more_options">Weitere Optionen</string>
     <string name="media_download_failed">Download konnte nicht gestartet werden.</string>
+    <string name="wallet_nwc_restore_account">Nostr-Konto</string>
+    <string name="wallet_nwc_restore_client">Erstellt mit</string>
+    <string name="wallet_nwc_restore_client_unknown">App nicht identifiziert</string>
 </resources>

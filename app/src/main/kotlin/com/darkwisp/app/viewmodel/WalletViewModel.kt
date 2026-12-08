@@ -94,7 +94,12 @@ sealed class AutoCheckState {
 sealed class NwcRestoreState {
     object Idle : NwcRestoreState()
     object Searching : NwcRestoreState()
-    data class Found(val uri: String, val createdAt: Long) : NwcRestoreState()
+    data class Found(
+        val uri: String,
+        val createdAt: Long,
+        val authorPubkey: String,
+        val clientName: String?
+    ) : NwcRestoreState()
     object NotFound : NwcRestoreState()
 }
 
@@ -787,7 +792,19 @@ class WalletViewModel(
                     if (active != null && active.trim() == uri.trim()) {
                         _nwcRestoreState.value = NwcRestoreState.NotFound
                     } else {
-                        _nwcRestoreState.value = NwcRestoreState.Found(uri, newest.created_at)
+                        // The event author identifies the Nostr account that published this encrypted backup.
+                        // Only public metadata is exposed; the NWC URI remains encrypted.
+                        eventRepo.requestProfileIfMissing(newest.pubkey)
+                        _nwcRestoreState.value = NwcRestoreState.Found(
+                            uri = uri,
+                            createdAt = newest.created_at,
+                            authorPubkey = newest.pubkey,
+                            clientName = Nip78.extractNwcBackupClient(newest)
+                        )
+                        accountScope.launch {
+                            delay(3_000)
+                            _profileRefreshKey.value++
+                        }
                     }
                 }
             } catch (_: Exception) {

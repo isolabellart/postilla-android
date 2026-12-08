@@ -1891,4 +1891,7 @@
     <string name="media_menu_delete">Delete</string>
     <string name="media_menu_more_options">More options</string>
     <string name="media_download_failed">Could not start this download.</string>
+    <string name="wallet_nwc_restore_account">Nostr account</string>
+    <string name="wallet_nwc_restore_client">Created with</string>
+    <string name="wallet_nwc_restore_client_unknown">App not identified</string>
 </resources>

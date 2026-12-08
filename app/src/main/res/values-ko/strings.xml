@@ -1524,4 +1524,7 @@
     <string name="media_menu_delete">삭제</string>
     <string name="media_menu_more_options">추가 옵션</string>
     <string name="media_download_failed">다운로드를 시작할 수 없습니다.</string>
+    <string name="wallet_nwc_restore_account">Nostr 계정</string>
+    <string name="wallet_nwc_restore_client">생성 앱</string>
+    <string name="wallet_nwc_restore_client_unknown">앱을 확인할 수 없음</string>
 </resources>
