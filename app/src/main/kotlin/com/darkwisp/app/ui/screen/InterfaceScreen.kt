@@ -98,6 +98,7 @@ fun InterfaceScreen(
     var newNotesHidden by remember { mutableStateOf(interfacePrefs.isNewNotesButtonHidden()) }
     var clientTagEnabled by remember { mutableStateOf(interfacePrefs.isClientTagEnabled()) }
     var autoLoadMedia by remember { mutableStateOf(interfacePrefs.isAutoLoadMedia()) }
+    var allowCellularAutoLoad by remember { mutableStateOf(interfacePrefs.isCellularMediaAutoLoadEnabled()) }
     var videoAutoPlay by remember { mutableStateOf(interfacePrefs.isVideoAutoPlay()) }
     var mediaLayout by remember { mutableStateOf(interfacePrefs.getMediaLayoutStyle()) }
     var storiesHidden by remember { mutableStateOf(interfacePrefs.isStoriesHidden()) }
@@ -444,6 +445,29 @@ fun InterfaceScreen(
                     onCheckedChange = {
                         autoLoadMedia = it
                         interfacePrefs.setAutoLoadMedia(it)
+                        onChanged()
+                    },
+                    colors = wispSwitchColors()
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(stringResource(R.string.settings_auto_load_cellular_media), style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        stringResource(R.string.settings_auto_load_cellular_media_description),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = allowCellularAutoLoad,
+                    onCheckedChange = {
+                        allowCellularAutoLoad = it
+                        interfacePrefs.setCellularMediaAutoLoadEnabled(it)
                         onChanged()
                     },
                     colors = wispSwitchColors()

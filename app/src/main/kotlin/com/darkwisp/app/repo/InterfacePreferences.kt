@@ -95,6 +95,11 @@ class InterfacePreferences(context: Context) {
     fun isAutoLoadMedia(): Boolean = prefs.getBoolean("auto_load_media", true)
     fun setAutoLoadMedia(enabled: Boolean) = prefs.edit().putBoolean("auto_load_media", enabled).apply()
 
+    fun isCellularMediaAutoLoadEnabled(): Boolean =
+        prefs.getBoolean("media_auto_load_cellular", false)
+    fun setCellularMediaAutoLoadEnabled(enabled: Boolean) =
+        prefs.edit().putBoolean("media_auto_load_cellular", enabled).apply()
+
     fun isVideoAutoPlay(): Boolean = prefs.getBoolean("video_auto_play", true)
     fun setVideoAutoPlay(enabled: Boolean) = prefs.edit().putBoolean("video_auto_play", enabled).apply()
 

@@ -18,7 +18,12 @@ import kotlinx.coroutines.flow.distinctUntilChanged
  */
 sealed class ConnectivityStatus {
     /** Network is available. [networkId] changes when the underlying transport changes. */
-    data class Active(val networkId: Long, val isMobile: Boolean) : ConnectivityStatus()
+    data class Active(
+        val networkId: Long,
+        val isMobile: Boolean,
+        val isWifi: Boolean = false,
+        val isValidated: Boolean = false
+    ) : ConnectivityStatus()
     /** No network available. */
     data object Off : ConnectivityStatus()
 }
@@ -36,6 +41,16 @@ sealed class ConnectivityStatus {
 object ConnectivityFlow {
     private const val TAG = "ConnectivityFlow"
 
+    fun isWifiConnected(context: Context): Boolean {
+        val manager = context.applicationContext
+            .getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val network = manager.activeNetwork ?: return false
+        val capabilities = manager.getNetworkCapabilities(network) ?: return false
+        return capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
+            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }
+
     fun observe(context: Context): Flow<ConnectivityStatus> = callbackFlow {
         val connectivityManager =
             context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
@@ -44,14 +59,18 @@ object ConnectivityFlow {
             override fun onAvailable(network: Network) {
                 val capabilities = connectivityManager.getNetworkCapabilities(network)
                 val isMobile = capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
-                val status = ConnectivityStatus.Active(network.networkHandle, isMobile)
+                val isWifi = capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+                val isValidated = capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+                val status = ConnectivityStatus.Active(network.networkHandle, isMobile, isWifi, isValidated)
                 Log.d(TAG, "Network available: handle=${network.networkHandle}, mobile=$isMobile")
                 trySend(status)
             }
 
             override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
                 val isMobile = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
-                val status = ConnectivityStatus.Active(network.networkHandle, isMobile)
+                val isWifi = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+                val isValidated = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                val status = ConnectivityStatus.Active(network.networkHandle, isMobile, isWifi, isValidated)
                 trySend(status)
             }
 
@@ -64,8 +83,10 @@ object ConnectivityFlow {
                 } else {
                     val capabilities = connectivityManager.getNetworkCapabilities(activeNetwork)
                     val isMobile = capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
+                    val isWifi = capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+                    val isValidated = capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
                     Log.d(TAG, "Network lost but fallback available: handle=${activeNetwork.networkHandle}")
-                    trySend(ConnectivityStatus.Active(activeNetwork.networkHandle, isMobile))
+                    trySend(ConnectivityStatus.Active(activeNetwork.networkHandle, isMobile, isWifi, isValidated))
                 }
             }
         }
@@ -82,7 +103,9 @@ object ConnectivityFlow {
         if (activeNetwork != null) {
             val capabilities = connectivityManager.getNetworkCapabilities(activeNetwork)
             val isMobile = capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
-            trySend(ConnectivityStatus.Active(activeNetwork.networkHandle, isMobile))
+            val isWifi = capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+            val isValidated = capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+            trySend(ConnectivityStatus.Active(activeNetwork.networkHandle, isMobile, isWifi, isValidated))
         } else {
             trySend(ConnectivityStatus.Off)
         }

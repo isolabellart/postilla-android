@@ -3,6 +3,7 @@ package com.darkwisp.app.repo
 import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import com.darkwisp.app.relay.ConnectivityFlow
 
 /**
  * Background retry for pending Blossom replicas.
@@ -22,6 +23,7 @@ class BlossomMirrorWorker(
             ?.takeIf { it.startsWith("wisp_prefs") }
 
         val keyRepository = KeyRepository(applicationContext)
+        if (!ConnectivityFlow.isWifiConnected(applicationContext)) return Result.retry()
         if (keyRepository.getPubkeyHex() != pubkey || keyRepository.getKeypair() == null) {
             // A remote signer cannot safely be invoked by a background worker.
             // Keep the queue for an explicit in-app retry.

@@ -14,6 +14,7 @@ import com.darkwisp.app.nostr.Blossom
 import com.darkwisp.app.nostr.EncryptedMedia
 import com.darkwisp.app.nostr.NostrEvent
 import com.darkwisp.app.nostr.NostrSigner
+import com.darkwisp.app.relay.ConnectivityFlow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -46,7 +47,10 @@ data class BlossomUploadedMedia(
     val fileName: String,
     val mimeType: String,
     val sizeBytes: Long,
-    val uploadedAtMillis: Long = System.currentTimeMillis()
+    val uploadedAtMillis: Long = System.currentTimeMillis(),
+    val blurhash: String? = null,
+    val thumbhash: String? = null,
+    val previewUrl: String? = null
 )
 
 class BlossomRepository(
@@ -527,11 +531,9 @@ class BlossomRepository(
             .trimEnd('/')
     }
 
-    /** These endpoints remain valid upload/read servers but do not implement Blossom mirroring. */
-    private fun supportsMirroring(server: String): Boolean {
-        val host = server.toHttpUrlOrNull()?.host?.lowercase() ?: return false
-        return host != "blossom.band" && host != "cdn.hzrd149.com"
-    }
+    /** Probe every configured server; whether it accepts mirroring is learned per request. */
+    private fun supportsMirroring(server: String): Boolean =
+        normalizeMirrorServer(server) != null
 
     private suspend fun replicateUploadedBlob(
         sourceUrl: String,
@@ -553,6 +555,14 @@ class BlossomRepository(
             }
 
         val pubkey = signer?.pubkeyHex ?: keyRepo.getPubkeyHex()
+        if (!ConnectivityFlow.isWifiConnected(context.applicationContext)) {
+            // Preserve the queue; WorkManager will resume these copies only on Wi-Fi/unmetered.
+            destinations.forEach { enqueuePendingMirror(BlossomPendingMirror(hash, sourceUrl, it)) }
+            if (pubkey != null && keyRepo.getPubkeyHex() == pubkey && keyRepo.getKeypair() != null &&
+                loadPendingMirrors().isNotEmpty()
+            ) scheduleMirrorWorker(pubkey)
+            return
+        }
 
         // Foreground uploads can also drain jobs left by a remote signer or by a
         // previous interrupted session. Credentials are generated just-in-time.
@@ -681,6 +691,33 @@ class BlossomRepository(
         }
     }
 
+    /**
+     * Resolve the direct URL on the primary Blossom server if the replica exists there.
+     * A HEAD-only probe avoids downloading media just to copy a link; servers without
+     * HEAD support fall back to the original URL rather than a potentially large GET.
+     */
+    suspend fun resolvePrimaryMediaUrl(media: BlossomUploadedMedia): String = withContext(Dispatchers.IO) {
+        val primary = loadServers().firstOrNull()?.trim()?.trimEnd('/')
+            ?.takeIf { it.isNotBlank() } ?: return@withContext media.url
+        val hash = media.sha256Hex.lowercase()
+        if (!Regex("^[0-9a-f]{64}$").matches(hash)) return@withContext media.url
+        val candidate = "$primary/$hash"
+        val client = com.darkwisp.app.relay.HttpClientFactory.createHttpClient(
+            connectTimeoutSeconds = 5,
+            readTimeoutSeconds = 5,
+            writeTimeoutSeconds = 5,
+            followRedirects = false
+        )
+        try {
+            val headCode = runCatching {
+                client.newCall(Request.Builder().url(candidate).head().build()).execute().use { it.code }
+            }.getOrDefault(-1)
+            if (headCode in 200..299) candidate else media.url
+        } finally {
+            com.darkwisp.app.relay.HttpClientFactory.safeShutdownClient(client)
+        }
+    }
+
     private fun scheduleMirrorWorker(pubkey: String) {
         val data = androidx.work.Data.Builder()
             .putString(BlossomMirrorWorker.KEY_PUBKEY, pubkey)
@@ -690,7 +727,7 @@ class BlossomRepository(
             .setInputData(data)
             .setConstraints(
                 Constraints.Builder()
-                    .setRequiredNetworkType(NetworkType.CONNECTED)
+                    .setRequiredNetworkType(NetworkType.UNMETERED)
                     .build()
             )
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
@@ -707,6 +744,9 @@ class BlossomRepository(
         media: BlossomUploadedMedia,
         signer: NostrSigner? = null
     ): Boolean = withContext(Dispatchers.IO) {
+        if (!ConnectivityFlow.isWifiConnected(context.applicationContext)) {
+            throw IllegalStateException(context.getString(R.string.blossom_media_wifi_required))
+        }
         val serverList = loadServers().map { url ->
             if (url.trimEnd('/').equals("https://nostr.build", ignoreCase = true)) {
                 "https://blossom.band"
@@ -725,6 +765,9 @@ class BlossomRepository(
 
     /** Retries the visible pending queue using the active signer, or the local key when available. */
     suspend fun retryPendingMirrors(signer: NostrSigner? = null): Int = withContext(Dispatchers.IO) {
+        if (!ConnectivityFlow.isWifiConnected(context.applicationContext)) {
+            throw IllegalStateException(context.getString(R.string.blossom_media_wifi_required))
+        }
         for (item in loadPendingMirrors()) {
             if (!supportsMirroring(item.destinationServer)) {
                 removePendingMirror(item)
@@ -751,6 +794,7 @@ class BlossomRepository(
     }
 
     suspend fun retryPendingMirrorsForWorker(pubkey: String): Boolean = withContext(Dispatchers.IO) {
+        if (!ConnectivityFlow.isWifiConnected(context.applicationContext)) return@withContext true
         if (!_automaticMirroringEnabled.value) return@withContext false
         if (keyRepo.getPubkeyHex() != pubkey) return@withContext false
         val keypair = keyRepo.getKeypair() ?: return@withContext false

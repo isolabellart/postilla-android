@@ -26,6 +26,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import com.darkwisp.app.repo.InterfacePreferences
 import com.darkwisp.app.repo.PostillaUpdateManager
 import com.darkwisp.app.repo.LocaleRepository
+import com.darkwisp.app.relay.ConnectivityFlow
+import com.darkwisp.app.relay.ConnectivityStatus
 import com.darkwisp.app.ui.component.LocalMediaSettings
 import com.darkwisp.app.ui.component.MediaSettings
 import com.darkwisp.app.ui.component.PipController
@@ -39,6 +41,7 @@ import android.provider.Settings
 import android.net.Uri
 import android.widget.Toast
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collect
 
 class MainActivity : FragmentActivity() {
     var deepLinkUri = mutableStateOf<String?>(null)
@@ -111,14 +114,43 @@ class MainActivity : FragmentActivity() {
 
             val prefs = remember { getSharedPreferences("wisp_settings", Context.MODE_PRIVATE) }
             val interfacePrefs = remember { InterfacePreferences(this@MainActivity) }
+            var wifiAvailable by remember {
+                mutableStateOf(ConnectivityFlow.isWifiConnected(this@MainActivity))
+            }
+            var cellularAvailable by remember { mutableStateOf(false) }
+            LaunchedEffect(Unit) {
+                ConnectivityFlow.observe(this@MainActivity).collect { status ->
+                    val active = status as? ConnectivityStatus.Active
+                    wifiAvailable = active?.let { it.isWifi && it.isValidated } == true
+                    cellularAvailable = active?.let { it.isMobile && it.isValidated } == true
+                }
+            }
             var isDarkTheme by rememberSaveable { mutableStateOf(prefs.getBoolean("dark_theme", true)) }
             var isLargeText by remember { mutableStateOf(interfacePrefs.isLargeText()) }
             var mediaSettings by remember {
                 mutableStateOf(MediaSettings(
                     autoLoadMedia = interfacePrefs.isAutoLoadMedia(),
                     videoAutoPlay = interfacePrefs.isVideoAutoPlay(),
-                    mediaLayoutStyle = interfacePrefs.getMediaLayoutStyle()
+                    mediaLayoutStyle = interfacePrefs.getMediaLayoutStyle(),
+                    allowCellularAutoLoad = interfacePrefs.isCellularMediaAutoLoadEnabled()
                 ))
+            }
+
+            DisposableEffect(prefs) {
+                val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+                    if (key == "media_auto_load_cellular" || key == "auto_load_media" ||
+                        key == "video_auto_play" || key == "media_layout_style"
+                    ) {
+                        mediaSettings = MediaSettings(
+                            autoLoadMedia = interfacePrefs.isAutoLoadMedia(),
+                            videoAutoPlay = interfacePrefs.isVideoAutoPlay(),
+                            mediaLayoutStyle = interfacePrefs.getMediaLayoutStyle(),
+                            allowCellularAutoLoad = interfacePrefs.isCellularMediaAutoLoadEnabled()
+                        )
+                    }
+                }
+                prefs.registerOnSharedPreferenceChangeListener(listener)
+                onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
             }
 
             LaunchedEffect(isDarkTheme) {
@@ -137,11 +169,14 @@ class MainActivity : FragmentActivity() {
             }
 
             val pipActive by PipController.pipState.collectAsState()
-            val effectiveMediaSettings = if (pipActive != null) {
-                mediaSettings.copy(videoAutoPlay = false)
-            } else {
-                mediaSettings
-            }
+            val effectiveMediaSettings = mediaSettings.copy(
+                autoLoadMedia = if (wifiAvailable) {
+                    mediaSettings.autoLoadMedia
+                } else {
+                    cellularAvailable && mediaSettings.allowCellularAutoLoad
+                },
+                videoAutoPlay = mediaSettings.videoAutoPlay && wifiAvailable && pipActive == null
+            )
 
             PostillaTheme(isDarkTheme = isDarkTheme, isLargeText = isLargeText) {
                 CompositionLocalProvider(LocalMediaSettings provides effectiveMediaSettings) {
@@ -205,7 +240,8 @@ class MainActivity : FragmentActivity() {
                             mediaSettings = MediaSettings(
                                 autoLoadMedia = interfacePrefs.isAutoLoadMedia(),
                                 videoAutoPlay = interfacePrefs.isVideoAutoPlay(),
-                                mediaLayoutStyle = interfacePrefs.getMediaLayoutStyle()
+                                mediaLayoutStyle = interfacePrefs.getMediaLayoutStyle(),
+                                allowCellularAutoLoad = interfacePrefs.isCellularMediaAutoLoadEnabled()
                             )
                         }
                             )

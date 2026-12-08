@@ -28,7 +28,8 @@
     <string name="remove_from_schedule">Rimuovi dalla programmazione</string>
     <string name="drawer_interface">Interfaccia</string>
     <string name="drawer_relays">Relay</string>
-    <string name="drawer_media_servers">Server Media</string>
+    <string name="drawer_media_servers">Server media Blossom</string>
+    <string name="drawer_media_center">Media Center</string>
     <string name="drawer_keys">Chiavi</string>
     <string name="drawer_safety">Sicurezza</string>
     <string name="drawer_proof_of_work">Proof of Work</string>
@@ -352,7 +353,7 @@
     <string name="emoji_done_format">Fatto (%d)</string>
 
     <!-- Blossom/Media Servers Screen -->
-    <string name="blossom_title">Server Media</string>
+    <string name="blossom_title">Server media Blossom</string>
     <string name="blossom_broadcast">Pubblica Lista Server</string>
     <string name="blossom_broadcast_sent">Pubblicazione Inviata</string>
     <string name="blossom_drag_reorder">Trascina per riordinare priorità</string>
@@ -506,8 +507,10 @@
     <string name="broadcast_published">Pubblicato su %d relay</string>
     <string name="broadcast_published_plural">Pubblicato su %d relay</string>
     <string name="settings_media">Media</string>
-    <string name="settings_auto_load_media">Carica media automaticamente</string>
-    <string name="settings_auto_load_description">Scarica automaticamente immagini e video nelle note. Quando disattivato, tocca per caricare.</string>
+    <string name="settings_auto_load_media">Carica i media automaticamente sotto Wi-Fi</string>
+    <string name="settings_auto_load_cellular_media">Scarica i media automaticamente anche sotto rete dati</string>
+    <string name="settings_auto_load_cellular_media_description">Consente il download automatico di foto e video quando usi la rete mobile. Se è disattivato, ogni elemento richiede un tocco su Tap to load.</string>
+    <string name="settings_auto_load_description">Scarica automaticamente immagini e video nelle note quando sei sotto Wi-Fi. Usa l’opzione separata qui sotto per consentire i download tramite rete dati.</string>
     <string name="settings_video_autoplay">Autoplay video</string>
     <string name="settings_video_autoplay_description">Riproduci automaticamente i video quando scorrono nella vista</string>
     <string name="settings_hide_live_streams">Nascondi le dirette</string>
@@ -1808,14 +1811,14 @@
     <string name="article_video_upload_failed">Caricamento del video non riuscito</string>
     <string name="article_video_too_large">Il video supera il limite di 256 MB.</string>
     <string name="blossom_media_center_auto_title">Mirroring automatico</string>
-    <string name="blossom_media_center_auto_description">Quando è attivo, i nuovi caricamenti vengono copiati sugli altri server Blossom. Disattivalo per evitare repliche aggiuntive automatiche dopo il caricamento iniziale.</string>
+    <string name="blossom_media_center_auto_description">Quando è attivo, i nuovi caricamenti vengono messi in coda per il mirroring sui server Blossom configurati. I trasferimenti più impegnativi avvengono solo sotto Wi-Fi.</string>
     <string name="blossom_media_library_title">File caricati (%1$d)</string>
-    <string name="blossom_media_library_description">Postilla registra i caricamenti effettuati da questo aggiornamento in poi. I file precedenti potrebbero non comparire in questo elenco locale.</string>
+    <string name="blossom_media_library_description">Il catalogo viene ricostruito a partire dagli eventi Nostr pubblici e salvato localmente per le visite successive.</string>
     <string name="blossom_media_library_empty">Non sono ancora stati registrati caricamenti Blossom.</string>
     <string name="blossom_media_center_mirror_now">Avvia mirroring</string>
     <string name="blossom_media_center_mirror_pending">Alcune copie sono ancora in attesa di replica. Controlla l’elenco e riprova.</string>
     <string name="blossom_media_center_no_destination">Aggiungi un altro server Blossom prima di replicare questo file.</string>
-    <string name="blossom_media_mirror_capability_note">Alcuni server, tra cui blossom.band e cdn.hzrd149.com, possono ospitare e servire file ma non supportano il mirroring da server a server.</string>
+    <string name="blossom_media_mirror_capability_note">I server che rifiutano il mirroring vengono indicati singolarmente dopo il tentativo.</string>
     <string name="blossom_media_selected_count">%1$d selezionati</string>
     <string name="blossom_media_delete_selected">Elimina selezionati</string>
     <string name="blossom_media_deleting">Eliminazione delle copie…</string>
@@ -1823,4 +1826,30 @@
     <string name="blossom_media_delete_confirm_message">Eliminare %1$d file selezionati da tutti i server Blossom configurati e conosciuti? I post e gli eventi Nostr resteranno invariati; i relativi collegamenti ai media potrebbero non funzionare più.</string>
     <string name="blossom_media_center_delete_partial">Non è stato possibile eliminare alcune copie. I file restano nella libreria per consentire un nuovo tentativo.</string>
     <string name="blossom_media_load_more">Carica altri (%1$d rimanenti)</string>
+
+    <string name="blossom_media_wifi_required">Connettiti a una rete Wi-Fi validata per scansionare lo storico o replicare grandi raccolte di media.</string>
+    <string name="blossom_media_no_read_relays">Nessun relay di lettura configurato risulta attualmente connesso.</string>
+    <string name="blossom_media_login_required">Accedi per scansionare lo storico pubblico dei tuoi media.</string>
+    <string name="blossom_media_mirror_failed_servers">Il mirroring non è stato confermato da questi server:</string>
+    <string name="media_catalog_count">%1$d file multimediali nel catalogo</string>
+    <string name="media_catalog_wifi_ready">Wi-Fi connesso. La scansione storica e i trasferimenti multipli sono disponibili.</string>
+    <string name="media_cellular_auto_title">Rete dati</string>
+    <string name="media_cellular_auto_description">Scarica i media automaticamente anche sotto rete dati. Quando è disattivato, foto e video restano sfocati finché non tocchi Tap to load.</string>
+    <string name="media_catalog_scan_title">Catalogo storico dei media</string>
+    <string name="media_catalog_scan_button">Scansiona lo storico Nostr</string>
+    <string name="media_catalog_scan_description">Cerca i media Blossom citati nei tuoi eventi Nostr pubblici e organizzali per anno. Il catalogo viene salvato sul dispositivo.</string>
+    <string name="media_catalog_scanning">Scansione degli eventi pubblici… %1$d eventi esaminati</string>
+    <string name="media_catalog_incomplete">La scansione si è fermata prima della conferma di tutti i relay connessi. Ripetila sotto Wi-Fi per continuare.</string>
+    <string name="media_catalog_scan_complete">Scansione storica completata. Il catalogo è salvato su questo dispositivo.</string>
+    <string name="media_catalog_category_title">Tipo di media</string>
+    <string name="media_category_all">Tutti</string>
+    <string name="media_category_images">Immagini</string>
+    <string name="media_category_videos">Video</string>
+    <string name="media_category_audio">Audio</string>
+    <string name="media_category_other">Altri file</string>
+    <string name="media_catalog_year_title">Anno</string>
+    <string name="media_catalog_all_years">Tutti gli anni</string>
+    <string name="media_catalog_empty">Nessun media trovato per questo filtro.</string>
+    <string name="media_catalog_tap_to_load">Tap to load</string>
+    <string name="media_catalog_copy_link">Copia link del server principale</string>
 </resources>

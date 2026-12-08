@@ -17,7 +17,8 @@
     <string name="drawer_settings">Settings</string>
     <string name="drawer_interface">Interface</string>
     <string name="drawer_relays">Relays</string>
-    <string name="drawer_media_servers">Media Servers</string>
+    <string name="drawer_media_servers">Blossom media servers</string>
+    <string name="drawer_media_center">Media Center</string>
     <string name="drawer_keys">Keys</string>
     <string name="drawer_safety">Safety</string>
     <string name="drawer_tor">Tor</string>
@@ -394,7 +395,7 @@
     <string name="emoji_done_format">Done (%d)</string>
 
     <!-- Blossom/Media Servers Screen -->
-    <string name="blossom_title">Media Servers</string>
+    <string name="blossom_title">Blossom media servers</string>
     <string name="blossom_broadcast">Broadcast Server List</string>
     <string name="blossom_broadcast_sent">Broadcast Sent</string>
     <string name="blossom_drag_reorder">Drag to reorder priority</string>
@@ -561,8 +562,10 @@
     <string name="broadcast_published">Published to %d relay</string>
     <string name="broadcast_published_plural">Published to %d relays</string>
     <string name="settings_media">Media</string>
-    <string name="settings_auto_load_media">Auto-load media</string>
-    <string name="settings_auto_load_description">Automatically download images and videos in notes. When off, tap to load.</string>
+    <string name="settings_auto_load_media">Auto-load media on Wi-Fi</string>
+    <string name="settings_auto_load_cellular_media">Download media automatically even on mobile data</string>
+    <string name="settings_auto_load_cellular_media_description">Allow automatic image and video downloads when you're using a cellular connection. When off, tap to load each item.</string>
+    <string name="settings_auto_load_description">Automatically download images and videos in notes when connected to Wi-Fi. Use the separate option below to allow mobile-data downloads.</string>
     <string name="settings_video_autoplay">Video autoplay</string>
     <string name="settings_video_autoplay_description">Automatically play videos when they scroll into view</string>
     <string name="settings_media_layout">Multi-image layout</string>
@@ -1818,14 +1821,14 @@
     <string name="article_video_upload_failed">Video upload failed</string>
     <string name="article_video_too_large">Video exceeds the 256 MB limit.</string>
     <string name="blossom_media_center_auto_title">Automatic mirroring</string>
-    <string name="blossom_media_center_auto_description">When enabled, new uploads are copied to other Blossom servers. Turn it off to skip extra replicas after the initial upload.</string>
+    <string name="blossom_media_center_auto_description">When enabled, new uploads are queued for mirroring to your configured Blossom servers. Large transfers run only on Wi-Fi.</string>
     <string name="blossom_media_library_title">Uploaded files (%1$d)</string>
-    <string name="blossom_media_library_description">Postilla records uploads made from this update onward. Older uploads may not appear in this local list.</string>
+    <string name="blossom_media_library_description">The catalog is rebuilt from your public Nostr event history and saved locally for future visits.</string>
     <string name="blossom_media_library_empty">No Blossom uploads have been recorded yet.</string>
-    <string name="blossom_media_center_mirror_now">Mirror now</string>
+    <string name="blossom_media_center_mirror_now">Start mirroring</string>
     <string name="blossom_media_center_mirror_pending">Some copies are still waiting to be mirrored. Check the pending list and retry.</string>
     <string name="blossom_media_center_no_destination">Add another Blossom server before mirroring this file.</string>
-    <string name="blossom_media_mirror_capability_note">Some servers, including blossom.band and cdn.hzrd149.com, can store and serve files but do not support server-side mirroring.</string>
+    <string name="blossom_media_mirror_capability_note">Servers that reject mirroring are identified individually after an attempt.</string>
     <string name="blossom_media_selected_count">%1$d selected</string>
     <string name="blossom_media_delete_selected">Delete selected</string>
     <string name="blossom_media_deleting">Deleting copies…</string>
@@ -1833,4 +1836,30 @@
     <string name="blossom_media_delete_confirm_message">Delete %1$d selected file(s) from all known configured Blossom servers? Nostr posts and events will remain unchanged; their media links may stop working.</string>
     <string name="blossom_media_center_delete_partial">Some copies could not be deleted. The files remain in your library so you can retry.</string>
     <string name="blossom_media_load_more">Load more (%1$d remaining)</string>
+
+    <string name="blossom_media_wifi_required">Connect to a validated Wi-Fi network to scan history or mirror large media collections.</string>
+    <string name="blossom_media_no_read_relays">No configured read relays are currently connected.</string>
+    <string name="blossom_media_login_required">Sign in to scan your public media history.</string>
+    <string name="blossom_media_mirror_failed_servers">Mirroring was not confirmed by these servers:</string>
+    <string name="media_catalog_count">%1$d media files in your catalog</string>
+    <string name="media_catalog_wifi_ready">Wi-Fi connected. Historical scanning and bulk transfers are available.</string>
+    <string name="media_cellular_auto_title">Cellular network</string>
+    <string name="media_cellular_auto_description">Download media automatically even on mobile data. When off, images and videos stay blurred until you tap to load.</string>
+    <string name="media_catalog_scan_title">Historical media catalog</string>
+    <string name="media_catalog_scan_button">Scan Nostr history</string>
+    <string name="media_catalog_scan_description">Find Blossom media referenced in your public Nostr events and group it by year. The catalog is saved on this device.</string>
+    <string name="media_catalog_scanning">Scanning public events… %1$d events inspected</string>
+    <string name="media_catalog_incomplete">The scan stopped before every connected relay confirmed completion. Scan again on Wi-Fi to continue.</string>
+    <string name="media_catalog_scan_complete">Historical scan completed. The catalog is saved on this device.</string>
+    <string name="media_catalog_category_title">Media type</string>
+    <string name="media_category_all">All</string>
+    <string name="media_category_images">Images</string>
+    <string name="media_category_videos">Videos</string>
+    <string name="media_category_audio">Audio</string>
+    <string name="media_category_other">Other files</string>
+    <string name="media_catalog_year_title">Year</string>
+    <string name="media_catalog_all_years">All years</string>
+    <string name="media_catalog_empty">No media found for this filter yet.</string>
+    <string name="media_catalog_tap_to_load">Tap to load</string>
+    <string name="media_catalog_copy_link">Copy primary-server link</string>
 </resources>

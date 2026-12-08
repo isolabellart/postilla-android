@@ -145,7 +145,8 @@ data class MediaSettings(
     val autoLoadMedia: Boolean = true,
     val videoAutoPlay: Boolean = true,
     val mediaLayoutStyle: com.darkwisp.app.repo.InterfacePreferences.MediaLayoutStyle =
-        com.darkwisp.app.repo.InterfacePreferences.MediaLayoutStyle.GALLERY
+        com.darkwisp.app.repo.InterfacePreferences.MediaLayoutStyle.GALLERY,
+    val allowCellularAutoLoad: Boolean = false
 )
 
 val LocalMediaSettings = compositionLocalOf { MediaSettings() }
@@ -2581,7 +2582,7 @@ private fun InlineAudioPlayer(
     val url = meta.url
     val context = LocalContext.current
     val autoLoad = LocalMediaSettings.current.autoLoadMedia
-    var loaded by remember { mutableStateOf(autoLoad) }
+    var loaded by remember(autoLoad, url) { mutableStateOf(autoLoad) }
 
     val globalState by remember(url) {
         AudioPlayerController.state.forAudioItem(url)
@@ -2700,7 +2701,7 @@ private fun formatAudioTime(ms: Long): String {
 private fun ImageWithContextMenu(meta: MediaMeta, onFullScreen: () -> Unit) {
     val url = meta.url
     val autoLoad = LocalMediaSettings.current.autoLoadMedia
-    var loaded by remember { mutableStateOf(autoLoad) }
+    var loaded by remember(autoLoad, url) { mutableStateOf(autoLoad) }
     var showMenu by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
@@ -2804,7 +2805,7 @@ internal fun InlineVideoPlayerWithFullscreen(
     val url = meta.url
     val mediaSettings = LocalMediaSettings.current
     val shouldAutoPlay = mediaSettings.videoAutoPlay && allowAutoPlay
-    var loaded by remember { mutableStateOf(mediaSettings.autoLoadMedia) }
+    var loaded by remember(mediaSettings.autoLoadMedia, url) { mutableStateOf(mediaSettings.autoLoadMedia) }
 
     if (!loaded) {
         val parts = meta.dimension?.split("x")
@@ -2822,7 +2823,7 @@ internal fun InlineVideoPlayerWithFullscreen(
                 Box(Modifier.fillMaxSize()) {
                     val blurPainter = rememberMediaPlaceholderPainter(meta.thumbhash, meta.blurhash, meta.dimension)
                     val poster = meta.image?.takeIf(String::isNotBlank)
-                    if (poster != null) AsyncImage(
+                    if (mediaSettings.autoLoadMedia && poster != null) AsyncImage(
                         model = poster, contentDescription = "Video preview",
                         contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()
                     ) else if (blurPainter != null) Image(
@@ -3184,7 +3185,7 @@ internal fun InlineVideoPlayerWithFullscreen(
 @Composable
 private fun InlineVideoPlayer(url: String, modifier: Modifier = Modifier) {
     val mediaSettings = LocalMediaSettings.current
-    var loaded by remember { mutableStateOf(mediaSettings.autoLoadMedia) }
+    var loaded by remember(mediaSettings.autoLoadMedia, url) { mutableStateOf(mediaSettings.autoLoadMedia) }
 
     if (!loaded) {
         Surface(
