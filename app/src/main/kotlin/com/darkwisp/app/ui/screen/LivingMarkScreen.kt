@@ -31,6 +31,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -126,6 +127,7 @@ fun LivingMarkScreen(
     var isLoading by remember { mutableStateOf(true) }
     var profileErrorRes by remember { mutableStateOf<Int?>(null) }
     var showZapDialog by remember { mutableStateOf(false) }
+    var isZapInProgress by remember { mutableStateOf(false) }
     var statusRes by remember { mutableStateOf<Int?>(null) }
     var pendingRequestId by remember { mutableStateOf<String?>(null) }
     var animatedMarkId by remember { mutableStateOf<String?>(null) }
@@ -238,6 +240,7 @@ fun LivingMarkScreen(
                 }
                 if (mark.requestId != null && mark.requestId == pendingRequestId) {
                     statusRes = R.string.living_mark_verified
+                    isZapInProgress = false
                 }
             }
         }
@@ -398,16 +401,42 @@ fun LivingMarkScreen(
 
             Button(
                 onClick = { showZapDialog = true },
-                enabled = canZap,
+                enabled = canZap && !isZapInProgress,
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp)
             ) {
-                Icon(Icons.Outlined.Bolt, contentDescription = null)
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    stringResource(R.string.living_mark_leave_mark),
-                    fontWeight = FontWeight.Bold
-                )
+                if (isZapInProgress) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.width(16.dp).height(16.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                stringResource(R.string.living_mark_processing),
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        LinearProgressIndicator(
+                            modifier = Modifier.fillMaxWidth().height(3.dp),
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            trackColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.24f)
+                        )
+                    }
+                } else {
+                    Icon(Icons.Outlined.Bolt, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        stringResource(R.string.living_mark_leave_mark),
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
 
             Text(
@@ -437,6 +466,7 @@ fun LivingMarkScreen(
                 if (target != null) {
                     val requestId = UUID.randomUUID().toString()
                     pendingRequestId = requestId
+                    isZapInProgress = true
                     statusRes = R.string.living_mark_waiting_receipt
                     showZapDialog = false
 
@@ -456,8 +486,10 @@ fun LivingMarkScreen(
                             } else if (error == null) {
                                 statusRes = R.string.living_mark_waiting_receipt
                             } else if (error is CancellationException) {
+                                isZapInProgress = false
                                 statusRes = R.string.living_mark_payment_uncertain
                             } else {
+                                isZapInProgress = false
                                 statusRes = R.string.living_mark_payment_failed
                             }
                         }
