@@ -1544,4 +1544,5 @@
     <string name="wallet_nwc_restore_account">Nostr-account</string>
     <string name="wallet_nwc_restore_client">Gemaakt met</string>
     <string name="wallet_nwc_restore_client_unknown">App niet geïdentificeerd</string>
+    <string name="wallet_nwc_restore_address_unknown">Lightning-adres niet beschikbaar</string>
 </resources>

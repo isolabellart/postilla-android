@@ -973,7 +973,7 @@ private fun WalletConnectionContent(
     }
 
     if (nwcRestoreState is NwcRestoreState.Found) {
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(10.dp))
         val dateStr = remember(nwcRestoreState.createdAt) {
             val fmt = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM)
             fmt.format(java.util.Date(nwcRestoreState.createdAt * 1000L))
@@ -981,70 +981,87 @@ private fun WalletConnectionContent(
         val backupProfile = remember(nwcRestoreState.authorPubkey, profileRefreshKey) {
             profileLookup(nwcRestoreState.authorPubkey)
         }
+        val walletServiceProfile = remember(nwcRestoreState.walletServicePubkey, profileRefreshKey) {
+            nwcRestoreState.walletServicePubkey?.let(profileLookup)
+        }
         val shortPubkey = remember(nwcRestoreState.authorPubkey) {
             "${nwcRestoreState.authorPubkey.take(8)}…${nwcRestoreState.authorPubkey.takeLast(8)}"
         }
+        val lightningAddress = nwcRestoreState.lightningAddress
+            ?: walletServiceProfile?.lud16?.takeIf { it.isNotBlank() }
+        val relayLabel = remember(nwcRestoreState.relayUrl) {
+            nwcRestoreState.relayUrl
+                ?.removePrefix("wss://")
+                ?.removePrefix("ws://")
+                ?.substringBefore('/')
+                ?.takeIf { it.isNotBlank() }
+        }
+        val metadataLine = listOfNotNull(relayLabel, dateStr).joinToString(" · ")
+        val accountName = backupProfile?.displayString ?: shortPubkey
         Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = accent.copy(alpha = 0.16f),
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, accent.copy(alpha = 0.7f)),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Column(modifier = Modifier.padding(14.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        Icons.Outlined.CloudDownload,
-                        contentDescription = null,
-                        tint = accent,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(Modifier.width(8.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
                     Text(
-                        stringResource(R.string.wallet_nwc_restore_title),
-                        style = MaterialTheme.typography.titleMedium,
+                        lightningAddress
+                            ?: stringResource(R.string.wallet_nwc_restore_address_unknown),
+                        style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
-                }
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    stringResource(R.string.wallet_nwc_restore_body, dateStr),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    stringResource(R.string.wallet_nwc_restore_account),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    backupProfile?.displayString ?: shortPubkey,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                if (backupProfile != null) {
+                    if (metadataLine.isNotBlank()) {
+                        Text(
+                            metadataLine,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                     Text(
-                        shortPubkey,
+                        stringResource(R.string.wallet_nwc_restore_account) + ": " + accountName,
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    stringResource(R.string.wallet_nwc_restore_client),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    nwcRestoreState.clientName
-                        ?: stringResource(R.string.wallet_nwc_restore_client_unknown),
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Spacer(Modifier.height(12.dp))
-                Button(
+                Spacer(Modifier.width(8.dp))
+                Surface(
+                    shape = CircleShape,
+                    color = accent.copy(alpha = 0.16f),
+                    contentColor = accent
+                ) {
+                    Text(
+                        nwcRestoreState.clientName
+                            ?: stringResource(R.string.wallet_nwc_restore_client_unknown),
+                        modifier = Modifier
+                            .widthIn(max = 112.dp)
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Button(
                     onClick = onRestoreFromBackup,
                     enabled = !isConnecting,
                     modifier = Modifier.fillMaxWidth(),

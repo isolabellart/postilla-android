@@ -98,7 +98,10 @@ sealed class NwcRestoreState {
         val uri: String,
         val createdAt: Long,
         val authorPubkey: String,
-        val clientName: String?
+        val clientName: String?,
+        val lightningAddress: String?,
+        val relayUrl: String?,
+        val walletServicePubkey: String?
     ) : NwcRestoreState()
     object NotFound : NwcRestoreState()
 }
@@ -787,19 +790,30 @@ class WalletViewModel(
                 if (uri.isNullOrBlank()) {
                     _nwcRestoreState.value = NwcRestoreState.NotFound
                 } else {
+                    // Parse only public connection metadata. Never expose or log the NWC secret.
+                    val connectionMetadata = Nip47.parseConnectionString(uri)
+                    val walletServicePubkey = connectionMetadata?.walletServicePubkey?.toHex()
+                    val lightningAddress = connectionMetadata?.lud16
+                        ?.trim()
+                        ?.takeIf { it.isNotEmpty() }
+
                     // Don't offer to restore if it's already the active connection.
                     val active = nwcRepo.getConnectionString()
                     if (active != null && active.trim() == uri.trim()) {
                         _nwcRestoreState.value = NwcRestoreState.NotFound
                     } else {
-                        // The event author identifies the Nostr account that published this encrypted backup.
-                        // Only public metadata is exposed; the NWC URI remains encrypted.
+                        // The event author is the Nostr account that published this encrypted backup.
                         eventRepo.requestProfileIfMissing(newest.pubkey)
+                        // When the backup URI has no lud16, the wallet service's public profile is a fallback.
+                        walletServicePubkey?.let(eventRepo::requestProfileIfMissing)
                         _nwcRestoreState.value = NwcRestoreState.Found(
                             uri = uri,
                             createdAt = newest.created_at,
                             authorPubkey = newest.pubkey,
-                            clientName = Nip78.extractNwcBackupClient(newest)
+                            clientName = Nip78.extractNwcBackupClient(newest),
+                            lightningAddress = lightningAddress,
+                            relayUrl = connectionMetadata?.relayUrl,
+                            walletServicePubkey = walletServicePubkey
                         )
                         accountScope.launch {
                             delay(3_000)

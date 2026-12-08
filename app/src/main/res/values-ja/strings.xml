@@ -1597,4 +1597,5 @@
     <string name="wallet_nwc_restore_account">Nostrアカウント</string>
     <string name="wallet_nwc_restore_client">作成アプリ</string>
     <string name="wallet_nwc_restore_client_unknown">アプリを特定できません</string>
+    <string name="wallet_nwc_restore_address_unknown">Lightningアドレスを利用できません</string>
 </resources>

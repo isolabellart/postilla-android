@@ -1545,4 +1545,5 @@
     <string name="wallet_nwc_restore_account">Nostr 账户</string>
     <string name="wallet_nwc_restore_client">创建应用</string>
     <string name="wallet_nwc_restore_client_unknown">无法识别应用</string>
+    <string name="wallet_nwc_restore_address_unknown">Lightning 地址不可用</string>
 </resources>

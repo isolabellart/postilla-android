@@ -1884,4 +1884,5 @@
     <string name="wallet_nwc_restore_account">Account Nostr</string>
     <string name="wallet_nwc_restore_client">Creato con</string>
     <string name="wallet_nwc_restore_client_unknown">Applicazione non identificata</string>
+    <string name="wallet_nwc_restore_address_unknown">Indirizzo Lightning non disponibile</string>
 </resources>

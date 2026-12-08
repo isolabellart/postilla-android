@@ -1505,4 +1505,5 @@
     <string name="wallet_nwc_restore_account">Аккаунт Nostr</string>
     <string name="wallet_nwc_restore_client">Создано в</string>
     <string name="wallet_nwc_restore_client_unknown">Приложение не определено</string>
+    <string name="wallet_nwc_restore_address_unknown">Lightning-адрес недоступен</string>
 </resources>
