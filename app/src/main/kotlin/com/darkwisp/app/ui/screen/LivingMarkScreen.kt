@@ -87,7 +87,6 @@ import java.security.MessageDigest
 import java.util.UUID
 import kotlin.math.cos
 import kotlin.math.sin
-import kotlin.math.sqrt
 import kotlin.random.Random
 
 private const val LIVING_MARK_CREATOR_PUBKEY = "f4db5270bd991b17bea1e6d035f45dee392919c29474bbac10342d223c74e0d0"
@@ -527,13 +526,13 @@ private fun LivingMarkArtwork(
 
             // Rendering stays bounded for older devices; the full verified count is retained.
             val visibleMarks = marks.takeLast(500)
-            val firstVisibleIndex = (marks.size - visibleMarks.size).coerceAtLeast(0)
             val vortex = Offset(size.width * 0.53f, size.height * 0.51f)
             val minSide = size.minDimension
 
             visibleMarks.forEachIndexed { visibleIndex, mark ->
-                val globalIndex = firstVisibleIndex + visibleIndex
-                val random = Random(mark.receiptId.hashCode() xor (globalIndex * 31))
+                // A mark is deterministic from its own receipt ID; later-arriving history
+                // must never move or recolour an existing contribution.
+                val random = Random(mark.receiptId.hashCode())
                 val progress = if (mark.receiptId == animatedMarkId) {
                     latestMarkProgress.coerceIn(0f, 1f)
                 } else {
@@ -591,7 +590,7 @@ private fun LivingMarkArtwork(
                 )
 
                 // Orange and ivory lead; copper and gold act as occasional counterpoints.
-                val pigment = when ((globalIndex + random.nextInt(10)) % 10) {
+                val pigment = when (random.nextInt(10)) {
                     in 0..4 -> orange
                     in 5..7 -> ivory
                     8 -> copper
