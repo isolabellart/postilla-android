@@ -232,6 +232,9 @@ object Nip57 {
         )
     }
 
+    /** Return the signed kind-9734 request embedded in a kind-9735 receipt. */
+    fun getZapRequest(receipt: NostrEvent): NostrEvent? = parseEmbeddedRequest(receipt)
+
     /** True if the receipt's embedded zap request carries a DIP-03 `anon` tag. */
     fun isPrivateZap(receipt: NostrEvent): Boolean {
         val request = parseEmbeddedRequest(receipt) ?: return false

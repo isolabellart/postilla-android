@@ -1495,4 +1495,20 @@
     <string name="blossom_media_mirror_capability_note">미러링을 거부한 서버는 시도 후 개별적으로 표시됩니다.</string>
     <string name="media_cellular_auto_title">모바일 네트워크</string>
     <string name="media_cellular_auto_description">모바일 데이터에서도 미디어를 자동 다운로드합니다. 끄면 이미지와 동영상이 탭할 때까지 흐리게 표시됩니다.</string>
+    <string name="living_mark_title">The Living Mark</string>
+    <string name="living_mark_tagline">모든 Zap은 하나의 흔적을 남깁니다.</string>
+    <string name="living_mark_intro">검증된 Lightning Zap으로 함께 만들어 가는 작품입니다.</string>
+    <string name="living_mark_explanation">검증된 Zap 하나마다 새로운 흔적이 추가됩니다. 원할 때 언제든 다시 참여할 수 있습니다.</string>
+    <string name="living_mark_leave_mark">흔적 남기기</string>
+    <string name="living_mark_count_label">검증된 흔적</string>
+    <string name="living_mark_loading_profile">Postilla 제작자 프로필을 찾는 중…</string>
+    <string name="living_mark_profile_unavailable">현재 제작자 프로필을 확인할 수 없습니다.</string>
+    <string name="living_mark_lightning_unavailable">제작자 프로필에 현재 Nostr Zap을 지원하는 Lightning 주소가 등록되어 있지 않습니다.</string>
+    <string name="living_mark_waiting_receipt">결제가 전송되었습니다. 흔적을 추가하기 전에 검증된 Nostr 영수증을 기다립니다.</string>
+    <string name="living_mark_payment_uncertain">결제 상태를 확인할 수 없습니다. 영수증을 기다리는 동안 Zap을 다시 보내지 마세요.</string>
+    <string name="living_mark_payment_failed">결제가 완료되지 않았습니다. 흔적은 추가되지 않았습니다.</string>
+    <string name="living_mark_verified">여러분의 흔적이 이제 Postilla의 일부가 되었습니다.</string>
+    <string name="living_mark_relay_notice">이 화면은 클라이언트가 접근할 수 있는 릴레이의 검증된 영수증을 사용합니다. 릴레이 기록이나 제공자의 서명 키 변경으로 데이터가 불완전할 수 있습니다.</string>
+    <string name="living_mark_anonymous_note">Zap은 기본적으로 익명입니다. Zap 화면에서 Nostr 신원을 공개하도록 선택할 수 있습니다.</string>
+    <string name="living_mark_free_note">Postilla는 모두에게 무료이며 동일한 기능을 제공합니다. 기여는 자발적이며 기능이나 혜택을 잠금 해제하지 않습니다.</string>
 </resources>

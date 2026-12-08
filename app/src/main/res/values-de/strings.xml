@@ -1566,4 +1566,20 @@
     <string name="blossom_media_mirror_capability_note">Server, die Spiegelungen ablehnen, werden nach dem jeweiligen Versuch einzeln angezeigt.</string>
     <string name="media_cellular_auto_title">Mobiles Netzwerk</string>
     <string name="media_cellular_auto_description">Medien auch über mobile Daten automatisch herunterladen. Wenn deaktiviert, bleiben Bilder und Videos unscharf, bis du sie antippst.</string>
+    <string name="living_mark_title">The Living Mark</string>
+    <string name="living_mark_tagline">Jeder Zap hinterlässt eine Spur.</string>
+    <string name="living_mark_intro">Ein gemeinsames Kunstwerk, das durch verifizierte Lightning-Zaps entsteht.</string>
+    <string name="living_mark_explanation">Jeder verifizierte Zap fügt eine neue Spur hinzu. Du kannst jederzeit erneut beitragen.</string>
+    <string name="living_mark_leave_mark">Hinterlasse deine Spur</string>
+    <string name="living_mark_count_label">verifizierte Spuren</string>
+    <string name="living_mark_loading_profile">Das Erstellerprofil von Postilla wird gesucht…</string>
+    <string name="living_mark_profile_unavailable">Das Erstellerprofil konnte derzeit nicht verifiziert werden.</string>
+    <string name="living_mark_lightning_unavailable">Im Profil des Erstellers ist derzeit keine Lightning-Adresse angegeben, die Nostr-Zaps unterstützt.</string>
+    <string name="living_mark_waiting_receipt">Zahlung gesendet. Auf den verifizierten Nostr-Beleg warten, bevor deine Spur hinzugefügt wird.</string>
+    <string name="living_mark_payment_uncertain">Der Zahlungsstatus ist unklar. Sende noch keinen weiteren Zap; Postilla wartet auf den Beleg.</string>
+    <string name="living_mark_payment_failed">Die Zahlung wurde nicht abgeschlossen. Es wurde keine Spur hinzugefügt.</string>
+    <string name="living_mark_verified">Deine Spur ist jetzt Teil von Postilla.</string>
+    <string name="living_mark_relay_notice">Diese Ansicht verwendet verifizierte Belege von erreichbaren Relays. Relay-Verlauf oder ein Wechsel des Signaturschlüssels des Anbieters können unvollständige Daten verursachen.</string>
+    <string name="living_mark_anonymous_note">Zaps sind standardmäßig anonym. Im Zap-Fenster kannst du deine Nostr-Identität freiwillig anzeigen.</string>
+    <string name="living_mark_free_note">Postilla bleibt für alle kostenlos und gleich. Beiträge sind freiwillig und schalten keine Funktionen oder Vorteile frei.</string>
 </resources>

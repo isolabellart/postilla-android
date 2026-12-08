@@ -711,6 +711,63 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     fun sendZapPollVote(pollEvent: NostrEvent, optionIndex: Int, amountMsats: Long, message: String = "", isAnonymous: Boolean = false) =
         socialActions.sendZapPollVote(pollEvent, optionIndex, amountMsats, message, isAnonymous)
 
+    /**
+     * Send a single contribution to The Living Mark.
+     *
+     * Each invocation carries a unique request ID. There is deliberately no
+     * per-sender, per-account, or per-amount throttle: separately paid zaps
+     * must be allowed to create separate marks.
+     */
+    fun sendLivingMarkZap(
+        recipientPubkey: String,
+        amountMsats: Long,
+        message: String,
+        isAnonymous: Boolean,
+        markRequestId: String,
+        onComplete: (Throwable?) -> Unit
+    ) {
+        val recipientLud16 = eventRepo.getProfileData(recipientPubkey)?.lud16
+        if (recipientLud16.isNullOrBlank()) {
+            onComplete(IllegalStateException("The creator has no Lightning address"))
+            return
+        }
+        if (amountMsats <= 0L || markRequestId.isBlank()) {
+            onComplete(IllegalArgumentException("Invalid Living Mark zap request"))
+            return
+        }
+
+        val wallet = activeWalletProvider
+        if (wallet.hasConnection() && !wallet.isConnected.value) wallet.connect()
+
+        viewModelScope.launch {
+            try {
+                val result = zapSender.sendZap(
+                    recipientLud16 = recipientLud16,
+                    recipientPubkey = recipientPubkey,
+                    eventId = null,
+                    amountMsats = amountMsats,
+                    message = message,
+                    isAnonymous = isAnonymous,
+                    isPrivate = false,
+                    extraTags = listOf(
+                        listOf("postilla_living_mark", "v1"),
+                        listOf("postilla_living_mark_id", markRequestId)
+                    ),
+                    extraRelayHints = relayListRepo.getReadRelays(recipientPubkey).orEmpty()
+                )
+                result.fold(
+                    onSuccess = { onComplete(null) },
+                    onFailure = { onComplete(it) }
+                )
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                onComplete(error)
+                throw error
+            } catch (error: Exception) {
+                onComplete(error)
+            }
+        }
+    }
+
     /** Publish a NIP-38 user status (kind 30315). Empty string clears the status. */
     fun publishUserStatus(status: String) {
         val pubkey = getUserPubkey() ?: return

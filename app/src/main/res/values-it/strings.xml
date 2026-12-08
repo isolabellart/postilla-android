@@ -1852,4 +1852,20 @@
     <string name="media_catalog_empty">Nessun media trovato per questo filtro.</string>
     <string name="media_catalog_tap_to_load">Tap to load</string>
     <string name="media_catalog_copy_link">Copia link del server principale</string>
+    <string name="living_mark_title">The Living Mark</string>
+    <string name="living_mark_tagline">Ogni zap lascia un segno.</string>
+    <string name="living_mark_intro">Un’opera condivisa che prende forma dagli zap Lightning verificati.</string>
+    <string name="living_mark_explanation">Ogni zap verificato aggiunge un nuovo segno. Puoi contribuire di nuovo quando lo desideri.</string>
+    <string name="living_mark_leave_mark">Lascia il tuo segno</string>
+    <string name="living_mark_count_label">segni verificati</string>
+    <string name="living_mark_loading_profile">Sto cercando il profilo del creatore di Postilla…</string>
+    <string name="living_mark_profile_unavailable">Al momento non è stato possibile verificare il profilo del creatore.</string>
+    <string name="living_mark_lightning_unavailable">Il profilo del creatore non pubblica al momento un indirizzo Lightning che supporti gli zap Nostr.</string>
+    <string name="living_mark_waiting_receipt">Pagamento inviato. In attesa della ricevuta Nostr verificata prima di aggiungere il tuo segno.</string>
+    <string name="living_mark_payment_uncertain">Lo stato del pagamento è incerto. Non inviare un altro zap: Postilla è in attesa della ricevuta.</string>
+    <string name="living_mark_payment_failed">Pagamento non completato. Nessun segno è stato aggiunto.</string>
+    <string name="living_mark_verified">Il tuo segno ora fa parte di Postilla.</string>
+    <string name="living_mark_relay_notice">L’opera mostra le ricevute verificate disponibili sui relay raggiungibili dal client. La cronologia o un cambio della chiave del provider possono renderla incompleta.</string>
+    <string name="living_mark_anonymous_note">Gli zap sono anonimi per impostazione predefinita. Puoi scegliere di mostrare la tua identità Nostr nella schermata Zap.</string>
+    <string name="living_mark_free_note">Postilla resta gratuita e uguale per tutti. I contributi sono volontari e non sbloccano funzioni o privilegi.</string>
 </resources>

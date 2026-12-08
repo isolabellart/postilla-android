@@ -1513,4 +1513,20 @@
     <string name="blossom_media_mirror_capability_note">拒绝镜像的服务器会在尝试后单独列出。</string>
     <string name="media_cellular_auto_title">移动网络</string>
     <string name="media_cellular_auto_description">使用移动数据时也自动下载媒体。关闭后，图片和视频会保持模糊，直到你点按加载。</string>
+    <string name="living_mark_title">The Living Mark</string>
+    <string name="living_mark_tagline">每一次 Zap 都会留下印记。</string>
+    <string name="living_mark_intro">由经过验证的 Lightning Zap 共同塑造的艺术作品。</string>
+    <string name="living_mark_explanation">每一笔经过验证的 Zap 都会增加一道新印记。你可以随时再次参与。</string>
+    <string name="living_mark_leave_mark">留下你的印记</string>
+    <string name="living_mark_count_label">个已验证印记</string>
+    <string name="living_mark_loading_profile">正在查找 Postilla 创作者的个人资料…</string>
+    <string name="living_mark_profile_unavailable">目前无法验证创作者的个人资料。</string>
+    <string name="living_mark_lightning_unavailable">创作者的个人资料目前没有公布支持 Nostr Zap 的 Lightning 地址。</string>
+    <string name="living_mark_waiting_receipt">付款已发送。正在等待经过验证的 Nostr 收据，收到后才会添加印记。</string>
+    <string name="living_mark_payment_uncertain">付款状态尚不确定。请暂时不要再次发送 Zap；Postilla 正在等待收据。</string>
+    <string name="living_mark_payment_failed">付款未完成，没有添加印记。</string>
+    <string name="living_mark_verified">你的印记现在已成为 Postilla 的一部分。</string>
+    <string name="living_mark_relay_notice">此视图使用客户端能够访问的 relay 所提供的已验证收据。Relay 历史记录或服务商签名密钥变更可能导致数据不完整。</string>
+    <string name="living_mark_anonymous_note">Zap 默认匿名。你可以在 Zap 窗口中选择公开自己的 Nostr 身份。</string>
+    <string name="living_mark_free_note">Postilla 对所有人始终免费且功能一致。贡献完全自愿，不会解锁任何功能或特权。</string>
 </resources>

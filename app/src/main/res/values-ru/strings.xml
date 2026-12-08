@@ -1473,4 +1473,20 @@
     <string name="blossom_media_mirror_capability_note">Серверы, отклоняющие зеркалирование, отображаются отдельно после каждой попытки.</string>
     <string name="media_cellular_auto_title">Мобильная сеть</string>
     <string name="media_cellular_auto_description">Автоматически загружать медиа также через мобильные данные. Если отключено, изображения и видео остаются размытыми до нажатия.</string>
+    <string name="living_mark_title">The Living Mark</string>
+    <string name="living_mark_tagline">Каждый зап оставляет след.</string>
+    <string name="living_mark_intro">Общее произведение, которое создаётся из проверенных Lightning-запов.</string>
+    <string name="living_mark_explanation">Каждый проверенный зап добавляет новый след. Вы можете вносить вклад снова, когда захотите.</string>
+    <string name="living_mark_leave_mark">Оставить свой след</string>
+    <string name="living_mark_count_label">проверенных следов</string>
+    <string name="living_mark_loading_profile">Ищем профиль создателя Postilla…</string>
+    <string name="living_mark_profile_unavailable">Сейчас не удалось проверить профиль создателя.</string>
+    <string name="living_mark_lightning_unavailable">В профиле создателя сейчас не указан Lightning-адрес с поддержкой Nostr-запов.</string>
+    <string name="living_mark_waiting_receipt">Платёж отправлен. Ожидаем проверенную квитанцию Nostr, прежде чем добавить ваш след.</string>
+    <string name="living_mark_payment_uncertain">Статус платежа неизвестен. Пока не отправляйте новый зап; Postilla ожидает квитанцию.</string>
+    <string name="living_mark_payment_failed">Платёж не завершён. След не добавлен.</string>
+    <string name="living_mark_verified">Ваш след теперь часть Postilla.</string>
+    <string name="living_mark_relay_notice">Здесь показаны проверенные квитанции с доступных клиенту relay. История relay или смена ключа подписи провайдера могут сделать данные неполными.</string>
+    <string name="living_mark_anonymous_note">По умолчанию запы анонимны. В окне Zap можно выбрать показ своей личности Nostr.</string>
+    <string name="living_mark_free_note">Postilla остаётся бесплатной и одинаковой для всех. Вклад доброволен и не открывает функции или привилегии.</string>
 </resources>

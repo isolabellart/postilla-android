@@ -75,6 +75,7 @@ import com.darkwisp.app.ui.component.pendingEmojiReactCallback
 import com.darkwisp.app.ui.component.AuthApprovalDialog
 import com.darkwisp.app.ui.screen.BlossomServersScreen
 import com.darkwisp.app.ui.screen.MediaCenterScreen
+import com.darkwisp.app.ui.screen.LivingMarkScreen
 import com.darkwisp.app.ui.screen.AuthScreen
 import com.darkwisp.app.ui.screen.SplashScreen
 import com.darkwisp.app.ui.screen.SwipeTutorialScreen
@@ -186,6 +187,7 @@ object Routes {
     const val NOTIFICATIONS = "notifications"
     const val BLOSSOM_SERVERS = "blossom_servers"
     const val MEDIA_CENTER = "media_center"
+    const val LIVING_MARK = "living_mark"
     const val WALLET = "wallet"
     const val SAFETY = "safety"
     const val SEARCH = "search"
@@ -1988,6 +1990,14 @@ fun WispNavHost(
                 relayPool = feedViewModel.relayPool,
                 onBack = { navController.popBackStack() },
                 signer = activeSigner
+            )
+        }
+
+        composable(Routes.LIVING_MARK) {
+            LivingMarkScreen(
+                feedViewModel = feedViewModel,
+                onBack = { navController.popBackStack() },
+                onGoToWallet = { navController.navigate(Routes.WALLET) }
             )
         }
 
@@ -4165,6 +4175,7 @@ fun WispNavHost(
                 onRelays = { navController.navigate(Routes.RELAYS) },
                 onMediaServers = { navController.navigate(Routes.BLOSSOM_SERVERS) },
                 onMediaCenter = { navController.navigate(Routes.MEDIA_CENTER) },
+                onLivingMark = { navController.navigate(Routes.LIVING_MARK) },
                 onKeys = { navController.navigate(Routes.KEYS) },
                 onSafety = { navController.navigate(Routes.SAFETY) },
                 onPow = { navController.navigate(Routes.POW_SETTINGS) },

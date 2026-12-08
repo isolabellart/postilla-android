@@ -1565,4 +1565,20 @@
     <string name="blossom_media_mirror_capability_note">ミラーリングを拒否したサーバーは、試行後に個別に表示されます。</string>
     <string name="media_cellular_auto_title">モバイルネットワーク</string>
     <string name="media_cellular_auto_description">モバイルデータでもメディアを自動ダウンロードします。オフの場合、画像や動画はタップするまでぼかして表示されます。</string>
+    <string name="living_mark_title">The Living Mark</string>
+    <string name="living_mark_tagline">すべてのZapがひとつの跡を残します。</string>
+    <string name="living_mark_intro">検証済みのLightning Zapによって形づくられる、みんなのアート作品です。</string>
+    <string name="living_mark_explanation">検証済みのZapごとに新しい跡が加わります。いつでも何度でも参加できます。</string>
+    <string name="living_mark_leave_mark">あなたの跡を残す</string>
+    <string name="living_mark_count_label">検証済みの跡</string>
+    <string name="living_mark_loading_profile">Postillaの制作者プロフィールを確認しています…</string>
+    <string name="living_mark_profile_unavailable">現在、制作者のプロフィールを検証できませんでした。</string>
+    <string name="living_mark_lightning_unavailable">制作者のプロフィールには、Nostr Zapに対応するLightningアドレスが現在公開されていません。</string>
+    <string name="living_mark_waiting_receipt">支払いを送信しました。跡を追加する前に、検証済みのNostrレシートを待っています。</string>
+    <string name="living_mark_payment_uncertain">支払い状況を確認できません。レシートを待っている間、Zapを再送しないでください。</string>
+    <string name="living_mark_payment_failed">支払いは完了しませんでした。跡は追加されていません。</string>
+    <string name="living_mark_verified">あなたの跡がPostillaの一部になりました。</string>
+    <string name="living_mark_relay_notice">この表示は、クライアントから接続できるリレーで取得した検証済みレシートを使用します。リレーの履歴やプロバイダーの署名鍵の変更により、不完全な場合があります。</string>
+    <string name="living_mark_anonymous_note">Zapは初期設定で匿名です。Zap画面でNostr IDを表示することも選べます。</string>
+    <string name="living_mark_free_note">Postillaは誰にとっても無料で、同じ機能を提供し続けます。貢献は任意で、機能や特典は解除されません。</string>
 </resources>

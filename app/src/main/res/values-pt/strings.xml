@@ -1514,4 +1514,20 @@
     <string name="blossom_media_mirror_capability_note">Servidores que recusarem a replicação serão identificados individualmente após cada tentativa.</string>
     <string name="media_cellular_auto_title">Rede móvel</string>
     <string name="media_cellular_auto_description">Baixe mídia automaticamente também usando dados móveis. Quando desativado, imagens e vídeos ficam desfocados até você tocar neles.</string>
+    <string name="living_mark_title">The Living Mark</string>
+    <string name="living_mark_tagline">Cada zap deixa uma marca.</string>
+    <string name="living_mark_intro">Uma obra coletiva que ganha forma com zaps Lightning verificados.</string>
+    <string name="living_mark_explanation">Cada zap verificado acrescenta uma nova marca. Pode contribuir novamente sempre que quiser.</string>
+    <string name="living_mark_leave_mark">Deixe a sua marca</string>
+    <string name="living_mark_count_label">marcas verificadas</string>
+    <string name="living_mark_loading_profile">A procurar o perfil do criador do Postilla…</string>
+    <string name="living_mark_profile_unavailable">Não foi possível verificar o perfil do criador neste momento.</string>
+    <string name="living_mark_lightning_unavailable">O perfil do criador não apresenta atualmente um endereço Lightning compatível com zaps Nostr.</string>
+    <string name="living_mark_waiting_receipt">Pagamento enviado. A aguardar o recibo Nostr verificado antes de adicionar a sua marca.</string>
+    <string name="living_mark_payment_uncertain">O estado do pagamento é incerto. Não envie outro zap por enquanto; o Postilla está à espera do recibo.</string>
+    <string name="living_mark_payment_failed">O pagamento não foi concluído. Nenhuma marca foi adicionada.</string>
+    <string name="living_mark_verified">A sua marca agora faz parte do Postilla.</string>
+    <string name="living_mark_relay_notice">Esta vista utiliza recibos verificados disponíveis nos relays que o seu cliente consegue alcançar. O histórico dos relays ou uma mudança da chave de assinatura do fornecedor pode tornar os dados incompletos.</string>
+    <string name="living_mark_anonymous_note">Os zaps são anónimos por predefinição. Pode optar por mostrar a sua identidade Nostr na janela de Zap.</string>
+    <string name="living_mark_free_note">O Postilla continua gratuito e igual para todos. As contribuições são voluntárias e não desbloqueiam funcionalidades nem privilégios.</string>
 </resources>

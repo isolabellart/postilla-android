@@ -148,6 +148,8 @@ fun ZapDialog(
      * e-tag pointing at the rumor id on public relays.
      */
     forcePrivate: Boolean = false,
+    /** Start with anonymous delivery selected; the user can explicitly choose Public. */
+    initialAnonymous: Boolean = false,
     /** When opening from a quick preset (e.g. chat actions sheet), pre-select that amount in sats. */
     initialSatsHint: Int? = null,
     /** Recipient pubkey for the optional recipient header row. */
@@ -226,7 +228,7 @@ fun ZapDialog(
     var customAmountTfv by remember { mutableStateOf(TextFieldValue("")) }
     val customAmount = customAmountTfv.text
     var message by remember { mutableStateOf("") }
-    var isAnonymous by remember { mutableStateOf(false) }
+    var isAnonymous by remember(initialAnonymous) { mutableStateOf(initialAnonymous) }
     var isPrivate by remember(forcePrivate) { mutableStateOf(forcePrivate) }
     var instantZapsEnabled by remember { mutableStateOf(interfacePrefs.isQuickZapEnabled()) }
     var showLargeAmountConfirm by remember { mutableStateOf(false) }

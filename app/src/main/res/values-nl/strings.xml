@@ -1512,4 +1512,20 @@
     <string name="blossom_media_mirror_capability_note">Servers die spiegelen weigeren, worden na elke poging afzonderlijk vermeld.</string>
     <string name="media_cellular_auto_title">Mobiel netwerk</string>
     <string name="media_cellular_auto_description">Download media ook automatisch via mobiele data. Als dit uitstaat, blijven afbeeldingen en videobestanden wazig totdat je erop tikt.</string>
+    <string name="living_mark_title">The Living Mark</string>
+    <string name="living_mark_tagline">Elke zap laat een spoor achter.</string>
+    <string name="living_mark_intro">Een gedeeld kunstwerk dat groeit door geverifieerde Lightning-zaps.</string>
+    <string name="living_mark_explanation">Elke geverifieerde zap voegt een nieuw spoor toe. Je kunt zo vaak bijdragen als je wilt.</string>
+    <string name="living_mark_leave_mark">Laat je spoor achter</string>
+    <string name="living_mark_count_label">geverifieerde sporen</string>
+    <string name="living_mark_loading_profile">Het profiel van de Postilla-maker wordt opgezocht…</string>
+    <string name="living_mark_profile_unavailable">Het profiel van de maker kon op dit moment niet worden geverifieerd.</string>
+    <string name="living_mark_lightning_unavailable">Het profiel van de maker vermeldt momenteel geen Lightning-adres dat Nostr-zaps ondersteunt.</string>
+    <string name="living_mark_waiting_receipt">Betaling verzonden. Er wordt gewacht op het geverifieerde Nostr-bewijs voordat je spoor wordt toegevoegd.</string>
+    <string name="living_mark_payment_uncertain">De betalingsstatus is onzeker. Verstuur nog geen zap; Postilla wacht op het bewijs.</string>
+    <string name="living_mark_payment_failed">De betaling is niet voltooid. Er is geen spoor toegevoegd.</string>
+    <string name="living_mark_verified">Je spoor maakt nu deel uit van Postilla.</string>
+    <string name="living_mark_relay_notice">Deze weergave gebruikt geverifieerde bewijzen van de relays die je client kan bereiken. Relaygeschiedenis of een wijziging van de ondertekeningssleutel van de aanbieder kan de gegevens onvolledig maken.</string>
+    <string name="living_mark_anonymous_note">Zaps zijn standaard anoniem. Je kunt ervoor kiezen je Nostr-identiteit te tonen in het Zap-venster.</string>
+    <string name="living_mark_free_note">Postilla blijft gratis en voor iedereen hetzelfde. Bijdragen zijn vrijwillig en ontgrendelen geen functies of privileges.</string>
 </resources>

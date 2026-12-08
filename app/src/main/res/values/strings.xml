@@ -1862,4 +1862,20 @@
     <string name="media_catalog_empty">No media found for this filter yet.</string>
     <string name="media_catalog_tap_to_load">Tap to load</string>
     <string name="media_catalog_copy_link">Copy primary-server link</string>
+    <string name="living_mark_title">The Living Mark</string>
+    <string name="living_mark_tagline">Every zap leaves a mark.</string>
+    <string name="living_mark_intro">A shared artwork shaped by verified Lightning zaps.</string>
+    <string name="living_mark_explanation">Each verified zap adds one new mark. You can contribute again whenever you wish.</string>
+    <string name="living_mark_leave_mark">Leave your mark</string>
+    <string name="living_mark_count_label">verified marks</string>
+    <string name="living_mark_loading_profile">Finding the Postilla creator profile…</string>
+    <string name="living_mark_profile_unavailable">The creator profile could not be verified right now.</string>
+    <string name="living_mark_lightning_unavailable">The creator’s profile does not currently advertise a Lightning address that supports Nostr zaps.</string>
+    <string name="living_mark_waiting_receipt">Payment sent. Waiting for its verified Nostr receipt before adding your mark.</string>
+    <string name="living_mark_payment_uncertain">Payment status is uncertain. Do not send another zap yet; Postilla is waiting for its receipt.</string>
+    <string name="living_mark_payment_failed">Payment was not completed. No mark was added.</string>
+    <string name="living_mark_verified">Your mark is now part of Postilla.</string>
+    <string name="living_mark_relay_notice">This view uses verified receipts available from the relays reached by your client. Relay history or provider signing-key changes may make it incomplete.</string>
+    <string name="living_mark_anonymous_note">Zaps are anonymous by default. You can choose to show your Nostr identity in the Zap sheet.</string>
+    <string name="living_mark_free_note">Postilla remains free and the same for everyone. Contributions are voluntary and unlock no features or privileges.</string>
 </resources>
