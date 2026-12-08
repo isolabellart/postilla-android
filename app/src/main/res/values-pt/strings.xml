@@ -1519,6 +1519,7 @@
     <string name="living_mark_intro">Uma obra coletiva que ganha forma com zaps Lightning verificados.</string>
     <string name="living_mark_explanation">Cada zap verificado acrescenta uma nova marca. Pode contribuir novamente sempre que quiser.</string>
     <string name="living_mark_leave_mark">Deixe a sua marca</string>
+    <string name="living_mark_processing">A sua marca está a caminho…</string>
     <string name="living_mark_count_label">marcas verificadas</string>
     <string name="living_mark_loading_profile">A procurar o perfil do criador do Postilla…</string>
     <string name="living_mark_profile_unavailable">Não foi possível verificar o perfil do criador neste momento.</string>
