@@ -1857,6 +1857,7 @@
     <string name="living_mark_intro">Un’opera condivisa che prende forma dagli zap Lightning verificati.</string>
     <string name="living_mark_explanation">Ogni zap verificato aggiunge un nuovo segno. Puoi contribuire di nuovo quando lo desideri.</string>
     <string name="living_mark_leave_mark">Lascia il tuo segno</string>
+    <string name="living_mark_processing">Il tuo segno sta arrivando…</string>
     <string name="living_mark_count_label">segni verificati</string>
     <string name="living_mark_loading_profile">Sto cercando il profilo del creatore di Postilla…</string>
     <string name="living_mark_profile_unavailable">Al momento non è stato possibile verificare il profilo del creatore.</string>
