@@ -1572,6 +1572,7 @@
     <string name="living_mark_intro">Una obra compartida que toma forma con zaps Lightning verificados.</string>
     <string name="living_mark_explanation">Cada zap verificado añade una nueva huella. Puedes contribuir de nuevo cuando quieras.</string>
     <string name="living_mark_leave_mark">Deja tu huella</string>
+    <string name="living_mark_processing">Tu huella está en camino…</string>
     <string name="living_mark_count_label">huellas verificadas</string>
     <string name="living_mark_loading_profile">Buscando el perfil del creador de Postilla…</string>
     <string name="living_mark_profile_unavailable">No se ha podido verificar el perfil del creador en este momento.</string>
