@@ -564,7 +564,7 @@
     <string name="settings_media">Media</string>
     <string name="settings_auto_load_media">Auto-load media on Wi-Fi</string>
     <string name="settings_auto_load_cellular_media">Download media automatically even on mobile data</string>
-    <string name="settings_auto_load_cellular_media_description">Allow automatic image and video downloads when you're using a cellular connection. When off, tap to load each item.</string>
+    <string name="settings_auto_load_cellular_media_description">Allow automatic image and video downloads over cellular networks. When disabled, tap each item to load it.</string>
     <string name="settings_auto_load_description">Automatically download images and videos in notes when connected to Wi-Fi. Use the separate option below to allow mobile-data downloads.</string>
     <string name="settings_video_autoplay">Video autoplay</string>
     <string name="settings_video_autoplay_description">Automatically play videos when they scroll into view</string>
