@@ -459,7 +459,7 @@
     <string name="new_notes_hide_forever">永久隐藏</string>
     <string name="broadcast_mining">正在挖矿 PoW (%dk)…</string>
     <string name="broadcast_cancel_mining">取消挖矿</string>
-    <string name="broadcast_broadcasting">广播中 (%d/%d)</string>
+    <string name="broadcast_broadcasting">广播中 (%1$d/%2$d)</string>
     <string name="broadcast_published">已发布到 %d 个中继</string>
     <string name="broadcast_published_plural">已发布到 %d 个中继</string>
     <string name="settings_media">媒体</string>
@@ -512,8 +512,8 @@
     <string name="error_send_message_hint">从某人资料发送消息</string>
     <string name="loading_searching_profile">正在搜索您的资料…</string>
     <string name="loading_finding_friends">正在查找您的朋友…</string>
-    <string name="loading_finding_friends_progress">正在查找您的朋友… %d/%d</string>
-    <string name="loading_discovering_network">正在发现扩展网络… %d/%d</string>
+    <string name="loading_finding_friends_progress">正在查找您的朋友… %1$d/%2$d</string>
+    <string name="loading_discovering_network">正在发现扩展网络… %1$d/%2$d</string>
     <string name="loading_expanding_relays">正在连接 %d 个扩展中继…</string>
     <string name="loading_subscribing">正在订阅动态…</string>
     <string name="loading_notes">正在加载帖子…</string>

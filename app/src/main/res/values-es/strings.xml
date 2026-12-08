@@ -459,7 +459,7 @@
     <string name="new_notes_hide_forever">Ocultar para siempre</string>
     <string name="broadcast_mining">Minería PoW (%dk)…</string>
     <string name="broadcast_cancel_mining">Cancelar minería</string>
-    <string name="broadcast_broadcasting">Broadcasting (%d/%d)</string>
+    <string name="broadcast_broadcasting">Broadcasting (%1$d/%2$d)</string>
     <string name="broadcast_published">Publicado en %d relay</string>
     <string name="broadcast_published_plural">Publicado en %d relays</string>
     <string name="settings_media">Medios</string>
@@ -501,8 +501,8 @@
     <!-- Loading -->
     <string name="loading_searching_profile">Buscando tu perfil…</string>
     <string name="loading_finding_friends">Buscando tus amigos…</string>
-    <string name="loading_finding_friends_progress">Buscando tus amigos… %d/%d</string>
-    <string name="loading_discovering_network">Descubriendo red extendida… %d/%d</string>
+    <string name="loading_finding_friends_progress">Buscando tus amigos… %1$d/%2$d</string>
+    <string name="loading_discovering_network">Descubriendo red extendida… %1$d/%2$d</string>
     <string name="loading_expanding_relays">Conectando a %d relays extendidos…</string>
     <string name="loading_subscribing">Suscribiendo al feed…</string>
     <string name="loading_notes">Cargando notas…</string>

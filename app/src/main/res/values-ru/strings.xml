@@ -436,7 +436,7 @@
     <string name="new_notes_hide_forever">Скрыть навсегда</string>
     <string name="broadcast_mining">Майнинг PoW (%dk)…</string>
     <string name="broadcast_cancel_mining">Отменить майнинг</string>
-    <string name="broadcast_broadcasting">Трансляция (%d/%d)</string>
+    <string name="broadcast_broadcasting">Трансляция (%1$d/%2$d)</string>
     <string name="broadcast_published">Опубликовано на %d рилэе</string>
     <string name="broadcast_published_plural">Опубликовано на %d рилэях</string>
     <string name="settings_media">Медиа</string>
@@ -485,8 +485,8 @@
     <string name="error_send_message_hint">Отправьте сообщение из профиля человека</string>
     <string name="loading_searching_profile">Поиск вашего профиля…</string>
     <string name="loading_finding_friends">Поиск ваших друзей…</string>
-    <string name="loading_finding_friends_progress">Поиск ваших друзей… %d/%d</string>
-    <string name="loading_discovering_network">Обнаружение расширенной сети… %d/%d</string>
+    <string name="loading_finding_friends_progress">Поиск ваших друзей… %1$d/%2$d</string>
+    <string name="loading_discovering_network">Обнаружение расширенной сети… %1$d/%2$d</string>
     <string name="loading_expanding_relays">Подключение к %d расширенным рилэям…</string>
     <string name="loading_subscribing">Подписка на ленту…</string>
     <string name="loading_notes">Загрузка заметок…</string>

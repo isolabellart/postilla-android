@@ -459,12 +459,12 @@
     <string name="new_notes_hide_forever">Voor altijd verbergen</string>
     <string name="broadcast_mining">PoW minen (%dk)…</string>
     <string name="broadcast_cancel_mining">Minen annuleren</string>
-    <string name="broadcast_broadcasting">Broadcasten (%d/%d)</string>
+    <string name="broadcast_broadcasting">Broadcasten (%1$d/%2$d)</string>
     <string name="broadcast_published">Gepubliceerd naar %d relay</string>
     <string name="broadcast_published_plural">Gepubliceerd naar %d relays</string>
     <string name="settings_media">Media</string>
     <string name="settings_auto_load_media">Media automatisch laden via wifi</string>
-    <string name="settings_auto_load_description">Download afbeeldingen en video's in berichten automatisch wanneer wifi is verbonden. Gebruik de aparte optie hieronder om downloads via mobiele data toe te staan.</string>
+    <string name="settings_auto_load_description">Download afbeeldingen en videobestanden in berichten automatisch wanneer wifi is verbonden. Gebruik de aparte optie hieronder om downloads via mobiele data toe te staan.</string>
     <string name="settings_video_autoplay">Video automatisch afspelen</string>
     <string name="settings_video_autoplay_description">Video\'s automatisch afspelen wanneer ze in beeld scrollen</string>
     <string name="settings_hide_live_streams">Livestreams verbergen</string>
@@ -512,8 +512,8 @@
     <string name="error_send_message_hint">Stuur een bericht van iemands profiel</string>
     <string name="loading_searching_profile">Zoeken naar je profiel…</string>
     <string name="loading_finding_friends">Je vrienden zoeken…</string>
-    <string name="loading_finding_friends_progress">Je vrienden zoeken… %d/%d</string>
-    <string name="loading_discovering_network">Uitgebreid netwerk ontdekken… %d/%d</string>
+    <string name="loading_finding_friends_progress">Je vrienden zoeken… %1$d/%2$d</string>
+    <string name="loading_discovering_network">Uitgebreid netwerk ontdekken… %1$d/%2$d</string>
     <string name="loading_expanding_relays">Verbinden met %d uitgebreide relays…</string>
     <string name="loading_subscribing">Abonneren op feed…</string>
     <string name="loading_notes">Notities laden…</string>
@@ -1505,11 +1505,11 @@
     <string name="media_catalog_tap_to_load">Tik om te laden</string>
     <string name="media_catalog_copy_link">Link van primaire server kopiëren</string>
     <string name="settings_auto_load_cellular_media">Media ook automatisch downloaden via mobiele data</string>
-    <string name="settings_auto_load_cellular_media_description">Sta automatische downloads van afbeeldingen en video's via mobiele netwerken toe. Tik anders op een item om het te laden.</string>
+    <string name="settings_auto_load_cellular_media_description">Sta automatische downloads van afbeeldingen en videobestanden via mobiele netwerken toe. Tik anders op een item om het te laden.</string>
     <string name="blossom_media_center_auto_description">Als dit is ingeschakeld, worden nieuwe uploads in de wachtrij geplaatst om naar je ingestelde Blossom-servers te spiegelen. Grote overdrachten gebeuren alleen via wifi.</string>
     <string name="blossom_media_library_description">De catalogus wordt opnieuw opgebouwd uit je openbare Nostr-geschiedenis en lokaal opgeslagen voor volgende bezoeken.</string>
     <string name="blossom_media_center_mirror_now">Spiegelen starten</string>
     <string name="blossom_media_mirror_capability_note">Servers die spiegelen weigeren, worden na elke poging afzonderlijk vermeld.</string>
     <string name="media_cellular_auto_title">Mobiel netwerk</string>
-    <string name="media_cellular_auto_description">Download media ook automatisch via mobiele data. Als dit uitstaat, blijven afbeeldingen en video's wazig totdat je erop tikt.</string>
+    <string name="media_cellular_auto_description">Download media ook automatisch via mobiele data. Als dit uitstaat, blijven afbeeldingen en videobestanden wazig totdat je erop tikt.</string>
 </resources>
