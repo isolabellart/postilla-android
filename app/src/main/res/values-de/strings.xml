@@ -1571,6 +1571,7 @@
     <string name="living_mark_intro">Ein gemeinsames Kunstwerk, das durch verifizierte Lightning-Zaps entsteht.</string>
     <string name="living_mark_explanation">Jeder verifizierte Zap fügt eine neue Spur hinzu. Du kannst jederzeit erneut beitragen.</string>
     <string name="living_mark_leave_mark">Hinterlasse deine Spur</string>
+    <string name="living_mark_processing">Deine Spur ist unterwegs…</string>
     <string name="living_mark_count_label">verifizierte Spuren</string>
     <string name="living_mark_loading_profile">Das Erstellerprofil von Postilla wird gesucht…</string>
     <string name="living_mark_profile_unavailable">Das Erstellerprofil konnte derzeit nicht verifiziert werden.</string>
