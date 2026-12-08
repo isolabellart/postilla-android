@@ -7,6 +7,7 @@ import com.darkwisp.app.nostr.ClientMessage
 import com.darkwisp.app.nostr.Filter
 import com.darkwisp.app.nostr.LocalSigner
 import com.darkwisp.app.nostr.Nip57
+import com.darkwisp.app.nostr.Nip47
 import com.darkwisp.app.nostr.Nip78
 import com.darkwisp.app.nostr.NipA3
 import com.darkwisp.app.nostr.Noffer
