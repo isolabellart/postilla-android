@@ -100,6 +100,7 @@ fun LivingMarkScreen(
     val marks = remember { mutableStateListOf<LivingMark>() }
 
     var recipientPubkey by remember { mutableStateOf<String?>(null) }
+    var recipientLud16 by remember { mutableStateOf<String?>(null) }
     var recipientProfile by remember { mutableStateOf<com.darkwisp.app.nostr.ProfileData?>(null) }
     var receiptSigningPubkey by remember { mutableStateOf<String?>(null) }
     var isLoading by remember { mutableStateOf(true) }
@@ -133,6 +134,7 @@ fun LivingMarkScreen(
             return@LaunchedEffect
         }
 
+        recipientLud16 = lud16
         val payInfo = Nip57.resolveLud16(lud16, HttpClientFactory.getGeneralClient())
         val providerKey = payInfo?.nostrPubkey?.lowercase()
         if (payInfo == null || !payInfo.allowsNostr ||
@@ -151,7 +153,7 @@ fun LivingMarkScreen(
         val restored = loadLivingMarkReceipts(context)
             .mapNotNull { receipt ->
                 withContext(Dispatchers.Default) {
-                    verifyLivingMarkReceipt(receipt, resolvedPubkey, providerKey)
+                    verifyLivingMarkReceipt(receipt, resolvedPubkey, lud16, providerKey)
                 }
             }
             .distinctBy { it.receiptId }
@@ -161,8 +163,9 @@ fun LivingMarkScreen(
         isLoading = false
     }
 
-    LaunchedEffect(recipientPubkey, receiptSigningPubkey) {
+    LaunchedEffect(recipientPubkey, recipientLud16, receiptSigningPubkey) {
         val targetPubkey = recipientPubkey ?: return@LaunchedEffect
+        val expectedLud16 = recipientLud16 ?: return@LaunchedEffect
         val serverPubkey = receiptSigningPubkey ?: return@LaunchedEffect
         val subscriptionId = "living-mark-${UUID.randomUUID()}"
 
@@ -170,7 +173,7 @@ fun LivingMarkScreen(
             feedViewModel.relayPool.events.collect { event ->
                 if (event.kind != 9735) return@collect
                 val mark = withContext(Dispatchers.Default) {
-                    verifyLivingMarkReceipt(event, targetPubkey, serverPubkey)
+                    verifyLivingMarkReceipt(event, targetPubkey, expectedLud16, serverPubkey)
                 } ?: return@collect
 
                 if (marks.none { it.receiptId == mark.receiptId }) {
@@ -373,15 +376,17 @@ fun LivingMarkScreen(
                     ) { error ->
                         // A relay receipt may arrive before the wallet callback. Never
                         // downgrade an already-verified mark to a pending/failure state.
-                        val alreadyVerified = marks.any { it.requestId == requestId }
-                        if (alreadyVerified) {
-                            statusRes = R.string.living_mark_verified
-                        } else if (error == null) {
-                            statusRes = R.string.living_mark_waiting_receipt
-                        } else if (error is CancellationException) {
-                            statusRes = R.string.living_mark_payment_uncertain
-                        } else {
-                            statusRes = R.string.living_mark_payment_failed
+                        if (pendingRequestId == requestId) {
+                            val alreadyVerified = marks.any { it.requestId == requestId }
+                            if (alreadyVerified) {
+                                statusRes = R.string.living_mark_verified
+                            } else if (error == null) {
+                                statusRes = R.string.living_mark_waiting_receipt
+                            } else if (error is CancellationException) {
+                                statusRes = R.string.living_mark_payment_uncertain
+                            } else {
+                                statusRes = R.string.living_mark_payment_failed
+                            }
                         }
                     }
                 }
@@ -469,6 +474,7 @@ private fun LivingMarkArtwork(marks: List<LivingMark>) {
 private fun verifyLivingMarkReceipt(
     receipt: NostrEvent,
     recipientPubkey: String,
+    recipientLud16: String,
     receiptSigningPubkey: String
 ): LivingMark? {
     if (receipt.kind != 9735 || !receipt.verifySignature()) return null
@@ -490,6 +496,10 @@ private fun verifyLivingMarkReceipt(
             it.size >= 2 && it[0] == LIVING_MARK_TAG && it[1] == LIVING_MARK_VERSION
         }
     ) return null
+    val requestLud16 = zapRequest.tags.firstOrNull {
+        it.size >= 2 && it[0] == "lnurl"
+    }?.get(1) ?: return null
+    if (!requestLud16.equals(recipientLud16, ignoreCase = true)) return null
 
     val invoice = receipt.tags.firstOrNull {
         it.size >= 2 && it[0] == "bolt11"
@@ -509,18 +519,16 @@ private fun verifyLivingMarkReceipt(
     }.getOrNull() ?: return null
     val derivedHash = MessageDigest.getInstance("SHA-256")
         .digest(preimageBytes)
-        .joinToString("") { byte -> "%02x".format(byte) }
+        .joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
     if (!derivedHash.equals(paymentHash, ignoreCase = true)) return null
 
-    val invoiceAmountSats = decoded.amountSats ?: Nip57.getZapAmountSats(receipt)
+    val invoiceAmountSats = decoded.amountSats ?: return null
     if (invoiceAmountSats <= 0L) return null
 
     val requestAmountMsats = zapRequest.tags.firstOrNull {
         it.size >= 2 && it[0] == "amount"
-    }?.get(1)?.toLongOrNull() ?: return null
-    if (decoded.amountSats != null &&
-        requestAmountMsats != decoded.amountSats * 1000L
-    ) return null
+    }?.get(1)?.toLongOrNull()?.takeIf { it > 0L } ?: return null
+    if (requestAmountMsats != invoiceAmountSats * 1000L) return null
 
     val requestId = zapRequest.tags.firstOrNull {
         it.size >= 2 && it[0] == LIVING_MARK_ID_TAG
