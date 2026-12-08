@@ -170,11 +170,8 @@ class MainActivity : FragmentActivity() {
 
             val pipActive by PipController.pipState.collectAsState()
             val effectiveMediaSettings = mediaSettings.copy(
-                autoLoadMedia = if (wifiAvailable) {
-                    mediaSettings.autoLoadMedia
-                } else {
-                    cellularAvailable && mediaSettings.allowCellularAutoLoad
-                },
+                autoLoadMedia = mediaSettings.autoLoadMedia &&
+                    (wifiAvailable || (cellularAvailable && mediaSettings.allowCellularAutoLoad)),
                 videoAutoPlay = mediaSettings.videoAutoPlay && wifiAvailable && pipActive == null
             )
 
