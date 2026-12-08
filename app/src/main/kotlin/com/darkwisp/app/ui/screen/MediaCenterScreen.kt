@@ -27,7 +27,7 @@ import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Image as ImageIcon
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -424,7 +424,7 @@ private fun MediaCatalogCard(
                         }
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Icon(
-                                if (isVideo) Icons.Filled.PlayCircle else Icons.Filled.Image,
+                                if (isVideo) Icons.Filled.PlayCircle else Icons.Filled.ImageIcon,
                                 contentDescription = null,
                                 tint = if (blurPainter != null) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(32.dp)

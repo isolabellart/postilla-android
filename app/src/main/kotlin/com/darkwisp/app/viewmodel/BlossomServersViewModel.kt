@@ -94,8 +94,7 @@ class BlossomServersViewModel(app: Application) : AndroidViewModel(app) {
                 _error.value = getApplication<Application>().getString(R.string.blossom_media_login_required)
                 return@launch
             }
-            val firstCursor = catalogStore.nextScanUntil(System.currentTimeMillis() / 1000 + 1)
-            if (firstCursor == null) return@launch
+            val firstCursor: Long = catalogStore.nextScanUntil(System.currentTimeMillis() / 1000 + 1) ?: return@launch
             _isScanningHistory.value = true
             _scanEventCount.value = 0
             _scanIncomplete.value = false
@@ -111,7 +110,7 @@ class BlossomServersViewModel(app: Application) : AndroidViewModel(app) {
                     return@launch
                 }
                 relayPool.registerDedupBypass("media-catalog-")
-                var until = firstCursor
+                var until: Long = firstCursor
                 var pageNumber = 0
                 while (currentCoroutineContext().isActive && until > 0L) {
                     if (!ConnectivityFlow.isWifiConnected(getApplication<Application>())) {
@@ -179,7 +178,7 @@ class BlossomServersViewModel(app: Application) : AndroidViewModel(app) {
                     }
                     catalogStore.addAll(page.flatMap(::extractBlossomMediaFromEvent))
                     _scanEventCount.value += page.size
-                    val oldest = page.minOfOrNull { it.created_at } ?: break
+                    val oldest = page.mapNotNull { it.created_at }.minOrNull() ?: break
                     if (oldest >= until) {
                         _scanIncomplete.value = true
                         break
