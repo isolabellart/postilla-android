@@ -1062,21 +1062,19 @@ private fun WalletConnectionContent(
         }
         Spacer(Modifier.height(10.dp))
         Button(
-                    onClick = onRestoreFromBackup,
-                    enabled = !isConnecting,
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = accent,
-                        contentColor = Color.White
-                    )
-                ) {
-                    Text(
-                        stringResource(R.string.wallet_nwc_restore_action),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-            }
+            onClick = onRestoreFromBackup,
+            enabled = !isConnecting,
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = accent,
+                contentColor = Color.White
+            )
+        ) {
+            Text(
+                stringResource(R.string.wallet_nwc_restore_action),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold
+            )
         }
     }
 
