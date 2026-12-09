@@ -2,7 +2,7 @@
 
 <p align="center"><strong>A place for things worth sharing.</strong></p>
 
-<p align="center">An independent, open-source Android client for Nostr — social publishing, private conversations, Stories, Lightning and a Nostr Marketplace.</p>
+<p align="center">An independent, creator-first Nostr client connecting digital ownership, creative expression and Bitcoin payments.</p>
 
 <p align="center">
   <a href="https://github.com/isolabellart/postilla-android">Source</a> ·
