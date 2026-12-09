@@ -1448,6 +1448,7 @@ fun FeedScreen(
                     ),
                     label = "fabAlpha"
                 )
+                // Staging-only trigger: this comment has no runtime effect.
                 val navigationBarBottomInset = with(LocalDensity.current) {
                     NavigationBarDefaults.windowInsets.getBottom(this).toDp()
                 }
