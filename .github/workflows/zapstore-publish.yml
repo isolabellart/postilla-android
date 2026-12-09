@@ -18,6 +18,11 @@ on:
         description: "Exact published stable GitHub release tag for a manual retry"
         required: true
         type: string
+      diagnostic_only:
+        description: "Only test Bunker relay connectivity; do not publish (safe default)"
+        required: false
+        default: true
+        type: boolean
 
 permissions:
   contents: read
@@ -354,7 +359,7 @@ jobs:
 
           go run .
       - name: Publish the exact release to Zapstore
-        if: steps.preflight.outputs.should_publish == 'true'
+        if: steps.preflight.outputs.should_publish == 'true' && inputs.diagnostic_only != true
         shell: bash
         env:
           SIGN_WITH: ${{ secrets.ZAPSTORE_SIGN_WITH }}
@@ -365,6 +370,7 @@ jobs:
           zsp publish -q "$GITHUB_WORKSPACE/.zapstore-targeted.yaml"
 
       - name: Verify the version is actually indexed by Zapstore
+        if: inputs.diagnostic_only != true
         id: postpublish
         shell: bash
         env:
