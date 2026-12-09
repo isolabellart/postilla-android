@@ -64,6 +64,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -1447,14 +1448,18 @@ fun FeedScreen(
                     ),
                     label = "fabAlpha"
                 )
+                val navigationBarBottomInset = with(LocalDensity.current) {
+                    NavigationBarDefaults.windowInsets.getBottom(this).toDp()
+                }
                 FloatingActionButton(
                     onClick = onCompose,
                     shape = CircleShape,
                     containerColor = MaterialTheme.colorScheme.primary,
-                    // The feed intentionally draws behind the floating bottom navigation.
-                    // Keep the compose action above that translucent bar instead of underneath it.
+                    // Match the compose action to the bottom bar's actual system inset.
+                    // 72dp preserves the existing 12dp gap with the bar's 64dp height,
+                    // 6dp vertical padding on each side, and Scaffold's 16dp FAB spacing.
                     modifier = Modifier
-                        .offset(y = (-96).dp)
+                        .offset(y = -(navigationBarBottomInset + 72.dp))
                         .graphicsLayer { alpha = fabAlpha }
                 ) {
                     Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.postilla_new_post))
