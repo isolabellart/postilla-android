@@ -50,9 +50,9 @@ fun PostillaNavigationTab(
             )
             .then(
                 if (isAction) {
-                    Modifier.clickable(role = Role.Button, onClick = onClick)
+                    Modifier.clickable(role = Role.Button, onClick = { HapticHelper.blip(); onClick() })
                 } else {
-                    Modifier.selectable(selected = selected, role = Role.Tab, onClick = onClick)
+                    Modifier.selectable(selected = selected, role = Role.Tab, onClick = { HapticHelper.blip(); onClick() })
                 }
             )
             .padding(horizontal = 2.dp, vertical = 8.dp),

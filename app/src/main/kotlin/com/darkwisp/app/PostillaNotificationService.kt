@@ -18,6 +18,8 @@ import android.util.LruCache
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import com.darkwisp.app.repo.NotificationServiceController
+import com.darkwisp.app.repo.BackgroundSpamFilter
+import com.darkwisp.app.repo.isSpamModerationCandidate
 import com.darkwisp.app.repo.KeyRepository
 import com.darkwisp.app.repo.SigningMode
 import com.darkwisp.app.nostr.NostrEvent
@@ -75,6 +77,7 @@ class PostillaNotificationService : Service() {
     private var foregroundReady = false
     @Volatile private var connectionGeneration = 0L
     private val relayAuthStates = mutableMapOf<String, Nip42RelayAuthState>()
+    private var backgroundSpamFilter: BackgroundSpamFilter? = null
 
     private data class NotificationPayload(
         val eventId: String,
@@ -176,6 +179,8 @@ class PostillaNotificationService : Service() {
         sockets.clear()
         client?.let { shutdownClientInBackground(it, "service lifecycle") }
         client = null
+        backgroundSpamFilter?.close()
+        backgroundSpamFilter = null
         super.onDestroy()
     }
 
@@ -195,11 +200,20 @@ class PostillaNotificationService : Service() {
         connectionGeneration++
         val generation = connectionGeneration
         closeConnections()
+        backgroundSpamFilter?.close()
+        backgroundSpamFilter = null
         client?.let { shutdownClientInBackground(it, "service lifecycle") }
         client = null
         relayAuthStates.clear()
         if (!config.enabled || config.userPubkey.isBlank()) return
-        client = HttpClientFactory.createRelayClient()
+        val relayClient = HttpClientFactory.createRelayClient()
+        client = relayClient
+        backgroundSpamFilter = BackgroundSpamFilter(
+            applicationContext,
+            config.userPubkey,
+            relayClient,
+            config.readRelays
+        )
         val groupsByRelay = config.notifiedNip29Groups.groupBy({ it.first }, { it.second })
         val relayUrls = buildSet {
             if (config.mentions || config.replies || config.reactions || config.reposts || config.zaps || config.directMessages) addAll(config.readRelays)
@@ -795,7 +809,44 @@ class PostillaNotificationService : Service() {
             focusEventId = target?.focusEventId,
             referencedEventId = target?.referencedEventId
         )
-        showNotificationForActor(relayUrl, payload)
+        deliverNotificationWithSpamModeration(relayUrl, event, payload)
+    }
+
+    /**
+     * Keep Android shade notifications consistent with the in-app NSpam decision.
+     * The moderation work runs off the main thread; missing history/model fails open.
+     */
+    private fun deliverNotificationWithSpamModeration(
+        relayUrl: String,
+        event: NostrEvent,
+        payload: NotificationPayload
+    ) {
+        if (!isSpamModerationCandidate(event)) {
+            showNotificationForActor(relayUrl, payload)
+            return
+        }
+        val spamFilter = backgroundSpamFilter
+        if (spamFilter == null) {
+            showNotificationForActor(relayUrl, payload)
+            return
+        }
+        val generation = connectionGeneration
+        serviceScope.launch {
+            val suppress = try {
+                spamFilter.shouldSuppress(event, relayUrl)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.w(TAG, "Background spam moderation failed open", error)
+                false
+            }
+            if (stopped || generation != connectionGeneration || config.userPubkey.isBlank()) return@launch
+            if (suppress) {
+                Log.d(TAG, "Suppressed Android notification classified as spam")
+            } else {
+                showNotificationForActor(relayUrl, payload)
+            }
+        }
     }
 
     private fun parseZapRequest(receipt: NostrEvent): NostrEvent? {
@@ -978,6 +1029,33 @@ class PostillaNotificationService : Service() {
                 }
             )
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+
+        if ((payload.kind == 1 || payload.kind == Nip22.KIND_COMMENT) &&
+            !payload.actorPubkey.isNullOrBlank() &&
+            payload.actorPubkey != config.userPubkey
+        ) {
+            val reportIntent = Intent(this, NSpamFeedbackReceiver::class.java).apply {
+                setAction(NSpamFeedbackReceiver.ACTION_REPORT_SPAM)
+                setData(Uri.parse("postilla://nspam/report/${payload.eventId}"))
+                putExtra(NSpamFeedbackReceiver.EXTRA_EVENT_ID, payload.eventId)
+                putExtra(NSpamFeedbackReceiver.EXTRA_AUTHOR_PUBKEY, payload.actorPubkey)
+                putExtra(NSpamFeedbackReceiver.EXTRA_USER_PUBKEY, config.userPubkey)
+                putExtra(NSpamFeedbackReceiver.EXTRA_PREVIEW, payload.preview)
+            }
+            val reportPendingIntent = PendingIntent.getBroadcast(
+                this,
+                payload.eventId.hashCode(),
+                reportIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.addAction(
+                NotificationCompat.Action.Builder(
+                    android.R.drawable.ic_dialog_alert,
+                    getString(R.string.nspam_report_spam),
+                    reportPendingIntent
+                ).build()
+            )
+        }
 
         manager.notify(payload.eventId.hashCode(), builder.build())
 

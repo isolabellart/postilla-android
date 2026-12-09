@@ -29,6 +29,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -50,7 +51,9 @@ import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import com.darkwisp.app.R
 import com.darkwisp.app.nostr.Nip19
+import com.darkwisp.app.nostr.wipe
 import com.darkwisp.app.nostr.hexToByteArray
+import com.darkwisp.app.ui.component.Nip49ExportDialog
 import com.darkwisp.app.repo.KeyRepository
 import com.darkwisp.app.repo.SigningMode
 
@@ -78,15 +81,19 @@ fun KeysScreen(
             ?: keypair?.let { Nip19.npubEncode(it.pubkey) }
     }
     var nsec by remember { mutableStateOf<String?>(null) }
+    var showNip49Export by remember { mutableStateOf(false) }
     val clipboardManager = LocalClipboardManager.current
     val context = LocalContext.current
 
     val revealPrivateKeyTitle = stringResource(R.string.btn_reveal_private_key)
     val revealPrivateKeyDescription = stringResource(R.string.settings_authenticate_view_key)
 
-    // Clear nsec from memory when the composable leaves composition
+    // Clear revealed/cached secret material when the composable leaves composition.
     DisposableEffect(Unit) {
-        onDispose { nsec = null }
+        onDispose {
+            nsec = null
+            keypair?.wipe()
+        }
     }
 
     Scaffold(
@@ -291,6 +298,16 @@ fun KeysScreen(
                         }
                     }
 
+                    if (nsec != null && keypair != null) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        OutlinedButton(
+                            onClick = { showNip49Export = true },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(stringResource(R.string.nip49_export_button))
+                        }
+                    }
+
                     Spacer(modifier = Modifier.height(16.dp))
                     Text(
                         text = stringResource(R.string.private_key_warning),
@@ -300,5 +317,12 @@ fun KeysScreen(
                 }
             }
         }
+    }
+
+    if (showNip49Export && nsec != null && keypair != null) {
+        Nip49ExportDialog(
+            privateKey = keypair.privkey,
+            onDismiss = { showNip49Export = false }
+        )
     }
 }

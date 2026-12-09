@@ -486,6 +486,11 @@ fun PostCard(
                     onDismissRequest = { menuExpanded = false }
                 ) {
                     val danger = Color(0xFFE05252)
+                    NSpamFeedbackMenuAction(
+                        event = event,
+                        eventRepo = eventRepo,
+                        onDismiss = { menuExpanded = false }
+                    )
                     if (!isOwnEvent) {
                         DropdownMenuItem(
                             text = {

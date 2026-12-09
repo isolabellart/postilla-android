@@ -7,6 +7,7 @@ import com.darkwisp.app.nostr.ClientMessage
 import com.darkwisp.app.nostr.Filter
 import com.darkwisp.app.nostr.LocalSigner
 import com.darkwisp.app.nostr.Nip57
+import com.darkwisp.app.nostr.Nip47
 import com.darkwisp.app.nostr.Nip78
 import com.darkwisp.app.nostr.NipA3
 import com.darkwisp.app.nostr.Noffer
@@ -94,7 +95,15 @@ sealed class AutoCheckState {
 sealed class NwcRestoreState {
     object Idle : NwcRestoreState()
     object Searching : NwcRestoreState()
-    data class Found(val uri: String, val createdAt: Long) : NwcRestoreState()
+    data class Found(
+        val uri: String,
+        val createdAt: Long,
+        val authorPubkey: String,
+        val clientName: String?,
+        val lightningAddress: String?,
+        val relayUrl: String?,
+        val walletServicePubkey: String?
+    ) : NwcRestoreState()
     object NotFound : NwcRestoreState()
 }
 
@@ -782,12 +791,64 @@ class WalletViewModel(
                 if (uri.isNullOrBlank()) {
                     _nwcRestoreState.value = NwcRestoreState.NotFound
                 } else {
+                    // Parse only public connection metadata. Never expose or log the NWC secret.
+                    val connectionMetadata = Nip47.parseConnectionString(uri)
+                    val walletServicePubkey = connectionMetadata?.walletServicePubkey?.toHex()
+                    val lightningAddress = connectionMetadata?.lud16
+                        ?.trim()
+                        ?.takeIf { it.isNotEmpty() }
+
                     // Don't offer to restore if it's already the active connection.
                     val active = nwcRepo.getConnectionString()
                     if (active != null && active.trim() == uri.trim()) {
                         _nwcRestoreState.value = NwcRestoreState.NotFound
                     } else {
-                        _nwcRestoreState.value = NwcRestoreState.Found(uri, newest.created_at)
+                        // The event author is the Nostr account that published this encrypted backup.
+                        eventRepo.requestProfileIfMissing(newest.pubkey)
+                        // When the backup URI has no lud16, the wallet service's public profile is a fallback.
+                        walletServicePubkey?.let(eventRepo::requestProfileIfMissing)
+                        _nwcRestoreState.value = NwcRestoreState.Found(
+                            uri = uri,
+                            createdAt = newest.created_at,
+                            authorPubkey = newest.pubkey,
+                            clientName = Nip78.extractNwcBackupClient(newest),
+                            lightningAddress = lightningAddress,
+                            relayUrl = connectionMetadata?.relayUrl,
+                            walletServicePubkey = walletServicePubkey
+                        )
+                        accountScope.launch {
+                            var lastBackupProfile: com.darkwisp.app.nostr.ProfileData? = null
+                            var lastServiceProfile: com.darkwisp.app.nostr.ProfileData? = null
+                            repeat(10) {
+                                delay(750)
+                                val backupProfile = eventRepo.getProfileData(newest.pubkey)
+                                val serviceProfile = walletServicePubkey?.let(eventRepo::getProfileData)
+                                if (backupProfile != lastBackupProfile || serviceProfile != lastServiceProfile) {
+                                    lastBackupProfile = backupProfile
+                                    lastServiceProfile = serviceProfile
+                                    _profileRefreshKey.value++
+                                }
+
+                                val current = _nwcRestoreState.value as? NwcRestoreState.Found
+                                    ?: return@launch
+                                if (current.createdAt != newest.created_at ||
+                                    current.authorPubkey != newest.pubkey
+                                ) return@launch
+
+                                val resolvedAddress = Nip47.resolveLightningAddress(
+                                    current.lightningAddress,
+                                    backupProfile?.lud16,
+                                    serviceProfile?.lud16
+                                )
+                                if (resolvedAddress != current.lightningAddress) {
+                                    _nwcRestoreState.value = current.copy(lightningAddress = resolvedAddress)
+                                }
+                                if (!resolvedAddress.isNullOrBlank()) return@launch
+                                if (backupProfile != null &&
+                                    (walletServicePubkey == null || serviceProfile != null)
+                                ) return@launch
+                            }
+                        }
                     }
                 }
             } catch (_: Exception) {
@@ -865,12 +926,51 @@ class WalletViewModel(
     // --- Spark Connection ---
 
     fun generateSparkWallet() {
+        if (sparkRepo.hasMnemonic()) {
+            _walletState.value = WalletState.Error("A Spark wallet is already configured.")
+            return
+        }
         clearWalletDisplayState()
         val mnemonic = sparkRepo.newMnemonic()
         sparkRepo.saveMnemonic(mnemonic)
         skipAutoCreate = false
         walletModeRepo.setAutoCreateSkipped(false)
         connectSparkWallet()
+    }
+
+    /** Available only when a local Nostr secret can derive a wallet and no seed exists. */
+    fun canGenerateDefaultSparkWallet(): Boolean {
+        if (keyRepo.getSigningMode() != SigningMode.LOCAL || sparkRepo.hasMnemonic()) return false
+        val keypair = keyRepo.getKeypair() ?: return false
+        keypair.wipe()
+        return true
+    }
+
+    /** Explicit deterministic recovery; never replaces an existing Spark mnemonic. */
+    fun generateDefaultSparkWallet() {
+        if (sparkRepo.hasMnemonic()) {
+            _walletState.value = WalletState.Error("A Spark wallet is already configured; it was left untouched.")
+            return
+        }
+        if (keyRepo.getSigningMode() != SigningMode.LOCAL) {
+            _walletState.value = WalletState.Error("A local Nostr private key is required for default-wallet recovery.")
+            return
+        }
+        val keypair = keyRepo.getKeypair() ?: run {
+            _walletState.value = WalletState.Error("The local Nostr private key is unavailable.")
+            return
+        }
+        try {
+            clearWalletDisplayState()
+            sparkRepo.generateDefaultFromPrivkey(keypair.privkey)
+            skipAutoCreate = false
+            walletModeRepo.setAutoCreateSkipped(false)
+            connectSparkWallet()
+        } catch (e: Exception) {
+            _walletState.value = WalletState.Error(e.message ?: "Could not derive the default Spark wallet.")
+        } finally {
+            keypair.wipe()
+        }
     }
 
     fun updateRestoreMnemonic(value: String) {

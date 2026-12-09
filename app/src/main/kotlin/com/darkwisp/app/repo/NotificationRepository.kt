@@ -898,21 +898,18 @@ class NotificationRepository(
         val cache = spamAuthorCache ?: return
         val repo = eventRepo ?: return
         val notes = repo.getCachedEventsByAuthor(event.pubkey, 1, 10)
-        if (notes.isEmpty()) return
-        if (cache.get(event.pubkey, notes.size) != null) return
-        val inputs = notes.map { e ->
-            com.darkwisp.app.ml.NoteInput(e.content, e.tags, e.created_at)
-        }
-        val score = classifier.score(inputs)
-        if (score != null) cache.put(event.pubkey, score, inputs.size)
+        scoreSpamAuthor(event.pubkey, notes, classifier, cache)
     }
 
     private fun mergeReply(event: NostrEvent, replyTarget: String, replyTargetHint: String?): Boolean {
+        val feedback = eventRepo?.nspamFeedbackRepository
+        val isFalsePositive = feedback?.isFalsePositive(event.id) == true
+        if (!isFalsePositive && feedback?.shouldSuppress(event) == true) return false
         // Score was computed off-lock in warmSpamScore; use the same decision rule as
         // the feed thread and Marketplace comment views.
-        val noteCount = eventRepo?.getCachedEventsByAuthor(event.pubkey, 1, 10)?.size ?: 0
-        val cached = spamAuthorCache?.get(event.pubkey, noteCount)
-        if (shouldHideSpamAuthor(
+        val authorNotes = eventRepo?.getCachedEventsByAuthor(event.pubkey, 1, 10).orEmpty()
+        val cached = spamAuthorCache?.get(event.pubkey, authorNotes)
+        if (!isFalsePositive && shouldHideSpamAuthor(
                 pubkey = event.pubkey,
                 currentUserPubkey = currentPubkeyHex,
                 isFollowing = contactRepo?.isFollowing(event.pubkey) == true,

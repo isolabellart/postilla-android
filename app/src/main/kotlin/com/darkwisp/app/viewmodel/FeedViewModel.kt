@@ -238,6 +238,24 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         it.eventPersistence = eventPersistence
         it.keyRepo = keyRepo
         it.eventBroadcastHandler = { event -> relayPool.broadcastEvent(event) }
+        it.nspamFeedbackRepository = com.darkwisp.app.repo.NSpamFeedbackRepository(app, pubkeyHex)
+        it.nspamReportPublisher = reportPublisher@{ target, reason ->
+            val activeSigner = signer
+            if (activeSigner == null || _anonMode.value != null ||
+                activeSigner.pubkeyHex != getUserPubkey()
+            ) {
+                return@reportPublisher false
+            }
+            val reportEvent = activeSigner.signEvent(
+                kind = com.darkwisp.app.nostr.Nip56Report.KIND_REPORT,
+                content = "",
+                tags = com.darkwisp.app.nostr.Nip56Report.tags(target, reason)
+            )
+            relayPool.ensureWriteRelaysConnected(timeoutMs = 2_000L)
+            relayPool.publishWithConfirmation(reportEvent.id, timeoutMs = 12_000L) {
+                relayPool.sendToWriteRelays(ClientMessage.event(reportEvent))
+            }.confirmed
+        }
     }
     val contactRepo = ContactRepository(app, pubkeyHex).also {
         eventRepo.contactRepo = it
@@ -286,7 +304,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         app, contactRepo, muteRepo, relayListRepo, relayPool, subManager, relayScoreBoard, pubkeyHex, socialGraphDb
     )
     val safetyPrefs = SafetyPreferences(app, pubkeyHex)
-    val spamAuthorCache = com.darkwisp.app.repo.SpamAuthorCache()
+    val spamAuthorCache = com.darkwisp.app.repo.SpamAuthorCache.shared
     @Volatile
     var nspamClassifier: com.darkwisp.app.ml.NSpamClassifier? = null
         private set
@@ -301,13 +319,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         notifRepo.contactRepo = contactRepo
         notifRepo.extendedNetworkRepo = extendedNetworkRepo
         viewModelScope.launch(Dispatchers.Default) {
-            nspamClassifier = try {
-                val weights = com.darkwisp.app.ml.NSpamWeights.loadFromAssets(app)
-                com.darkwisp.app.ml.NSpamClassifier(weights)
-            } catch (e: Exception) {
-                Log.e("FeedVM", "Failed to load nspam weights", e)
-                null
-            }
+            nspamClassifier = com.darkwisp.app.repo.SpamModerationRuntime.loadClassifier(app)
             _nspamClassifierState.value = nspamClassifier
             notifRepo.spamClassifier = nspamClassifier
         }
@@ -554,6 +566,9 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         liveStreamRepo.clear()
     }
     fun reloadForNewAccount() {
+        // Keep local NSpam feedback isolated when the active Nostr account changes.
+        eventRepo.nspamFeedbackRepository =
+            com.darkwisp.app.repo.NSpamFeedbackRepository(getApplication(), getUserPubkey())
         safetyPrefs.reload(getUserPubkey())
         interfacePrefs.reload(getUserPubkey())
         startup.reloadForNewAccount()
@@ -695,6 +710,63 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     fun publishPollVote(pollEventId: String, optionIds: List<String>) = socialActions.publishPollVote(pollEventId, optionIds)
     fun sendZapPollVote(pollEvent: NostrEvent, optionIndex: Int, amountMsats: Long, message: String = "", isAnonymous: Boolean = false) =
         socialActions.sendZapPollVote(pollEvent, optionIndex, amountMsats, message, isAnonymous)
+
+    /**
+     * Send a single contribution to The Living Mark.
+     *
+     * Each invocation carries a unique request ID. There is deliberately no
+     * per-sender, per-account, or per-amount throttle: separately paid zaps
+     * must be allowed to create separate marks.
+     */
+    fun sendLivingMarkZap(
+        recipientPubkey: String,
+        amountMsats: Long,
+        message: String,
+        isAnonymous: Boolean,
+        markRequestId: String,
+        onComplete: (Throwable?) -> Unit
+    ) {
+        val recipientLud16 = eventRepo.getProfileData(recipientPubkey)?.lud16
+        if (recipientLud16.isNullOrBlank()) {
+            onComplete(IllegalStateException("The creator has no Lightning address"))
+            return
+        }
+        if (amountMsats <= 0L || markRequestId.isBlank()) {
+            onComplete(IllegalArgumentException("Invalid Living Mark zap request"))
+            return
+        }
+
+        val wallet = activeWalletProvider
+        if (wallet.hasConnection() && !wallet.isConnected.value) wallet.connect()
+
+        viewModelScope.launch {
+            try {
+                val result = zapSender.sendZap(
+                    recipientLud16 = recipientLud16,
+                    recipientPubkey = recipientPubkey,
+                    eventId = null,
+                    amountMsats = amountMsats,
+                    message = message,
+                    isAnonymous = isAnonymous,
+                    isPrivate = false,
+                    extraTags = listOf(
+                        listOf("postilla_living_mark", "v1"),
+                        listOf("postilla_living_mark_id", markRequestId)
+                    ),
+                    extraRelayHints = relayListRepo.getReadRelays(recipientPubkey).orEmpty()
+                )
+                result.fold(
+                    onSuccess = { onComplete(null) },
+                    onFailure = { onComplete(it) }
+                )
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                onComplete(error)
+                throw error
+            } catch (error: Exception) {
+                onComplete(error)
+            }
+        }
+    }
 
     /** Publish a NIP-38 user status (kind 30315). Empty string clears the status. */
     fun publishUserStatus(status: String) {

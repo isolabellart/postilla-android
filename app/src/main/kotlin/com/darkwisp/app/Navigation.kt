@@ -74,8 +74,11 @@ import com.darkwisp.app.ui.component.ZapDialog
 import com.darkwisp.app.ui.component.pendingEmojiReactCallback
 import com.darkwisp.app.ui.component.AuthApprovalDialog
 import com.darkwisp.app.ui.screen.BlossomServersScreen
+import com.darkwisp.app.ui.screen.MediaCenterScreen
+import com.darkwisp.app.ui.screen.LivingMarkScreen
 import com.darkwisp.app.ui.screen.AuthScreen
 import com.darkwisp.app.ui.screen.SplashScreen
+import com.darkwisp.app.ui.screen.SwipeTutorialScreen
 import com.darkwisp.app.ui.screen.ComposeScreen
 import com.darkwisp.app.ui.screen.ContactPickerScreen
 import com.darkwisp.app.ui.screen.DmConversationScreen
@@ -183,6 +186,8 @@ object Routes {
     const val COMMUNITIES = "communities"
     const val NOTIFICATIONS = "notifications"
     const val BLOSSOM_SERVERS = "blossom_servers"
+    const val MEDIA_CENTER = "media_center"
+    const val LIVING_MARK = "living_mark"
     const val WALLET = "wallet"
     const val SAFETY = "safety"
     const val SEARCH = "search"
@@ -682,7 +687,7 @@ fun WispNavHost(
     }
 
     val nonAppRoutes = setOf(Routes.SPLASH, Routes.AUTH, Routes.LOADING, Routes.ONBOARDING_PROFILE, Routes.ONBOARDING_SUGGESTIONS, Routes.ONBOARDING_TOPICS, Routes.ONBOARDING_FIRST_POST, Routes.EXISTING_USER_ONBOARDING)
-    val hideBottomBarRoutes = nonAppRoutes + Routes.WALLET + Routes.DM_CONVERSATION + Routes.DM_CONVERSATION_GROUP + Routes.CONTACT_PICKER + Routes.GROUP_ROOM + Routes.GROUP_DETAIL + Routes.LIVE_STREAM + Routes.THREAD
+    val hideBottomBarRoutes = nonAppRoutes + Routes.LIVING_MARK + Routes.WALLET + Routes.DM_CONVERSATION + Routes.DM_CONVERSATION_GROUP + Routes.CONTACT_PICKER + Routes.GROUP_ROOM + Routes.GROUP_DETAIL + Routes.LIVE_STREAM + Routes.THREAD
     val socialGraphDiscoveryState by feedViewModel.extendedNetworkRepo.discoveryState.collectAsState()
     val socialGraphComputing = currentRoute == Routes.SOCIAL_GRAPH && (
         socialGraphDiscoveryState is com.darkwisp.app.repo.DiscoveryState.FetchingFollowLists ||
@@ -746,7 +751,10 @@ fun WispNavHost(
     DisposableEffect(Unit) {
         onDispose { notifBlipSound.release() }
     }
-    LaunchedEffect(Unit) { HapticHelper.init(context) }
+    LaunchedEffect(Unit) {
+        HapticHelper.init(context)
+        HapticHelper.setEnabled(feedViewModel.interfacePrefs.isHapticFeedbackEnabled())
+    }
     val currentNotifSoundEnabled by rememberUpdatedState(notifSoundEnabled)
     LaunchedEffect(Unit) {
         notificationsViewModel.notifReceived.collect { kind ->
@@ -991,6 +999,15 @@ fun WispNavHost(
             AuthScreen(
                 viewModel = authViewModel,
                 showSignUp = false,
+                onCancel = if (authViewModel.isAddingAccount) {
+                    {
+                        val previous = authViewModel.previousAccountPubkey
+                        authViewModel.isAddingAccount = false
+                        authViewModel.previousAccountPubkey = null
+                        if (anonMode != null) feedViewModel.exitAnonMode()
+                        if (previous != null) onSwitchAccount(previous) else navController.popBackStack()
+                    }
+                } else null,
                 onAuthenticated = { isNewAccount ->
                     val wasAddingAccount = authViewModel.isAddingAccount
                     authViewModel.isAddingAccount = false
@@ -1066,6 +1083,10 @@ fun WispNavHost(
             )
         }
 
+        composable("swipe_tutorial") {
+            SwipeTutorialScreen(onBack = { navController.popBackStack() })
+        }
+
         composable(Routes.EXISTING_USER_ONBOARDING) {
             ExistingUserOnboardingScreen(
                 feedViewModel = feedViewModel,
@@ -1078,6 +1099,12 @@ fun WispNavHost(
         }
 
         composable(Routes.FEED) {
+            LaunchedEffect(loadingComplete) {
+                if (loadingComplete && !feedViewModel.interfacePrefs.isSwipeTutorialShown()) {
+                    feedViewModel.interfacePrefs.setSwipeTutorialShown(true)
+                    navController.navigate("swipe_tutorial") { launchSingleTop = true }
+                }
+            }
             val storyShareDmViewModel: DmConversationViewModel = viewModel()
             FeedScreen(
                 viewModel = feedViewModel,
@@ -1956,6 +1983,31 @@ fun WispNavHost(
             )
         }
 
+        composable(Routes.MEDIA_CENTER) {
+            LaunchedEffect(Unit) { blossomServersViewModel.refreshServers() }
+            MediaCenterScreen(
+                viewModel = blossomServersViewModel,
+                relayPool = feedViewModel.relayPool,
+                onBack = { navController.popBackStack() },
+                signer = activeSigner,
+                onPublishInNote = { mediaUrl ->
+                    replyTarget = null
+                    quoteTarget = null
+                    composeViewModel.clear()
+                    composeViewModel.appendContent(mediaUrl)
+                    navController.navigate(Routes.COMPOSE)
+                }
+            )
+        }
+
+        composable(Routes.LIVING_MARK) {
+            LivingMarkScreen(
+                feedViewModel = feedViewModel,
+                onBack = { navController.popBackStack() },
+                onGoToWallet = { navController.navigate(Routes.WALLET) }
+            )
+        }
+
         composable(Routes.WALLET) {
             WalletScreen(
                 viewModel = walletViewModel,
@@ -2383,7 +2435,7 @@ fun WispNavHost(
                 viewModel = dmListViewModel,
                 eventRepo = feedViewModel.eventRepo,
                 userPubkey = feedViewModel.getUserPubkey(),
-                onBack = null,
+                onBack = { navController.popBackStack() },
                 onConversation = { convo ->
                     if (convo.isGroup) {
                         navController.navigate("dm/group/${convo.conversationKey.replace(",", "~")}")
@@ -4129,6 +4181,8 @@ fun WispNavHost(
                 onNotifications = { navController.navigate(Routes.NOTIFICATION_SETTINGS) },
                 onRelays = { navController.navigate(Routes.RELAYS) },
                 onMediaServers = { navController.navigate(Routes.BLOSSOM_SERVERS) },
+                onMediaCenter = { navController.navigate(Routes.MEDIA_CENTER) },
+                onLivingMark = { navController.navigate(Routes.LIVING_MARK) },
                 onKeys = { navController.navigate(Routes.KEYS) },
                 onSafety = { navController.navigate(Routes.SAFETY) },
                 onPow = { navController.navigate(Routes.POW_SETTINGS) },
@@ -4180,7 +4234,8 @@ fun WispNavHost(
                 onChanged = onInterfaceChanged,
                 isDarkTheme = isDarkTheme,
                 onToggleTheme = onToggleTheme,
-                onLegacyDmChanged = { feedViewModel.refreshDmsAndNotifications() }
+                onLegacyDmChanged = { feedViewModel.refreshDmsAndNotifications() },
+                onReplaySwipeTutorial = { navController.navigate("swipe_tutorial") }
             )
         }
 

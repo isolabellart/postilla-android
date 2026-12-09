@@ -37,6 +37,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -64,6 +65,7 @@ import com.darkwisp.app.repo.ExchangeRateRepository
 import com.darkwisp.app.repo.FiatPreferences
 import com.darkwisp.app.repo.InterfacePreferences
 import com.darkwisp.app.repo.PostillaUpdateManager
+import com.darkwisp.app.ui.component.HapticHelper
 import com.darkwisp.app.ui.component.PostillaBrandMark
 import com.darkwisp.app.repo.LocaleRepository
 import com.darkwisp.app.ui.theme.wispSwitchColors
@@ -89,12 +91,14 @@ fun InterfaceScreen(
     onChanged: () -> Unit,
     isDarkTheme: Boolean,
     onToggleTheme: () -> Unit,
-    onLegacyDmChanged: (Boolean) -> Unit = {}
+    onLegacyDmChanged: (Boolean) -> Unit = {},
+    onReplaySwipeTutorial: () -> Unit = {}
 ) {
     var isLargeText by remember { mutableStateOf(interfacePrefs.isLargeText()) }
     var newNotesHidden by remember { mutableStateOf(interfacePrefs.isNewNotesButtonHidden()) }
     var clientTagEnabled by remember { mutableStateOf(interfacePrefs.isClientTagEnabled()) }
     var autoLoadMedia by remember { mutableStateOf(interfacePrefs.isAutoLoadMedia()) }
+    var allowCellularAutoLoad by remember { mutableStateOf(interfacePrefs.isCellularMediaAutoLoadEnabled()) }
     var videoAutoPlay by remember { mutableStateOf(interfacePrefs.isVideoAutoPlay()) }
     var mediaLayout by remember { mutableStateOf(interfacePrefs.getMediaLayoutStyle()) }
     var storiesHidden by remember { mutableStateOf(interfacePrefs.isStoriesHidden()) }
@@ -107,6 +111,7 @@ fun InterfaceScreen(
     var languagesExpanded by remember { mutableStateOf(false) }
     var drawerOnRight by remember { mutableStateOf(interfacePrefs.isDrawerOnRight()) }
     var legacyDmEnabled by remember { mutableStateOf(interfacePrefs.isLegacyDmEnabled()) }
+    var hapticFeedbackEnabled by remember { mutableStateOf(interfacePrefs.isHapticFeedbackEnabled()) }
     val updateContext = LocalContext.current
     val updateCheckScope = rememberCoroutineScope()
     var updateCheckInProgress by remember { mutableStateOf(false) }
@@ -300,6 +305,58 @@ fun InterfaceScreen(
 
             Spacer(Modifier.height(24.dp))
 
+            Text(
+                stringResource(R.string.settings_haptic_feedback),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(Modifier.height(4.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        stringResource(R.string.settings_haptic_feedback_description),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = hapticFeedbackEnabled,
+                    onCheckedChange = {
+                        hapticFeedbackEnabled = it
+                        interfacePrefs.setHapticFeedbackEnabled(it)
+                        HapticHelper.setEnabled(it)
+                        onChanged()
+                    },
+                    colors = wispSwitchColors()
+                )
+            }
+
+            Spacer(Modifier.height(24.dp))
+
+            Text(
+                stringResource(R.string.settings_swipe_tutorial),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                stringResource(R.string.settings_swipe_tutorial_description),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = onReplaySwipeTutorial,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(stringResource(R.string.settings_replay_tutorial))
+            }
+
+            Spacer(Modifier.height(24.dp))
+
             // Text Size section
             Text(
                 text = stringResource(R.string.settings_text_size),
@@ -388,6 +445,29 @@ fun InterfaceScreen(
                     onCheckedChange = {
                         autoLoadMedia = it
                         interfacePrefs.setAutoLoadMedia(it)
+                        onChanged()
+                    },
+                    colors = wispSwitchColors()
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(stringResource(R.string.settings_auto_load_cellular_media), style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        stringResource(R.string.settings_auto_load_cellular_media_description),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = allowCellularAutoLoad,
+                    onCheckedChange = {
+                        allowCellularAutoLoad = it
+                        interfacePrefs.setCellularMediaAutoLoadEnabled(it)
                         onChanged()
                     },
                     colors = wispSwitchColors()

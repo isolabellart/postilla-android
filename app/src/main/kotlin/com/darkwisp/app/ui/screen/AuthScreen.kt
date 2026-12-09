@@ -22,8 +22,10 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -32,6 +34,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -39,6 +42,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,6 +64,10 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.foundation.shape.RoundedCornerShape
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.pow
@@ -68,6 +76,8 @@ import kotlin.math.sin
 import androidx.compose.ui.res.stringResource
 import com.darkwisp.app.R
 import com.darkwisp.app.nostr.RemoteSignerBridge
+import com.darkwisp.app.nostr.Nip49
+import com.darkwisp.app.ui.component.QrScanner
 import com.darkwisp.app.nostr.toHex
 import com.darkwisp.app.ui.component.NsecPasteGuard
 import com.darkwisp.app.ui.component.TorCornerButton
@@ -78,12 +88,18 @@ fun AuthScreen(
     viewModel: AuthViewModel,
     showSignUp: Boolean = true,
     onAuthenticated: (isNewAccount: Boolean) -> Unit,
-    onToggleTor: (Boolean) -> Unit = {}
+    onToggleTor: (Boolean) -> Unit = {},
+    onCancel: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val nsecInput by viewModel.nsecInput.collectAsState()
     val error by viewModel.error.collectAsState()
     var nsecVisible by remember { mutableStateOf(false) }
+    var showQrScanner by remember { mutableStateOf(false) }
+    var showNcryptsecPassword by remember { mutableStateOf(false) }
+    var ncryptsecPassword by remember { mutableStateOf("") }
+    var decryptingNcryptsec by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     val signerAvailable = remember { RemoteSignerBridge.isSignerAvailable(context) }
 
     // Track when signer login completes so we can navigate after the composable
@@ -124,6 +140,17 @@ fun AuthScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
+        if (onCancel != null) {
+            IconButton(
+                onClick = onCancel,
+                modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().padding(8.dp)
+            ) {
+                Icon(
+                    Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = stringResource(R.string.cd_back)
+                )
+            }
+        }
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -170,7 +197,7 @@ fun AuthScreen(
             OutlinedTextField(
                 value = nsecInput,
                 onValueChange = { viewModel.updateNsecInput(it) },
-                label = { Text(stringResource(R.string.auth_nsec_or_npub)) },
+                label = { Text(stringResource(R.string.auth_nsec_npub_ncryptsec)) },
                 singleLine = true,
                 visualTransformation = if (nsecVisible) VisualTransformation.None else PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
@@ -189,7 +216,10 @@ fun AuthScreen(
     
             OutlinedButton(
                 onClick = {
-                    if (viewModel.logIn()) {
+                    val input = nsecInput.trim().removePrefix("nostr:")
+                    if (Nip49.isNcryptsec(input)) {
+                        showNcryptsecPassword = true
+                    } else if (viewModel.logIn()) {
                         // npub/hex logins are watch-only; say so explicitly. A
                         // pasted hex private key is indistinguishable from a
                         // pubkey and would otherwise silently lack posting.
@@ -208,6 +238,14 @@ fun AuthScreen(
                 Text(stringResource(R.string.auth_log_in))
             }
     
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = { showQrScanner = true },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(stringResource(R.string.auth_scan_qr))
+            }
+
             if (signerAvailable) {
                 Spacer(Modifier.height(24.dp))
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline)
@@ -234,6 +272,117 @@ fun AuthScreen(
                 )
             }
         }
+        if (showNcryptsecPassword) {
+            AlertDialog(
+                onDismissRequest = {
+                    if (!decryptingNcryptsec) {
+                        showNcryptsecPassword = false
+                        ncryptsecPassword = ""
+                    }
+                },
+                title = { Text(stringResource(R.string.auth_unlock_ncryptsec)) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = ncryptsecPassword,
+                            onValueChange = { ncryptsecPassword = it },
+                            label = { Text(stringResource(R.string.auth_ncryptsec_password)) },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        error?.let {
+                            Text(
+                                text = it,
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        enabled = ncryptsecPassword.isNotEmpty() && !decryptingNcryptsec,
+                        onClick = {
+                            val encrypted = nsecInput.trim().removePrefix("nostr:")
+                            decryptingNcryptsec = true
+                            scope.launch {
+                                val ok = viewModel.loginWithNcryptsec(encrypted, ncryptsecPassword)
+                                decryptingNcryptsec = false
+                                if (ok) {
+                                    showNcryptsecPassword = false
+                                    ncryptsecPassword = ""
+                                    onAuthenticated(false)
+                                }
+                            }
+                        }
+                    ) {
+                        Text(if (decryptingNcryptsec) stringResource(R.string.auth_decrypting) else stringResource(R.string.auth_unlock))
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        enabled = !decryptingNcryptsec,
+                        onClick = {
+                            showNcryptsecPassword = false
+                            ncryptsecPassword = ""
+                        }
+                    ) { Text(stringResource(R.string.btn_cancel)) }
+                }
+            )
+        }
+
+        if (showQrScanner) {
+            Dialog(
+                onDismissRequest = { showQrScanner = false },
+                properties = DialogProperties(usePlatformDefaultWidth = false)
+            ) {
+                androidx.compose.material3.Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier.fillMaxWidth().padding(20.dp)
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(stringResource(R.string.auth_scan_qr), style = MaterialTheme.typography.titleMedium)
+                            TextButton(onClick = { showQrScanner = false }) {
+                                Text(stringResource(R.string.btn_cancel))
+                            }
+                        }
+                        QrScanner(
+                            onResult = { raw ->
+                                val scanned = raw.trim().removePrefix("nostr:")
+                                showQrScanner = false
+                                when {
+                                    Nip49.isNcryptsec(scanned) -> {
+                                        viewModel.updateNsecInput(scanned)
+                                        nsecVisible = false
+                                        showNcryptsecPassword = true
+                                    }
+                                    scanned.startsWith("nsec1", ignoreCase = true) -> {
+                                        viewModel.updateNsecInput(scanned)
+                                        if (viewModel.logIn()) onAuthenticated(false)
+                                    }
+                                    else -> Toast.makeText(
+                                        context,
+                                        context.getString(R.string.auth_qr_unsupported),
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                }
+                            },
+                            promptText = stringResource(R.string.auth_scan_key_hint),
+                            modifier = Modifier.fillMaxWidth().height(400.dp)
+                        )
+                    }
+                }
+            }
+        }
+
         TorCornerButton(
             onToggle = onToggleTor,
             modifier = Modifier

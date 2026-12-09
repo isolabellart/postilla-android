@@ -94,6 +94,20 @@ object Nip47 {
         return NwcEncryption.NIP04
     }
 
+    /**
+     * Resolve the public Lightning address associated with a restored NWC connection.
+     * The address embedded in the connection URI is authoritative; profile metadata
+     * from the account that published the backup is the next fallback, followed by
+     * the wallet service profile. Blank values are ignored.
+     */
+    fun resolveLightningAddress(
+        connectionAddress: String?,
+        backupAccountAddress: String?,
+        walletServiceAddress: String?
+    ): String? = sequenceOf(connectionAddress, backupAccountAddress, walletServiceAddress)
+        .mapNotNull { it?.trim()?.takeIf(String::isNotEmpty) }
+        .firstOrNull()
+
     fun parseConnectionString(uri: String): NwcConnection? {
         return try {
             val normalized = encodeRelayParam(

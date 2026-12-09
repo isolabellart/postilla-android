@@ -119,7 +119,9 @@ fun StoryViewerDialog(
     onToggleKeep: (storyId: String, keep: Boolean?) -> Unit,
     onDismiss: () -> Unit,
     initialStoryId: String? = null,
-    onShareStory: ((NostrEvent) -> Unit)? = null
+    onShareStory: ((NostrEvent) -> Unit)? = null,
+    zapInProgress: Set<String> = emptySet(),
+    zapAnimatingIds: Set<String> = emptySet()
 ) {
     if (groups.isEmpty()) {
         onDismiss()
@@ -612,20 +614,37 @@ fun StoryViewerDialog(
                                 }
                             }
                             if (!isOwn && onZap != null) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = com.darkwisp.app.ui.theme.PostillaPalette.Orange.copy(alpha = 0.85f),
-                                    modifier = Modifier
-                                        .size(38.dp)
-                                        .clickable { onZap(story.event) }
+                                val zapPending = story.id in zapInProgress
+                                val zapConfirmed = story.id in zapAnimatingIds
+                                Box(
+                                    modifier = Modifier.size(44.dp),
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            Icons.Outlined.ElectricBolt,
-                                            contentDescription = stringResource(R.string.story_zap),
-                                            tint = Color.Black,
-                                            modifier = Modifier.size(18.dp)
+                                    if (zapPending) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.fillMaxSize(),
+                                            color = com.darkwisp.app.ui.theme.PostillaPalette.Orange,
+                                            trackColor = Color.White.copy(alpha = 0.22f),
+                                            strokeWidth = 2.5.dp
                                         )
+                                    }
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = com.darkwisp.app.ui.theme.PostillaPalette.Orange.copy(
+                                            alpha = if (zapConfirmed) 1f else 0.85f
+                                        ),
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .clickable(enabled = !zapPending) { onZap(story.event) }
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                Icons.Outlined.ElectricBolt,
+                                                contentDescription = stringResource(R.string.story_zap),
+                                                tint = if (zapConfirmed) Color.White else Color.Black,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }

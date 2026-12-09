@@ -118,6 +118,12 @@ class EventRepository(val profileRepo: ProfileRepository? = null, val muteRepo: 
     fun isPrivate(eventId: String): Boolean = eventId in privateEventIds
 
     /** The active account's RelayPool is injected here to keep UI cards independent of relay ownership. */
+    /** Private account-local NSpam feedback store, injected by FeedViewModel. */
+    var nspamFeedbackRepository: NSpamFeedbackRepository? = null
+
+    /** Explicitly opted-in NIP-56 reporter; returns true only after relay OK confirmation. */
+    @Volatile var nspamReportPublisher: (suspend (NostrEvent, NSpamFeedbackReason) -> Boolean)? = null
+
     @Volatile var eventBroadcastHandler: (suspend (NostrEvent) -> EventBroadcastReport)? = null
     val isBroadcastAvailable: Boolean get() = eventBroadcastHandler != null
 
@@ -446,6 +452,9 @@ class EventRepository(val profileRepo: ProfileRepository? = null, val muteRepo: 
     private fun isVisible(event: NostrEvent): Boolean {
         if (muteRepo?.isBlocked(event.pubkey) == true) return false
         if (deletedEventsRepo?.isEventDeleted(event) == true) return false
+        if ((event.kind == 1 || event.kind == Nip22.KIND_COMMENT) &&
+            nspamFeedbackRepository?.shouldSuppress(event) == true
+        ) return false
         return true
     }
 
@@ -676,6 +685,9 @@ class EventRepository(val profileRepo: ProfileRepository? = null, val muteRepo: 
         if (muteRepo?.isBlocked(event.pubkey) == true) return false
         if (muteRepo?.isEventMuted(event) == true) return false
         if (deletedEventsRepo?.isEventDeleted(event) == true) return false
+        if ((event.kind == 1 || event.kind == Nip22.KIND_COMMENT) &&
+            nspamFeedbackRepository?.shouldSuppress(event) == true
+        ) return false
         if (event.kind == 1 || event.kind == Nip22.KIND_COMMENT) {
             val threadRoot = Nip22.getRootScopeId(event)
                 ?: Nip10.getRootId(event)
@@ -713,6 +725,9 @@ class EventRepository(val profileRepo: ProfileRepository? = null, val muteRepo: 
             return  // atomic dedup across all relay threads
         }
         if (event.created_at > System.currentTimeMillis() / 1000 + 30) return  // reject future-dated notes (30s grace for clock skew)
+        if ((event.kind == 1 || event.kind == Nip22.KIND_COMMENT) &&
+            nspamFeedbackRepository?.shouldSuppress(event) == true
+        ) return
         if (muteRepo?.isBlocked(event.pubkey) == true) return
         if ((event.kind == 1 || event.kind == Nip22.KIND_COMMENT || event.kind == 30023 || Nip99.isMarketplaceKind(event.kind) || event.kind == 20 || event.kind == 21 || event.kind == 22 || Nip71.isAddressableVideoKind(event.kind) || event.kind == Nip69.KIND_ZAP_POLL) && muteRepo?.isEventMuted(event) == true) return
         if (event.kind == 1 || event.kind == Nip22.KIND_COMMENT) {
@@ -2402,6 +2417,40 @@ class EventRepository(val profileRepo: ProfileRepository? = null, val muteRepo: 
         }
         rebuildFilteredFeed()
         android.util.Log.d("RLC", "[EventRepo] rebuildFeedFromCache: $inserted events re-inserted from cache (since=$sinceTimestamp)")
+    }
+
+    /**
+     * Remove already displayed notes/comments that match private NSpam feedback.
+     * Event cache and ObjectBox are preserved; correcting a false positive restores
+     * the note when it is fetched again without adding an author-wide exception.
+     */
+    fun purgeNSpamFeedback() {
+        val feedback = nspamFeedbackRepository ?: return
+        fun shouldRemove(event: NostrEvent): Boolean =
+            (event.kind == 1 || event.kind == Nip22.KIND_COMMENT) &&
+                feedback.shouldSuppress(event)
+
+        synchronized(feedList) {
+            val removedIds = feedList.filter(::shouldRemove).map { it.id }.toSet()
+            if (removedIds.isNotEmpty()) {
+                feedList.removeAll { it.id in removedIds }
+                feedIds.removeAll(removedIds)
+                filteredFeed.removeAll { it.id in removedIds }
+                filteredFeedIds.removeAll(removedIds)
+            }
+            _feed.value = ArrayList(filteredFeed)
+        }
+        synchronized(relayFeedList) {
+            relayFeedList.removeAll(::shouldRemove)
+            relayFeedIds.retainAll(relayFeedList.mapTo(HashSet()) { it.id })
+            _relayFeed.value = ArrayList(relayFeedList)
+        }
+        synchronized(replyFeedList) {
+            replyFeedList.removeAll(::shouldRemove)
+            replyFeedIds.retainAll(replyFeedList.mapTo(HashSet()) { it.id })
+            _replyFeed.value = ArrayList(replyFeedList)
+        }
+        republishAvailability()
     }
 
     fun purgeThread(rootEventId: String) {

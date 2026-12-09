@@ -3,6 +3,8 @@ package com.darkwisp.app.ui.screen
 import com.darkwisp.app.ui.component.PostillaSettingsTitle
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -11,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -19,7 +22,11 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DragHandle
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -27,6 +34,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -35,10 +45,14 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
@@ -51,7 +65,18 @@ import com.darkwisp.app.nostr.Blossom
 import com.darkwisp.app.relay.RelayPool
 import com.darkwisp.app.ui.component.NsecPasteGuard
 import com.darkwisp.app.viewmodel.BlossomServersViewModel
+import coil3.compose.AsyncImage
 import kotlin.math.roundToInt
+
+private fun formatBlossomMediaSize(sizeBytes: Long): String = when {
+    sizeBytes >= 1024L * 1024L -> String.format("%.1f MB", sizeBytes / (1024.0 * 1024.0))
+    sizeBytes >= 1024L -> String.format("%.0f KB", sizeBytes / 1024.0)
+    else -> "$sizeBytes B"
+}
+
+private fun formatBlossomMediaDate(uploadedAtMillis: Long): String =
+    java.text.SimpleDateFormat("dd MMM yyyy", java.util.Locale.getDefault())
+        .format(java.util.Date(uploadedAtMillis))
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -65,11 +90,42 @@ fun BlossomServersScreen(
     val newServerUrl by viewModel.newServerUrl.collectAsState()
     val error by viewModel.error.collectAsState()
     val published by viewModel.published.collectAsState()
+    val pendingMirrors by viewModel.pendingMirrors.collectAsState()
+    val retryingMirrors by viewModel.retryingMirrors.collectAsState()
+    val uploadedMedia by viewModel.uploadedMedia.collectAsState()
+    val automaticMirroringEnabled by viewModel.automaticMirroringEnabled.collectAsState()
+    val mirroringMediaHash by viewModel.mirroringMediaHash.collectAsState()
+    val deletingMediaHashes by viewModel.deletingMediaHashes.collectAsState()
 
+    var selectedMediaHashes by remember { mutableStateOf(setOf<String>()) }
+    var visibleMediaLimit by remember { mutableIntStateOf(40) }
+    var confirmDeleteMedia by remember { mutableStateOf(false) }
+    var mediaCenterExpanded by remember { mutableStateOf(false) }
     var draggedIndex by remember { mutableIntStateOf(-1) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
     var itemHeightPx by remember { mutableFloatStateOf(0f) }
     val density = LocalDensity.current
+
+    if (confirmDeleteMedia) {
+        AlertDialog(
+            onDismissRequest = { confirmDeleteMedia = false },
+            title = { Text(stringResource(R.string.blossom_media_delete_confirm_title)) },
+            text = { Text(stringResource(R.string.blossom_media_delete_confirm_message, selectedMediaHashes.size)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    val selected = uploadedMedia.filter { it.sha256Hex in selectedMediaHashes }
+                    confirmDeleteMedia = false
+                    selectedMediaHashes = emptySet()
+                    viewModel.deleteUploadedMedia(selected, signer)
+                }) { Text(stringResource(R.string.btn_delete)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDeleteMedia = false }) {
+                    Text(stringResource(R.string.btn_cancel))
+                }
+            }
+        )
+    }
 
     Scaffold(
         contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
@@ -95,6 +151,9 @@ fun BlossomServersScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(bottom = 112.dp)
         ) {
+            Spacer(Modifier.height(16.dp))
+
+
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()

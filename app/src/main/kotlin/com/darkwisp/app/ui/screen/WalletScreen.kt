@@ -188,6 +188,7 @@ import com.darkwisp.app.repo.WalletBalanceDisplayMode
 import com.darkwisp.app.repo.FiatPreferences
 import com.darkwisp.app.repo.WalletMode
 import com.darkwisp.app.repo.WalletTransaction
+import com.darkwisp.app.ui.component.HapticHelper
 import com.darkwisp.app.ui.component.NsecPasteGuard
 import com.darkwisp.app.ui.component.SatsNumpad
 import com.darkwisp.app.ui.util.AmountFormatter
@@ -354,7 +355,8 @@ fun WalletScreen(
                     ) {
                         WalletModeSelectionContent(
                             onSelectNwc = { viewModel.selectNwcMode() },
-                            onSelectSpark = { viewModel.selectSparkMode() }
+                            onSelectSpark = { viewModel.selectSparkMode() },
+                            onBack = onBack
                         )
                     }
                 } else {
@@ -379,6 +381,8 @@ fun WalletScreen(
                                 connectionString = viewModel.connectionString.collectAsState().value,
                                 statusLines = viewModel.statusLines.collectAsState().value,
                                 nwcRestoreState = viewModel.nwcRestoreState.collectAsState().value,
+                                profileRefreshKey = viewModel.profileRefreshKey.collectAsState().value,
+                                profileLookup = { viewModel.getProfileData(it) },
                                 onConnectionStringChange = { viewModel.updateConnectionString(it) },
                                 onConnect = { viewModel.connectNwcWallet() },
                                 onDisconnect = { viewModel.disconnectWallet() },
@@ -390,6 +394,8 @@ fun WalletScreen(
                                 walletState = walletState,
                                 statusLines = viewModel.statusLines.collectAsState().value,
                                 onClose = { viewModel.navigateHome() },
+                                canCreateDefaultWallet = viewModel.canGenerateDefaultSparkWallet(),
+                                onCreateDefaultWallet = { viewModel.generateDefaultSparkWallet() },
                                 onCreateWallet = { viewModel.generateSparkWallet() },
                                 onRestoreFromSeed = { viewModel.navigateTo(WalletPage.SparkRestoreSeed) },
                                 onRestoreFromRelay = {
@@ -475,6 +481,7 @@ fun WalletScreen(
                             profileLookup = remember(profileKey) { { viewModel.getProfileData(it) } },
                             nwcNodeAlias = viewModel.nwcNodeAlias.collectAsState().value,
                             pubkey = viewModel.keyRepo.getPubkeyHex(),
+                            onBack = onBack,
                             modifier = Modifier.padding(padding)
                         )
                     }
@@ -523,6 +530,7 @@ fun WalletScreen(
                             profileLookup = remember(profileKey) { { viewModel.getProfileData(it) } },
                             nwcNodeAlias = viewModel.nwcNodeAlias.collectAsState().value,
                             pubkey = viewModel.keyRepo.getPubkeyHex(),
+                            onBack = onBack,
                             modifier = Modifier.padding(padding)
                         )
                     }
@@ -562,6 +570,7 @@ fun WalletScreen(
                             profileLookup = remember(profileKey) { { viewModel.getProfileData(it) } },
                             nwcNodeAlias = viewModel.nwcNodeAlias.collectAsState().value,
                             pubkey = viewModel.keyRepo.getPubkeyHex(),
+                            onBack = onBack,
                             modifier = Modifier.padding(padding)
                         )
                     }
@@ -596,6 +605,7 @@ fun WalletScreen(
                             profileLookup = remember(profileKey) { { viewModel.getProfileData(it) } },
                             nwcNodeAlias = viewModel.nwcNodeAlias.collectAsState().value,
                             pubkey = viewModel.keyRepo.getPubkeyHex(),
+                            onBack = onBack,
                             modifier = Modifier.padding(padding)
                         )
                     }
@@ -727,6 +737,7 @@ fun WalletScreen(
                             profileLookup = remember(profileKey) { { viewModel.getProfileData(it) } },
                             nwcNodeAlias = viewModel.nwcNodeAlias.collectAsState().value,
                             pubkey = viewModel.keyRepo.getPubkeyHex(),
+                            onBack = onBack,
                             modifier = Modifier.padding(padding)
                         )
                     }
@@ -868,6 +879,8 @@ private fun WalletConnectionContent(
     connectionString: String,
     statusLines: List<String>,
     nwcRestoreState: NwcRestoreState = NwcRestoreState.Idle,
+    profileRefreshKey: Int = 0,
+    profileLookup: (String) -> com.darkwisp.app.nostr.ProfileData? = { null },
     onConnectionStringChange: (String) -> Unit,
     onConnect: () -> Unit,
     onDisconnect: () -> Unit,
@@ -960,53 +973,116 @@ private fun WalletConnectionContent(
     }
 
     if (nwcRestoreState is NwcRestoreState.Found) {
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(10.dp))
         val dateStr = remember(nwcRestoreState.createdAt) {
             val fmt = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM)
             fmt.format(java.util.Date(nwcRestoreState.createdAt * 1000L))
         }
+        val backupProfile = remember(nwcRestoreState.authorPubkey, profileRefreshKey) {
+            profileLookup(nwcRestoreState.authorPubkey)
+        }
+        val walletServiceProfile = remember(nwcRestoreState.walletServicePubkey, profileRefreshKey) {
+            nwcRestoreState.walletServicePubkey?.let(profileLookup)
+        }
+        val shortPubkey = remember(nwcRestoreState.authorPubkey) {
+            "${nwcRestoreState.authorPubkey.take(8)}…${nwcRestoreState.authorPubkey.takeLast(8)}"
+        }
+        val lightningAddress = com.darkwisp.app.nostr.Nip47.resolveLightningAddress(
+            nwcRestoreState.lightningAddress,
+            backupProfile?.lud16,
+            walletServiceProfile?.lud16
+        )
+        val relayLabel = remember(nwcRestoreState.relayUrl) {
+            nwcRestoreState.relayUrl
+                ?.removePrefix("wss://")
+                ?.removePrefix("ws://")
+                ?.substringBefore('/')
+                ?.takeIf { it.isNotBlank() }
+        }
+        val metadataLine = listOfNotNull(relayLabel, dateStr).joinToString(" · ")
+        val accountName = backupProfile?.displayString ?: shortPubkey
         Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = accent.copy(alpha = 0.16f),
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, accent.copy(alpha = 0.7f)),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Column(modifier = Modifier.padding(14.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        Icons.Outlined.CloudDownload,
-                        contentDescription = null,
-                        tint = accent,
-                        modifier = Modifier.size(20.dp)
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            lightningAddress
+                                ?: stringResource(R.string.wallet_nwc_restore_address_unknown),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (metadataLine.isNotBlank()) {
+                            Text(
+                                metadataLine,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Surface(
+                        shape = CircleShape,
+                        color = accent.copy(alpha = 0.16f),
+                        contentColor = accent
+                    ) {
+                        Text(
+                            nwcRestoreState.clientName
+                                ?: stringResource(R.string.wallet_nwc_restore_client_unknown),
+                            modifier = Modifier
+                                .widthIn(max = 112.dp)
+                                .padding(horizontal = 9.dp, vertical = 5.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        stringResource(R.string.wallet_nwc_restore_account) + ": " + accountName,
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Spacer(Modifier.width(8.dp))
-                    Text(
-                        stringResource(R.string.wallet_nwc_restore_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    stringResource(R.string.wallet_nwc_restore_body, dateStr),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(12.dp))
-                Button(
-                    onClick = onRestoreFromBackup,
-                    enabled = !isConnecting,
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = accent,
-                        contentColor = Color.White
-                    )
-                ) {
-                    Text(
-                        stringResource(R.string.wallet_nwc_restore_action),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                    Button(
+                        onClick = onRestoreFromBackup,
+                        enabled = !isConnecting,
+                        modifier = Modifier.height(34.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = accent,
+                            contentColor = Color.White
+                        )
+                    ) {
+                        Text(
+                            stringResource(R.string.wallet_nwc_restore_action),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
             }
         }
@@ -1297,6 +1373,7 @@ private fun WalletConnectionContent(
 @Composable
 private fun WalletHomeContent(
     balanceMsats: Long,
+    onBack: () -> Unit = {},
     walletMode: WalletMode = WalletMode.NWC,
     balanceUnit: BalanceUnit = BalanceUnit.BITCOIN,
     showSettingsAlert: Boolean = false,
@@ -1356,6 +1433,16 @@ private fun WalletHomeContent(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                IconButton(onClick = {
+                    HapticHelper.tap()
+                    onBack()
+                }) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = stringResource(R.string.cd_back),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 Column(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -3647,13 +3734,22 @@ private fun TxDetailRow(
 @Composable
 private fun WalletModeSelectionContent(
     onSelectNwc: () -> Unit,
-    onSelectSpark: () -> Unit
+    onSelectSpark: () -> Unit,
+    onBack: () -> Unit
 ) {
     val accent = WispThemeColors.zapColor
 
     // Use a Column with weighted spacers so logo+copy sit upper-middle
     // and the two mode rows are bottom-anchored — mirrors the iOS layout.
     Column(modifier = Modifier.fillMaxSize()) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
+            IconButton(onClick = {
+                HapticHelper.tap()
+                onBack()
+            }) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.cd_back))
+            }
+        }
         Spacer(Modifier.weight(1f))
 
         // Logo + title + subtitle
@@ -3916,6 +4012,8 @@ private fun SparkSetupContent(
     walletState: WalletState,
     statusLines: List<String>,
     onClose: () -> Unit,
+    canCreateDefaultWallet: Boolean,
+    onCreateDefaultWallet: () -> Unit,
     onCreateWallet: () -> Unit,
     onRestoreFromSeed: () -> Unit,
     onRestoreFromRelay: () -> Unit
@@ -4019,6 +4117,15 @@ private fun SparkSetupContent(
             exit = shrinkVertically() + fadeOut()
         ) {
             Column {
+                if (canCreateDefaultWallet) {
+                    SparkOptionRow(
+                        icon = Icons.Outlined.VpnKey,
+                        title = stringResource(R.string.wallet_default_from_nostr_title),
+                        subtitle = stringResource(R.string.wallet_default_from_nostr_subtitle),
+                        onClick = onCreateDefaultWallet
+                    )
+                    Spacer(Modifier.height(12.dp))
+                }
                 SparkOptionRow(
                     icon = Icons.Outlined.Add,
                     title = stringResource(R.string.wallet_create_title),

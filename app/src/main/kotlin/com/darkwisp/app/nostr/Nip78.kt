@@ -165,6 +165,13 @@ object Nip78 {
         }
     }
 
+    /** Read the optional NIP-89 client tag without decrypting the backup payload. */
+    fun extractNwcBackupClient(event: NostrEvent): String? =
+        event.tags.firstOrNull { it.size >= 2 && it[0] == "client" }
+            ?.get(1)
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+
     /** Filter to fetch the user's NWC backup (single addressable event). */
     fun nwcBackupFilter(pubkeyHex: String): Filter = Filter(
         kinds = listOf(KIND),

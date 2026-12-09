@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,10 +18,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -28,6 +34,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import com.darkwisp.app.repo.EventRepository
 
 /**
  * Inline carousel for posts containing two or more media items. Mirrors the
@@ -51,7 +58,9 @@ internal sealed interface CarouselItem {
 @Composable
 internal fun MediaCarousel(
     items: List<CarouselItem>,
-    onOpenPager: (startIndex: Int) -> Unit,
+    onOpenPager: (startIndex: Int, resolvedMeta: MediaMeta) -> Unit,
+    eventRepo: EventRepository? = null,
+    authorPubkey: String? = null,
     modifier: Modifier = Modifier
 ) {
     if (items.isEmpty()) return
@@ -75,7 +84,9 @@ internal fun MediaCarousel(
         ) { page ->
             CarouselTile(
                 item = items[page],
-                onTap = { onOpenPager(page) }
+                eventRepo = eventRepo,
+                authorPubkey = authorPubkey,
+                onTap = { resolvedMeta -> onOpenPager(page, resolvedMeta) }
             )
         }
 
@@ -98,75 +109,115 @@ internal fun MediaCarousel(
 @Composable
 private fun CarouselTile(
     item: CarouselItem,
+    eventRepo: EventRepository?,
+    authorPubkey: String?,
+    onTap: (MediaMeta) -> Unit
+) {
+    BlossomMediaAvailabilityGate(
+        meta = item.meta,
+        eventRepo = eventRepo,
+        authorPubkey = authorPubkey
+    ) { resolvedMeta ->
+        val resolvedItem = when (item) {
+            is CarouselItem.Image -> item.copy(meta = resolvedMeta)
+            is CarouselItem.Video -> item.copy(meta = resolvedMeta)
+            is CarouselItem.Unknown -> item.copy(meta = resolvedMeta)
+        }
+        CarouselTileContent(
+            item = resolvedItem,
+            onTap = { onTap(resolvedMeta) }
+        )
+    }
+}
+
+@Composable
+private fun CarouselTileContent(
+    item: CarouselItem,
     onTap: () -> Unit
 ) {
     val meta = item.meta
+    val autoLoad = LocalMediaSettings.current.autoLoadMedia
+    var loaded by remember(meta.url, autoLoad) { mutableStateOf(autoLoad) }
     val placeholder = rememberMediaPlaceholderPainter(meta.thumbhash, meta.blurhash, meta.dimension)
-    val tileShape = RoundedCornerShape(12.dp)
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .aspectRatio(4f / 5f)
-            .clip(tileShape)
+            .clip(RoundedCornerShape(12.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant)
-            .clickable { onTap() },
+            .clickable { if (loaded) onTap() else loaded = true },
         contentAlignment = Alignment.Center
     ) {
-        when (item) {
-            is CarouselItem.Image, is CarouselItem.Unknown -> {
-                AsyncImage(
-                    model = meta.url,
-                    contentDescription = meta.alt,
-                    contentScale = ContentScale.Crop,
-                    placeholder = placeholder,
-                    error = placeholder,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
-            is CarouselItem.Video -> {
-                if (meta.image != null) {
-                    // Uploader-provided preview frame (NIP-92 imeta "image")
+        if (loaded) {
+            when (item) {
+                is CarouselItem.Image, is CarouselItem.Unknown -> {
                     AsyncImage(
-                        model = meta.image,
+                        model = meta.url,
                         contentDescription = meta.alt,
                         contentScale = ContentScale.Crop,
                         placeholder = placeholder,
                         error = placeholder,
                         modifier = Modifier.fillMaxSize()
                     )
-                } else if (placeholder != null) {
-                    Image(
-                        painter = placeholder,
-                        contentDescription = meta.alt,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
                 }
-                Box(
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.55f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.PlayArrow,
-                        contentDescription = "Play video",
-                        tint = Color.White,
-                        modifier = Modifier.size(32.dp)
-                    )
+                is CarouselItem.Video -> {
+                    val poster = meta.image?.takeIf(String::isNotBlank)
+                    if (poster != null) {
+                        AsyncImage(
+                            model = poster,
+                            contentDescription = meta.alt,
+                            contentScale = ContentScale.Crop,
+                            placeholder = placeholder,
+                            error = placeholder,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else if (placeholder != null) {
+                        Image(
+                            painter = placeholder,
+                            contentDescription = meta.alt,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                    Box(
+                        modifier = Modifier.size(56.dp).clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.55f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.PlayArrow,
+                            contentDescription = "Play video",
+                            tint = Color.White,
+                            modifier = Modifier.size(32.dp)
+                        )
+                    }
                 }
             }
+        } else {
+            if (placeholder != null) {
+                Image(
+                    painter = placeholder,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(
+                    imageVector = if (item is CarouselItem.Video) Icons.Filled.PlayArrow else Icons.Filled.Image,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(34.dp)
+                )
+                Text("Tap to load", color = Color.White, style = MaterialTheme.typography.labelMedium)
+            }
         }
-        // Sibling of the tile tap target, never nested inside it, so a screen
-        // reader gets two clean focus stops.
+
         if (!meta.alt.isNullOrBlank() && item !is CarouselItem.Video) {
             AltBadgeWithSheet(
                 alt = meta.alt,
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(8.dp)
+                modifier = Modifier.align(Alignment.BottomStart).padding(8.dp)
             )
         }
     }

@@ -145,7 +145,8 @@ data class MediaSettings(
     val autoLoadMedia: Boolean = true,
     val videoAutoPlay: Boolean = true,
     val mediaLayoutStyle: com.darkwisp.app.repo.InterfacePreferences.MediaLayoutStyle =
-        com.darkwisp.app.repo.InterfacePreferences.MediaLayoutStyle.GALLERY
+        com.darkwisp.app.repo.InterfacePreferences.MediaLayoutStyle.GALLERY,
+    val allowCellularAutoLoad: Boolean = false
 )
 
 val LocalMediaSettings = compositionLocalOf { MediaSettings() }
@@ -750,9 +751,15 @@ fun RichContent(
             }
         }
     }
-    val openPagerFor: (String) -> Unit = { url ->
-        val idx = allMediaItems.indexOfFirst { it.url == url }
-        if (idx >= 0) fullScreenPager = allMediaItems to idx
+    fun openPagerFor(originalUrl: String, resolvedUrl: String = originalUrl) {
+        val idx = allMediaItems.indexOfFirst { it.url == originalUrl }
+        if (idx < 0) return
+        val resolvedItems = allMediaItems.toMutableList()
+        resolvedItems[idx] = when (val item = resolvedItems[idx]) {
+            is MediaPagerItem.Image -> item.copy(url = resolvedUrl)
+            is MediaPagerItem.Video -> item.copy(url = resolvedUrl, posterModel = resolvedUrl)
+        }
+        fullScreenPager = resolvedItems to idx
     }
 
     fullScreenPager?.let { (mediaItems, idx) ->
@@ -849,13 +856,13 @@ fun RichContent(
                 val carouselItems = group as List<CarouselItem>
                 MediaCarousel(
                     items = carouselItems,
-                    onOpenPager = { localIdx ->
-                        // Translate the carousel-local index into the
-                        // post-wide media index so the pager opens on the
-                        // right page even if the post has other media
-                        // segments outside this carousel run.
-                        val tappedUrl = carouselItems[localIdx].meta.url
-                        openPagerFor(tappedUrl)
+                    eventRepo = eventRepo,
+                    authorPubkey = authorPubkey,
+                    onOpenPager = { localIdx, resolvedMeta ->
+                        // Translate the carousel-local index into the post-wide
+                        // media index and retain the mirror that actually served it.
+                        val originalUrl = carouselItems[localIdx].meta.url
+                        openPagerFor(originalUrl, resolvedMeta.url)
                     }
                 )
                 continue
@@ -1043,34 +1050,42 @@ fun RichContent(
                         }
                     }
                     is ContentSegment.ImageSegment -> {
-                        ImageWithContextMenu(
-                            meta = segment.meta,
-                            onFullScreen = { openPagerFor(segment.meta.url) }
-                        )
+                        BlossomMediaAvailabilityGate(segment.meta, eventRepo, authorPubkey) { resolvedMeta ->
+                            ImageWithContextMenu(
+                                meta = resolvedMeta,
+                                onFullScreen = { openPagerFor(segment.meta.url, resolvedMeta.url) }
+                            )
+                        }
                     }
                     is ContentSegment.VideoSegment -> {
-                        InlineVideoPlayerWithFullscreen(
-                            meta = segment.meta,
-                            onFullScreen = { positionMs ->
-                                FullScreenVideoState.enter(segment.meta.url, positionMs)
-                            }
-                        )
+                        BlossomMediaAvailabilityGate(segment.meta, eventRepo, authorPubkey) { resolvedMeta ->
+                            InlineVideoPlayerWithFullscreen(
+                                meta = resolvedMeta,
+                                onFullScreen = { positionMs ->
+                                    FullScreenVideoState.enter(resolvedMeta.url, positionMs)
+                                }
+                            )
+                        }
                     }
                     is ContentSegment.AudioSegment -> {
-                        InlineAudioPlayer(
-                            meta = segment.meta,
-                            authorPubkey = authorPubkey,
-                            eventRepo = eventRepo
-                        )
+                        BlossomMediaAvailabilityGate(segment.meta, eventRepo, authorPubkey) { resolvedMeta ->
+                            InlineAudioPlayer(
+                                meta = resolvedMeta,
+                                authorPubkey = authorPubkey,
+                                eventRepo = eventRepo
+                            )
+                        }
                     }
                     is ContentSegment.UnknownMediaSegment -> {
-                        UnknownMediaContent(
-                            meta = segment.meta,
-                            onFullScreenImage = { openPagerFor(segment.meta.url) },
-                            onFullScreenVideo = { positionMs ->
-                                FullScreenVideoState.enter(segment.meta.url, positionMs)
-                            }
-                        )
+                        BlossomMediaAvailabilityGate(segment.meta, eventRepo, authorPubkey) { resolvedMeta ->
+                            UnknownMediaContent(
+                                meta = resolvedMeta,
+                                onFullScreenImage = { openPagerFor(segment.meta.url, resolvedMeta.url) },
+                                onFullScreenVideo = { positionMs ->
+                                    FullScreenVideoState.enter(resolvedMeta.url, positionMs)
+                                }
+                            )
+                        }
                     }
                     is ContentSegment.LinkSegment -> {
                         LinkPreview(url = segment.url)
@@ -2567,7 +2582,7 @@ private fun InlineAudioPlayer(
     val url = meta.url
     val context = LocalContext.current
     val autoLoad = LocalMediaSettings.current.autoLoadMedia
-    var loaded by remember { mutableStateOf(autoLoad) }
+    var loaded by remember(autoLoad, url) { mutableStateOf(autoLoad) }
 
     val globalState by remember(url) {
         AudioPlayerController.state.forAudioItem(url)
@@ -2686,7 +2701,7 @@ private fun formatAudioTime(ms: Long): String {
 private fun ImageWithContextMenu(meta: MediaMeta, onFullScreen: () -> Unit) {
     val url = meta.url
     val autoLoad = LocalMediaSettings.current.autoLoadMedia
-    var loaded by remember { mutableStateOf(autoLoad) }
+    var loaded by remember(autoLoad, url) { mutableStateOf(autoLoad) }
     var showMenu by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
@@ -2790,7 +2805,7 @@ internal fun InlineVideoPlayerWithFullscreen(
     val url = meta.url
     val mediaSettings = LocalMediaSettings.current
     val shouldAutoPlay = mediaSettings.videoAutoPlay && allowAutoPlay
-    var loaded by remember { mutableStateOf(mediaSettings.autoLoadMedia) }
+    var loaded by remember(mediaSettings.autoLoadMedia, url) { mutableStateOf(mediaSettings.autoLoadMedia) }
 
     if (!loaded) {
         val parts = meta.dimension?.split("x")
@@ -2808,7 +2823,7 @@ internal fun InlineVideoPlayerWithFullscreen(
                 Box(Modifier.fillMaxSize()) {
                     val blurPainter = rememberMediaPlaceholderPainter(meta.thumbhash, meta.blurhash, meta.dimension)
                     val poster = meta.image?.takeIf(String::isNotBlank)
-                    if (poster != null) AsyncImage(
+                    if (mediaSettings.autoLoadMedia && poster != null) AsyncImage(
                         model = poster, contentDescription = "Video preview",
                         contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()
                     ) else if (blurPainter != null) Image(
@@ -3170,7 +3185,7 @@ internal fun InlineVideoPlayerWithFullscreen(
 @Composable
 private fun InlineVideoPlayer(url: String, modifier: Modifier = Modifier) {
     val mediaSettings = LocalMediaSettings.current
-    var loaded by remember { mutableStateOf(mediaSettings.autoLoadMedia) }
+    var loaded by remember(mediaSettings.autoLoadMedia, url) { mutableStateOf(mediaSettings.autoLoadMedia) }
 
     if (!loaded) {
         Surface(

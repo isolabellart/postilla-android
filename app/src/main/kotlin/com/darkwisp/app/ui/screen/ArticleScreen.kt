@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -103,6 +104,8 @@ import com.darkwisp.app.ui.component.LaTeXFormula
 import com.darkwisp.app.ui.component.InlineVideoPlayerWithFullscreen
 import com.darkwisp.app.ui.component.FullScreenVideoState
 import com.darkwisp.app.ui.component.MediaMeta
+import com.darkwisp.app.ui.component.parseImetaTags
+import com.darkwisp.app.ui.component.BlossomMediaAvailabilityGate
 import com.darkwisp.app.ui.component.CollapsedRepliesRow
 import com.darkwisp.app.ui.component.threadConnector
 import com.darkwisp.app.ui.component.threadIndentDp
@@ -194,7 +197,8 @@ fun ArticleScreen(
         summaryTranslationState.translatedText.isNotBlank()) summaryTranslationState.translatedText else summary
     val displayContent = if (!showOriginalArticle && bodyTranslationState.status == TranslationStatus.DONE &&
         bodyTranslationState.translatedText.isNotBlank()) bodyTranslationState.translatedText else article?.content.orEmpty()
-    val blocks = remember(displayContent) { parseMarkdownBlocks(displayContent) }
+    val articleMediaMetadata = remember(article) { article?.let { parseImetaTags(it.tags) } ?: emptyMap() }
+    val blocks = remember(displayContent, articleMediaMetadata) { parseMarkdownBlocks(displayContent, articleMediaMetadata) }
     val addressableVideo = article?.takeIf { Nip71.isAddressableVideoKind(it.kind) }
     val clipboardManager = LocalClipboardManager.current
     val context = LocalContext.current
@@ -318,7 +322,8 @@ fun ArticleScreen(
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(padding)
+                            .padding(padding),
+                        contentPadding = PaddingValues(bottom = 112.dp)
                     ) {
                     // Header
                     item(key = "header") {
@@ -594,6 +599,16 @@ fun ArticleScreen(
                             is MdBlock.Heading -> ArticleHeading(block, emojiMap)
                             is MdBlock.Paragraph -> ArticleParagraph(block, emojiMap)
                             is MdBlock.Image -> ArticleImage(block)
+                            is MdBlock.Video -> BlossomMediaAvailabilityGate(
+                                meta = block.meta,
+                                eventRepo = eventRepo,
+                                authorPubkey = article?.pubkey
+                            ) { resolvedMeta ->
+                                InlineVideoPlayerWithFullscreen(
+                                    meta = resolvedMeta,
+                                    onFullScreen = { positionMs -> FullScreenVideoState.enter(resolvedMeta.url, positionMs) }
+                                )
+                            }
                             is MdBlock.CodeBlock -> ArticleCodeBlock(block)
                             is MdBlock.BlockQuote -> ArticleBlockQuote(block, emojiMap)
                             is MdBlock.NostrEmbed -> ArticleNostrEmbed(
@@ -763,7 +778,6 @@ fun ArticleScreen(
                         }
                     }
 
-                    item(key = "footer") { Spacer(Modifier.height(32.dp)) }
                     }
                 }
             }
@@ -1122,6 +1136,7 @@ private sealed interface MdBlock {
     data class Heading(val level: Int, val text: String) : MdBlock
     data class Paragraph(val text: String) : MdBlock
     data class Image(val url: String, val alt: String?) : MdBlock
+    data class Video(val meta: MediaMeta) : MdBlock
     data class CodeBlock(val code: String, val language: String?) : MdBlock
     data class BlockQuote(val text: String) : MdBlock
     data class ListItem(val ordered: Boolean, val number: Int?, val text: String) : MdBlock
@@ -1147,12 +1162,13 @@ private fun shortenNostrEntity(entity: String): String {
     }
 }
 
-private fun parseMarkdownBlocks(content: String): List<MdBlock> =
-    parseArticleMarkdown(content).map { block ->
+private fun parseMarkdownBlocks(content: String, mediaMetadata: Map<String, MediaMeta> = emptyMap()): List<MdBlock> =
+    parseArticleMarkdown(content, mediaMetadata).map { block ->
         when (block) {
             is ArticleMarkdownBlock.Heading -> MdBlock.Heading(block.level, block.text)
             is ArticleMarkdownBlock.Paragraph -> MdBlock.Paragraph(block.text)
             is ArticleMarkdownBlock.Image -> MdBlock.Image(block.url, block.alt)
+            is ArticleMarkdownBlock.Video -> MdBlock.Video(block.meta)
             is ArticleMarkdownBlock.Code -> MdBlock.CodeBlock(block.text, block.language)
             is ArticleMarkdownBlock.Quote -> MdBlock.BlockQuote(block.text)
             is ArticleMarkdownBlock.ListItem -> MdBlock.ListItem(block.ordered, block.number, block.text)

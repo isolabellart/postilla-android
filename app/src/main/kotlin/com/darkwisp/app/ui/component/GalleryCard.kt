@@ -449,6 +449,11 @@ fun GalleryCard(
                     expanded = menuExpanded,
                     onDismissRequest = { menuExpanded = false }
                 ) {
+                    NSpamFeedbackMenuAction(
+                        event = event,
+                        eventRepo = eventRepo,
+                        onDismiss = { menuExpanded = false }
+                    )
                     if (!isOwnEvent) {
                         DropdownMenuItem(
                             text = { Text(if (isFollowingAuthor) stringResource(R.string.btn_unfollow) else stringResource(R.string.btn_follow)) },
