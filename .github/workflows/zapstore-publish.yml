@@ -256,6 +256,102 @@ jobs:
           cd "$RUNNER_TEMP/zsp"
           go run ./.ci-bunker-check
 
+      - name: Diagnose Bunker relay WebSocket reachability (read-only)
+        if: always() && steps.preflight.outputs.should_publish == 'true'
+        continue-on-error: true
+        shell: bash
+        env:
+          SIGN_WITH: ${{ secrets.ZAPSTORE_SIGN_WITH }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/relay-check"
+          cd "$RUNNER_TEMP/relay-check"
+          go mod init postilla-zapstore-relay-check
+          go get github.com/gorilla/websocket@v1.5.3
+
+          cat > main.go <<'GO'
+          package main
+
+          import (
+            "context"
+            "fmt"
+            "net"
+            "net/url"
+            "os"
+            "strings"
+            "time"
+
+            "github.com/gorilla/websocket"
+          )
+
+          func main() {
+            raw := os.Getenv("SIGN_WITH")
+            u, err := url.Parse(raw)
+            if err != nil || u.Scheme != "bunker" {
+              fmt.Fprintln(os.Stderr, "Invalid Bunker URI; relay check cannot continue.")
+              os.Exit(2)
+            }
+
+            relays := u.Query()["relay"]
+            if len(relays) == 0 {
+              fmt.Fprintln(os.Stderr, "No relay= endpoint found in the Bunker URI.")
+              os.Exit(2)
+            }
+
+            seen := map[string]bool{}
+            failures := 0
+            for i, rawRelay := range relays {
+              endpoint, err := url.Parse(rawRelay)
+              if err != nil || (endpoint.Scheme != "wss" && endpoint.Scheme != "ws") || endpoint.Hostname() == "" {
+                fmt.Printf("Relay %d: invalid or unsupported endpoint; skipped.\n", i+1)
+                failures++
+                continue
+              }
+
+              safeHost := endpoint.Hostname()
+              if endpoint.Port() != "" {
+                safeHost = net.JoinHostPort(endpoint.Hostname(), endpoint.Port())
+              }
+              if seen[rawRelay] {
+                fmt.Printf("Relay %d (%s): duplicate endpoint; skipped.\n", i+1, safeHost)
+                continue
+              }
+              seen[rawRelay] = true
+
+              ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+              dialer := websocket.Dialer{HandshakeTimeout: 10 * time.Second, Proxy: websocket.ProxyFromEnvironment}
+              conn, response, dialErr := dialer.DialContext(ctx, rawRelay, nil)
+              cancel()
+
+              if dialErr != nil {
+                if response != nil {
+                  fmt.Printf("Relay %d (%s): WebSocket handshake failed (HTTP %d): %s\n", i+1, safeHost, response.StatusCode, concise(dialErr.Error()))
+                } else {
+                  fmt.Printf("Relay %d (%s): connection failed: %s\n", i+1, safeHost, concise(dialErr.Error()))
+                }
+                failures++
+                continue
+              }
+              _ = conn.Close()
+              fmt.Printf("Relay %d (%s): WebSocket handshake successful.\n", i+1, safeHost)
+            }
+
+            if failures > 0 {
+              fmt.Printf("Result: %d relay endpoint(s) failed validation or connection.\n", failures)
+              os.Exit(1)
+            }
+            fmt.Println("Result: all unique relay endpoints accepted a WebSocket connection.")
+            fmt.Println("This checks network/WebSocket reachability only, not NIP-46 authorization or signing.")
+          }
+
+          func concise(s string) string {
+            s = strings.ReplaceAll(s, "\n", " ")
+            if len(s) > 180 { return s[:180] + "…" }
+            return s
+          }
+          GO
+
+          go run .
       - name: Publish the exact release to Zapstore
         if: steps.preflight.outputs.should_publish == 'true'
         shell: bash
