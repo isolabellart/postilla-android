@@ -132,7 +132,10 @@ object Nip57 {
         val taggedLnurl = zapRequest.tags.firstOrNull { it.size >= 2 && it[0] == "lnurl" }?.get(1)
         if (!taggedRecipient.equals(recipientPubkey, ignoreCase = true)) return false
         if (taggedAmount != amountMsats.toString() || taggedLnurl != recipientLud16) return false
-        if (lnurlPubkey.isNullOrBlank() || !lnurlPubkey.equals(recipientPubkey, ignoreCase = true)) return false
+        // NIP-57's nostrPubkey identifies the LNURL service that signs the
+        // eventual zap receipt; it is not the zap recipient's pubkey.
+        // Require a well-formed x-only pubkey, but do not compare it to "p".
+        if (lnurlPubkey == null || !lnurlPubkey.matches(Regex("(?i)^[0-9a-f]{64}$"))) return false
         return true
     }
 
