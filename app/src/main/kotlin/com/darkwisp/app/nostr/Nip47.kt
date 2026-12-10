@@ -115,6 +115,7 @@ object Nip47 {
                 uri.trim().replace("nostr+walletconnect://", "nwc://")
             )
             val parsed = URI(normalized)
+            if (!parsed.scheme.equals("nwc", ignoreCase = true)) return null
             val pubkeyHex = parsed.host ?: return null
             val params = parseQueryParams(parsed.rawQuery ?: return null)
             val relayUrl = params["relay"] ?: return null

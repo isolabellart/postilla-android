@@ -121,7 +121,7 @@ object Nip57 {
         lnurlPubkey: String?,
         nowSeconds: Long = System.currentTimeMillis() / 1000
     ): Boolean {
-        if (decoded.isExpired(nowSeconds) || decoded.paymentHash.isNullOrBlank()) return false
+        if (amountMsats <= 0 || decoded.isExpired(nowSeconds) || decoded.paymentHash.isNullOrBlank()) return false
         if (decoded.amountMsats != amountMsats) return false
         val expectedDescriptionHash = MessageDigest.getInstance("SHA-256")
             .digest(zapRequest.toJson().toByteArray(Charsets.UTF_8)).toHex()
@@ -145,7 +145,7 @@ object Nip57 {
                 val url = "https://$domain/.well-known/lnurlp/$user"
                 val request = Request.Builder().url(url).build()
                 val response = httpClient.newCall(request).execute()
-                if (!response.isSuccessful) return@withContext null
+                if (!response.isSuccessful || !response.request.url.isHttps) return@withContext null
                 val body = response.body?.string() ?: return@withContext null
                 val obj = json.parseToJsonElement(body).jsonObject
                 val allowsNostr = obj["allowsNostr"]?.jsonPrimitive?.boolean ?: false

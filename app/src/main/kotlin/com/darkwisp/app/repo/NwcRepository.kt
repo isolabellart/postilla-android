@@ -349,8 +349,8 @@ class NwcRepository(private val context: Context, private val relayPool: RelayPo
             ?: return Result.failure(IllegalArgumentException("Invalid Lightning invoice"))
         val paymentHash = decoded.paymentHash
             ?: return Result.failure(IllegalArgumentException("Invoice has no payment hash"))
-        if (decoded.amountMsats == null || decoded.isExpired()) {
-            return Result.failure(IllegalArgumentException("Invoice amount is missing or invoice has expired"))
+        if (decoded.isExpired()) {
+            return Result.failure(IllegalArgumentException("Lightning invoice has expired"))
         }
         // Payments can take minutes to settle — don't use the default 10s timeout.
         // A timeout here does NOT mean the payment failed; the wallet may still complete it.

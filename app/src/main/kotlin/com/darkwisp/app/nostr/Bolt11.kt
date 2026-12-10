@@ -168,6 +168,8 @@ object Bolt11 {
                 result.add(((acc shr bits) and 0xFF).toByte())
             }
         }
+        // Reject excess or non-zero padding bits; a 32-byte field must decode canonically.
+        if (bits >= 5 || (bits > 0 && ((acc shl (8 - bits)) and 0xFF) != 0)) return null
         return result.toByteArray()
     }
 }
