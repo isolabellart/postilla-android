@@ -52,17 +52,17 @@ class Nip57ZapInvoiceValidationTest {
         val f = fixture()
         assertTrue(
             Nip57.validateZapInvoice(
-                f.decoded, 125_000L, f.request, f.recipient, f.lud16, f.recipient,
+                f.decoded, 125_000L, f.request, f.recipient, f.lud16, "ef".repeat(32),
                 nowSeconds = 2_000
             )
         )
     }
 
     @Test
-    fun rejectsWrongAmountRecipientOrMissingLnurlIdentity() {
+    fun rejectsWrongAmountAndMalformedOrMissingLnurlServiceIdentity() {
         val f = fixture()
-        assertFalse(Nip57.validateZapInvoice(f.decoded, 126_000L, f.request, f.recipient, f.lud16, f.recipient, 2_000))
-        assertFalse(Nip57.validateZapInvoice(f.decoded, 125_000L, f.request, f.recipient, f.lud16, "ef".repeat(32), 2_000))
+        assertFalse(Nip57.validateZapInvoice(f.decoded, 126_000L, f.request, f.recipient, f.lud16, "ef".repeat(32), 2_000))
+        assertFalse(Nip57.validateZapInvoice(f.decoded, 125_000L, f.request, f.recipient, f.lud16, "not-a-pubkey", 2_000))
         assertFalse(Nip57.validateZapInvoice(f.decoded, 125_000L, f.request, f.recipient, f.lud16, null, 2_000))
     }
 
@@ -72,19 +72,19 @@ class Nip57ZapInvoiceValidationTest {
         assertFalse(
             Nip57.validateZapInvoice(
                 f.decoded.copy(descriptionHash = "ef".repeat(32)),
-                125_000L, f.request, f.recipient, f.lud16, f.recipient, 2_000
+                125_000L, f.request, f.recipient, f.lud16, "ef".repeat(32), 2_000
             )
         )
         assertFalse(
             Nip57.validateZapInvoice(
                 f.decoded.copy(timestamp = 0, expiry = 1),
-                125_000L, f.request, f.recipient, f.lud16, f.recipient, 2_000
+                125_000L, f.request, f.recipient, f.lud16, "ef".repeat(32), 2_000
             )
         )
         assertFalse(
             Nip57.validateZapInvoice(
                 f.decoded, 125_000L, f.request.copy(content = "tampered"),
-                f.recipient, f.lud16, f.recipient, 2_000
+                f.recipient, f.lud16, "ef".repeat(32), 2_000
             )
         )
     }
