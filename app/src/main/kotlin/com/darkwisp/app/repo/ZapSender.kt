@@ -200,10 +200,24 @@ class ZapSender(
         val bolt11 = Nip57.fetchInvoice(payInfo.callback, amountMsats, zapRequest, httpClient())
             ?: return Result.failure(Exception("Could not get invoice from lightning provider"))
 
-        // 4. Record zap recipient for transaction history display
+        // 4. Fail closed unless the invoice is cryptographically bound to this
+        // exact signed Zap request, amount and recipient identity.
+        if (!Nip57.validateZapInvoice(
+                invoice = bolt11,
+                amountMsats = amountMsats,
+                zapRequest = zapRequest,
+                recipientPubkey = recipientPubkey,
+                recipientLud16 = recipientLud16,
+                lnurlPubkey = payInfo.nostrPubkey
+            )
+        ) {
+            return Result.failure(SecurityException("Lightning invoice does not match the Zap request"))
+        }
+
+        // 5. Record zap recipient for transaction history display
         recordZap(bolt11, recipientPubkey)
 
-        // 5. Pay via wallet
+        // 6. Pay via wallet
         val payResult = getWalletProvider().payInvoice(bolt11)
         return payResult.map { }
     }

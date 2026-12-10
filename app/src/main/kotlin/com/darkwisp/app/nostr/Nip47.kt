@@ -12,6 +12,7 @@ import kotlinx.serialization.json.put
 import java.net.URI
 import java.net.URLDecoder
 import java.net.URLEncoder
+import java.security.MessageDigest
 
 object Nip47 {
     private val json = Json { ignoreUnknownKeys = true }
@@ -114,14 +115,21 @@ object Nip47 {
                 uri.trim().replace("nostr+walletconnect://", "nwc://")
             )
             val parsed = URI(normalized)
+            if (!parsed.scheme.equals("nwc", ignoreCase = true)) return null
             val pubkeyHex = parsed.host ?: return null
             val params = parseQueryParams(parsed.rawQuery ?: return null)
             val relayUrl = params["relay"] ?: return null
+            val relayUri = URI(relayUrl)
+            if (!relayUri.scheme.equals("wss", ignoreCase = true) || relayUri.host.isNullOrBlank() ||
+                relayUri.userInfo != null || relayUri.fragment != null) return null
             val secretHex = params["secret"] ?: return null
+            val walletPubkey = pubkeyHex.hexToByteArray()
+            val clientSecret = secretHex.hexToByteArray()
+            if (walletPubkey.size != 32 || clientSecret.size != 32) return null
             NwcConnection(
-                walletServicePubkey = pubkeyHex.hexToByteArray(),
-                relayUrl = relayUrl,
-                clientSecret = secretHex.hexToByteArray(),
+                walletServicePubkey = walletPubkey,
+                relayUrl = relayUri.toASCIIString(),
+                clientSecret = clientSecret,
                 lud16 = params["lud16"]
             )
         } catch (_: Exception) {
@@ -227,7 +235,41 @@ object Nip47 {
         )
     }
 
-    fun parseResponse(connection: NwcConnection, event: NostrEvent): NwcResponse {
+    /** Validate the signed NIP-47 response envelope before decrypting or correlating it. */
+    fun isValidResponseEnvelope(
+        connection: NwcConnection,
+        event: NostrEvent,
+        expectedRequestId: String
+    ): Boolean {
+        val servicePubkey = connection.walletServicePubkey.toHex()
+        val clientPubkey = connection.clientPubkey.toHex()
+        if (event.kind != 23195 || !event.pubkey.equals(servicePubkey, ignoreCase = true)) return false
+        if (!event.verifySignature()) return false
+        if (event.tags.none { it.size >= 2 && it[0] == "p" && it[1].equals(clientPubkey, ignoreCase = true) }) return false
+        if (event.tags.none { it.size >= 2 && it[0] == "e" && it[1].equals(expectedRequestId, ignoreCase = true) }) return false
+        return true
+    }
+
+    /** SHA-256(preimage) must equal the BOLT11 payment hash. */
+    fun isValidPreimageForPaymentHash(preimageHex: String, paymentHashHex: String): Boolean {
+        return runCatching {
+            if (preimageHex.length != 64 || paymentHashHex.length != 64) return false
+            val preimage = preimageHex.hexToByteArray()
+            val paymentHash = paymentHashHex.hexToByteArray()
+            if (preimage.size != 32 || paymentHash.size != 32) return false
+            val actual = MessageDigest.getInstance("SHA-256").digest(preimage)
+            actual.contentEquals(paymentHash)
+        }.getOrDefault(false)
+    }
+
+    fun parseResponse(
+        connection: NwcConnection,
+        event: NostrEvent,
+        expectedRequestId: String
+    ): NwcResponse {
+        require(isValidResponseEnvelope(connection, event, expectedRequestId)) {
+            "Untrusted NWC response envelope"
+        }
         val decrypted = decryptContent(connection, event.content)
 
         val obj = json.parseToJsonElement(decrypted).jsonObject

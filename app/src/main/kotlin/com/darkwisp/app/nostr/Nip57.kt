@@ -9,6 +9,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.net.URI
 import java.net.URLEncoder
 import java.security.MessageDigest
 
@@ -90,6 +91,54 @@ object Nip57 {
         val nostrPubkey: String?
     )
 
+    /** Reject callback URLs that could downgrade transport or embed credentials. */
+    fun isSecureCallbackUrl(callback: String): Boolean = runCatching {
+        val uri = URI(callback)
+        uri.scheme.equals("https", ignoreCase = true) &&
+            !uri.host.isNullOrBlank() && uri.userInfo == null && uri.fragment == null
+    }.getOrDefault(false)
+
+    /** Bind a returned BOLT11 invoice to the exact signed NIP-57 request. */
+    fun validateZapInvoice(
+        invoice: String,
+        amountMsats: Long,
+        zapRequest: NostrEvent,
+        recipientPubkey: String,
+        recipientLud16: String,
+        lnurlPubkey: String?,
+        nowSeconds: Long = System.currentTimeMillis() / 1000
+    ): Boolean {
+        val decoded = Bolt11.decode(invoice) ?: return false
+        return validateZapInvoice(decoded, amountMsats, zapRequest, recipientPubkey, recipientLud16, lnurlPubkey, nowSeconds)
+    }
+
+    fun validateZapInvoice(
+        decoded: Bolt11.DecodedInvoice,
+        amountMsats: Long,
+        zapRequest: NostrEvent,
+        recipientPubkey: String,
+        recipientLud16: String,
+        lnurlPubkey: String?,
+        nowSeconds: Long = System.currentTimeMillis() / 1000
+    ): Boolean {
+        if (amountMsats <= 0 || decoded.isExpired(nowSeconds) || decoded.paymentHash.isNullOrBlank()) return false
+        if (decoded.amountMsats != amountMsats) return false
+        val expectedDescriptionHash = MessageDigest.getInstance("SHA-256")
+            .digest(zapRequest.toJson().toByteArray(Charsets.UTF_8)).toHex()
+        if (!decoded.descriptionHash.equals(expectedDescriptionHash, ignoreCase = true)) return false
+        if (zapRequest.kind != 9734 || !zapRequest.verifySignature()) return false
+        val taggedRecipient = zapRequest.tags.firstOrNull { it.size >= 2 && it[0] == "p" }?.get(1)
+        val taggedAmount = zapRequest.tags.firstOrNull { it.size >= 2 && it[0] == "amount" }?.get(1)
+        val taggedLnurl = zapRequest.tags.firstOrNull { it.size >= 2 && it[0] == "lnurl" }?.get(1)
+        if (!taggedRecipient.equals(recipientPubkey, ignoreCase = true)) return false
+        if (taggedAmount != amountMsats.toString() || taggedLnurl != recipientLud16) return false
+        // NIP-57's nostrPubkey identifies the LNURL service that signs the
+        // eventual zap receipt; it is not the zap recipient's pubkey.
+        // Require a well-formed x-only pubkey, but do not compare it to "p".
+        if (lnurlPubkey == null || !lnurlPubkey.matches(Regex("(?i)^[0-9a-f]{64}$"))) return false
+        return true
+    }
+
     suspend fun resolveLud16(lud16: String, httpClient: OkHttpClient): LnurlPayInfo? {
         return withContext(Dispatchers.IO) {
             try {
@@ -99,12 +148,14 @@ object Nip57 {
                 val url = "https://$domain/.well-known/lnurlp/$user"
                 val request = Request.Builder().url(url).build()
                 val response = httpClient.newCall(request).execute()
-                if (!response.isSuccessful) return@withContext null
+                if (!response.isSuccessful || !response.request.url.isHttps) return@withContext null
                 val body = response.body?.string() ?: return@withContext null
                 val obj = json.parseToJsonElement(body).jsonObject
                 val allowsNostr = obj["allowsNostr"]?.jsonPrimitive?.boolean ?: false
+                val callback = obj["callback"]?.jsonPrimitive?.content ?: return@withContext null
+                if (!isSecureCallbackUrl(callback)) return@withContext null
                 LnurlPayInfo(
-                    callback = obj["callback"]?.jsonPrimitive?.content ?: return@withContext null,
+                    callback = callback,
                     minSendable = obj["minSendable"]?.jsonPrimitive?.long ?: 1000,
                     maxSendable = obj["maxSendable"]?.jsonPrimitive?.long ?: 100_000_000_000,
                     allowsNostr = allowsNostr,
@@ -313,9 +364,10 @@ object Nip57 {
             try {
                 val separator = if (callbackUrl.contains("?")) "&" else "?"
                 val url = "${callbackUrl}${separator}amount=$amountMsats"
+                if (!isSecureCallbackUrl(callbackUrl)) return@withContext null
                 val request = Request.Builder().url(url).build()
                 val response = httpClient.newCall(request).execute()
-                if (!response.isSuccessful) return@withContext null
+                if (!response.isSuccessful || !response.request.url.isHttps) return@withContext null
                 val body = response.body?.string() ?: return@withContext null
                 val obj = json.parseToJsonElement(body).jsonObject
                 obj["pr"]?.jsonPrimitive?.content
@@ -337,9 +389,10 @@ object Nip57 {
                 val encoded = URLEncoder.encode(zapRequestJson, "UTF-8")
                 val separator = if (callbackUrl.contains("?")) "&" else "?"
                 val url = "${callbackUrl}${separator}amount=$amountMsats&nostr=$encoded"
+                if (!isSecureCallbackUrl(callbackUrl)) return@withContext null
                 val request = Request.Builder().url(url).build()
                 val response = httpClient.newCall(request).execute()
-                if (!response.isSuccessful) return@withContext null
+                if (!response.isSuccessful || !response.request.url.isHttps) return@withContext null
                 val body = response.body?.string() ?: return@withContext null
                 val obj = json.parseToJsonElement(body).jsonObject
                 obj["pr"]?.jsonPrimitive?.content
