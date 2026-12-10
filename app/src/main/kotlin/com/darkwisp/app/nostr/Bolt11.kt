@@ -9,16 +9,19 @@ object Bolt11 {
         val paymentHash: String?,
         val description: String?,
         val expiry: Long,
-        val timestamp: Long
+        val timestamp: Long,
+        val amountMsats: Long? = amountSats?.times(1000),
+        val descriptionHash: String? = null
     ) {
-        fun isExpired(): Boolean {
-            val now = System.currentTimeMillis() / 1000
-            return now > timestamp + expiry
+        fun isExpired(nowSeconds: Long = System.currentTimeMillis() / 1000): Boolean {
+            return nowSeconds > timestamp + expiry
         }
     }
 
     fun decode(invoice: String): DecodedInvoice? {
-        val lower = invoice.lowercase().removePrefix("lightning:")
+        val normalized = invoice.removePrefix("lightning:")
+        if (normalized.any { it.isLowerCase() } && normalized.any { it.isUpperCase() }) return null
+        val lower = normalized.lowercase()
         val pos = lower.lastIndexOf('1')
         if (pos < 1) return null
 
@@ -35,6 +38,7 @@ object Bolt11 {
         }
 
         // Remove 6-char bech32 checksum from end
+        if (!verifyChecksum(hrp, data5)) return null
         val dataLen = data5.size - 6
         if (dataLen < 7 + 104) return null
 
@@ -52,6 +56,7 @@ object Bolt11 {
         var offset = 7
         var paymentHash: String? = null
         var description: String? = null
+        var descriptionHash: String? = null
         var expiry = 3600L // default 1 hour
 
         while (offset < sigStart) {
@@ -74,6 +79,11 @@ object Bolt11 {
                         description = String(bytes, Charsets.UTF_8)
                     }
                 }
+                23 -> { // description_hash: 32-byte SHA-256 digest
+                    if (dataLength == 52) {
+                        descriptionHash = convert5to8(data5, offset, dataLength)?.toHex()
+                    }
+                }
                 6 -> { // expiry: variable length integer
                     var exp = 0L
                     for (i in 0 until dataLength) {
@@ -90,7 +100,9 @@ object Bolt11 {
             paymentHash = paymentHash,
             description = description,
             expiry = expiry,
-            timestamp = timestamp
+            timestamp = timestamp,
+            amountMsats = parseHrpAmountMsats(hrp),
+            descriptionHash = descriptionHash
         )
     }
 
@@ -106,6 +118,41 @@ object Bolt11 {
             "" -> amount * 100_000_000
             else -> null
         }
+    }
+
+    private fun parseHrpAmountMsats(hrp: String): Long? {
+        val match = hrpAmountRegex.find(hrp) ?: return null
+        val amount = match.groupValues[1].toLongOrNull() ?: return null
+        val multiplier = match.groupValues[2]
+        return try {
+            when (multiplier) {
+                "m" -> Math.multiplyExact(amount, 100_000_000L)
+                "u" -> Math.multiplyExact(amount, 100_000L)
+                "n" -> Math.multiplyExact(amount, 100L)
+                "p" -> if (amount % 10L == 0L) amount / 10L else null
+                "" -> Math.multiplyExact(amount, 100_000_000_000L)
+                else -> null
+            }
+        } catch (_: ArithmeticException) {
+            null
+        }
+    }
+
+    /** BOLT11 uses the original Bech32 checksum (constant 1), not Bech32m. */
+    private fun verifyChecksum(hrp: String, data: IntArray): Boolean {
+        val expanded = buildList {
+            hrp.forEach { add(it.code shr 5) }
+            add(0)
+            hrp.forEach { add(it.code and 31) }
+        }
+        var checksum = 1
+        for (value in expanded + data.toList()) {
+            val top = checksum ushr 25
+            checksum = ((checksum and 0x1ffffff) shl 5) xor value
+            val generators = intArrayOf(0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3)
+            for (i in 0..4) if (((top ushr i) and 1) != 0) checksum = checksum xor generators[i]
+        }
+        return checksum == 1
     }
 
     /** Convert 5-bit values to 8-bit byte array (bech32 to bytes) */

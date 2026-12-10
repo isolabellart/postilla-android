@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import com.darkwisp.app.nostr.Bolt11
 import com.darkwisp.app.nostr.ClientMessage
 import com.darkwisp.app.nostr.Filter
 import com.darkwisp.app.nostr.Nip47
@@ -191,7 +192,8 @@ class NwcRepository(private val context: Context, private val relayPool: RelayPo
             relay.messages.first { msg ->
                 when (msg) {
                     is RelayMessage.EventMsg -> {
-                        if (msg.subscriptionId == "nwc-info" && msg.event.kind == 13194) {
+                        if (msg.subscriptionId == "nwc-info" && msg.event.kind == 13194 &&
+                            msg.event.pubkey.equals(wsPubkeyHex, ignoreCase = true) && msg.event.verifySignature()) {
                             result = Nip47.parseInfoEncryption(msg.event)
                             true
                         } else false
@@ -213,19 +215,16 @@ class NwcRepository(private val context: Context, private val relayPool: RelayPo
 
     private fun handleResponse(event: com.darkwisp.app.nostr.NostrEvent) {
         val conn = connection ?: return
+        val requestId = event.tags.firstOrNull { it.size >= 2 && it[0] == "e" }?.get(1)
+        if (requestId == null || !pendingRequests.containsKey(requestId)) return
         try {
-            val response = Nip47.parseResponse(conn, event)
-            emitStatus("Response decrypted")
-            // Match by "e" tag pointing to request event id
-            val requestId = event.tags.firstOrNull { it.size >= 2 && it[0] == "e" }?.get(1)
-            if (requestId != null) {
-                pendingRequests.remove(requestId)?.complete(response)
-            } else {
-                Log.w(TAG, "NWC response has no 'e' tag, cannot match to request")
-            }
+            // Authenticate the wallet service and the signed request correlation before decrypting.
+            val response = Nip47.parseResponse(conn, event, requestId)
+            emitStatus("Authenticated NWC response decrypted")
+            pendingRequests.remove(requestId)?.complete(response)
         } catch (e: Exception) {
-            emitStatus("Decrypt failed: ${e.message}")
-            Log.e(TAG, "Failed to parse NWC response: ${e.message}")
+            emitStatus("Rejected untrusted NWC response")
+            Log.w(TAG, "Rejected NWC response: ${e.message}")
         }
     }
 
@@ -346,14 +345,24 @@ class NwcRepository(private val context: Context, private val relayPool: RelayPo
     }
 
     override suspend fun payInvoice(bolt11: String): Result<WalletPayment> {
+        val decoded = Bolt11.decode(bolt11)
+            ?: return Result.failure(IllegalArgumentException("Invalid Lightning invoice"))
+        val paymentHash = decoded.paymentHash
+            ?: return Result.failure(IllegalArgumentException("Invoice has no payment hash"))
+        if (decoded.amountMsats == null || decoded.isExpired()) {
+            return Result.failure(IllegalArgumentException("Invoice amount is missing or invoice has expired"))
+        }
         // Payments can take minutes to settle — don't use the default 10s timeout.
         // A timeout here does NOT mean the payment failed; the wallet may still complete it.
         val result = sendRequest(Nip47.NwcRequest.PayInvoice(bolt11), timeoutMs = 0)
-        // NIP-47 pay_invoice only yields a preimage once the payment settled,
-        // so a response here is genuinely COMPLETED — unlike Spark, which can
-        // return an in-flight payment.
+        // A successful NIP-47 response is trusted only after the preimage proves
+        // possession of the invoice payment secret (SHA-256(preimage) = payment_hash).
         return result.map {
-            WalletPayment((it as Nip47.NwcResponse.PayInvoiceResult).preimage, PaymentSettlement.COMPLETED)
+            val preimage = (it as Nip47.NwcResponse.PayInvoiceResult).preimage
+            if (!Nip47.isValidPreimageForPaymentHash(preimage, paymentHash)) {
+                throw SecurityException("Wallet returned an invalid payment preimage")
+            }
+            WalletPayment(preimage, PaymentSettlement.COMPLETED)
         }
     }
 
