@@ -19,7 +19,8 @@ object Bolt11 {
     }
 
     fun decode(invoice: String): DecodedInvoice? {
-        val normalized = invoice.removePrefix("lightning:")
+        val trimmed = invoice.trim()
+        val normalized = if (trimmed.startsWith("lightning:", ignoreCase = true)) trimmed.substring("lightning:".length) else trimmed
         if (normalized.any { it.isLowerCase() } && normalized.any { it.isUpperCase() }) return null
         val lower = normalized.lowercase()
         val pos = lower.lastIndexOf('1')
