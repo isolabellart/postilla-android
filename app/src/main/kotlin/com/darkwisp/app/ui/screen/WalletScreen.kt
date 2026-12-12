@@ -232,6 +232,7 @@ fun WalletScreen(
 ) {
     val walletState by viewModel.walletState.collectAsState()
     val currentPage by viewModel.currentPage.collectAsState()
+    if (currentPage is WalletPage.SparkRestoreSeed) SecretWindow { viewModel.updateRestoreMnemonic("") }
     var showWithdrawOnchain by remember { mutableStateOf(false) }
 
     if (showWithdrawOnchain) {
@@ -3645,11 +3646,11 @@ private fun TransactionDetailPanel(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         TxDetailRow(
-            "Status",
+            stringResource(R.string.tab_status),
             when (tx.status) {
-                TransactionStatus.PENDING -> "Pending"
-                TransactionStatus.COMPLETED -> "Completed"
-                TransactionStatus.FAILED -> "Failed — not sent"
+                TransactionStatus.PENDING -> stringResource(R.string.wallet_tx_pending)
+                TransactionStatus.COMPLETED -> stringResource(R.string.secure_completed)
+                TransactionStatus.FAILED -> stringResource(R.string.wallet_tx_failed)
             }
         )
         val conversionType = tx.conversionFromAsset?.let { from ->
@@ -4291,20 +4292,23 @@ private fun SparkBackupContent(
     onConfirm: () -> Unit
 ) {
     val words = mnemonic.split(" ")
-    val clipboardManager = LocalClipboardManager.current
-    var copied by remember { mutableStateOf(false) }
-    var revealed by remember { mutableStateOf(false) }
+    var revealed by remember(mnemonic) { mutableStateOf(false) }
+    SecretWindow { revealed = false }
+    val unlock = rememberCredentialCheck(
+        stringResource(R.string.postilla_wallet_reveal_phrase),
+        stringResource(R.string.postilla_wallet_backup_warning)
+    ) { revealed = true }
 
     Spacer(Modifier.height(16.dp))
 
     Text(
-        "Recovery Phrase",
+        stringResource(R.string.postilla_wallet_recovery_phrase),
         style = MaterialTheme.typography.headlineSmall,
         color = MaterialTheme.colorScheme.onSurface
     )
     Spacer(Modifier.height(8.dp))
     Text(
-        "Write down these words in order and store them safely. This is the only way to recover your wallet.",
+        stringResource(R.string.secure_phrase_paper),
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.error
     )
@@ -4350,7 +4354,7 @@ private fun SparkBackupContent(
         Card(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable { revealed = true },
+                .clickable { unlock() },
             colors = CardDefaults.cardColors(
                 containerColor = MaterialTheme.colorScheme.surfaceVariant
             )
@@ -4369,30 +4373,12 @@ private fun SparkBackupContent(
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "Tap to reveal",
+                    stringResource(R.string.wallet_tap_to_reveal),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
-    }
-
-    Spacer(Modifier.height(12.dp))
-
-    OutlinedButton(
-        onClick = {
-            clipboardManager.setText(androidx.compose.ui.text.AnnotatedString(mnemonic))
-            copied = true
-        },
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Icon(
-            if (copied) Icons.Default.Check else Icons.Default.ContentCopy,
-            contentDescription = null,
-            modifier = Modifier.size(18.dp)
-        )
-        Spacer(Modifier.width(8.dp))
-        Text(if (copied) "Copied!" else "Copy to Clipboard")
     }
 
     Spacer(Modifier.height(12.dp))
@@ -4406,10 +4392,11 @@ private fun SparkBackupContent(
     Spacer(Modifier.height(24.dp))
 
     Button(
+        enabled = revealed,
         onClick = onConfirm,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Text("I've Backed This Up")
+        Text(stringResource(R.string.secure_backed_up))
     }
 
     Spacer(Modifier.height(32.dp))

@@ -925,7 +925,8 @@ class EventRepository(val profileRepo: ProfileRepository? = null, val muteRepo: 
                     countedZapIds.get(targetId)
                         ?: mutableSetOf<String>().also { countedZapIds.put(targetId, it) }
                 }
-                synchronized(dedupSet) { if (!dedupSet.add(event.id)) return }
+                val paymentHash = com.darkwisp.app.nostr.ZapReceipts.payment(event) ?: return
+                synchronized(dedupSet) { if (!dedupSet.add(paymentHash)) return }
                 val sats = Nip57.getZapAmountSats(event)
                 if (sats > 0) {
                     // Skip if this is our own zap and we already added it optimistically

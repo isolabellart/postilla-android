@@ -48,7 +48,7 @@ import com.darkwisp.app.R
 import com.darkwisp.app.ui.component.PostillaSettingsTitle
 
 private const val POSTILLA_PRIVACY_URL =
-    "https://github.com/isolabellart/postilla-android/blob/staging/postilla-indexer-migration-20261121/docs/PRIVACY.md"
+    "https://github.com/isolabellart/Postilla/blob/staging/postilla-v2.0.29-security-20261212/docs/PRIVACY.md"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

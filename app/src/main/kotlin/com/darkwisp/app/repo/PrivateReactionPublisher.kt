@@ -63,23 +63,14 @@ object PrivateReactionPublisher {
                 createdAt = rumorCreatedAt
             )
 
-            // Recipient resolution mirrors PrivateReplyPublisher: kind-10050 DM relays
-            // first, NIP-65 read relays as fallback, fetch fresh from indexers as a
-            // last resort. Public write relays are never used — the recipient won't
-            // poll there for kind-1059 wraps and the rumor would be silently lost.
-            val recipientRelays: List<String> = run {
-                val dm = DmRelayLookup.fetch(recipient, relayPool, dmRepo)
-                if (dm.isNotEmpty()) return@run dm
-                relayListRepo.getReadRelays(recipient)?.takeIf { it.isNotEmpty() }?.let { return@run it }
-                PeerRelayListLookup.fetch(recipient, relayPool, relayListRepo)
-                relayListRepo.getReadRelays(recipient)?.takeIf { it.isNotEmpty() } ?: emptyList()
-            }
-            if (recipientRelays.isEmpty()) continue
-
+            val recipientRelays = DmRelayLookup.fetch(recipient, relayPool, dmRepo, relayListRepo = relayListRepo)
+            if (recipientRelays.isEmpty()) return Result(0, null)
             val msg = ClientMessage.event(recipientWrap)
-            for (url in recipientRelays) {
-                if (relayPool.sendToRelayOrEphemeral(url, msg, skipBadCheck = true)) sentCount++
+            val result = relayPool.publishWithConfirmation(recipientWrap.id, timeoutMs = 12_000L) {
+                recipientRelays.count { url -> relayPool.sendToRelayOrEphemeral(url, msg, skipBadCheck = true) }
             }
+            if (!result.confirmed) return Result(0, null)
+            sentCount++
             rumorIdToReturn = rumorIdToReturn ?: recipientWrap.id
         }
 
@@ -99,7 +90,6 @@ object PrivateReactionPublisher {
         )
         val selfMsg = ClientMessage.event(selfWrap)
         if (relayPool.hasDmRelays()) relayPool.sendToDmRelays(selfMsg)
-        else relayPool.sendToWriteRelays(selfMsg)
 
         // Optimistic local insert. The synthesized kind-7 event id matches the
         // rumor id the wrap helpers computed (same pubkey/createdAt/tags/content),

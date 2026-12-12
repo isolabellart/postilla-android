@@ -1,12 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
-    <!--
-      Allow cleartext (ws://) globally. This is safe because:
-      - All network relay validation (isValidUrl) requires wss://
-      - Only local relays (isLocalRelayUrl) accept ws://
-      - Needed because Android's domain-config doesn't match IP addresses
-        (127.0.0.1, 192.168.*, 10.*) which local relays commonly use.
-    -->
+    <!-- LAN WS requires an Android exception for private IPs. HttpClientFactory
+         enforces HTTPS/WSS on remote clients and disables LAN redirects. -->
     <base-config cleartextTrafficPermitted="true">
         <trust-anchors>
             <certificates src="system" />

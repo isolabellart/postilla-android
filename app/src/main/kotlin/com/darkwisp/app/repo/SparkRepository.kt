@@ -886,15 +886,10 @@ class SparkRepository(
                         createdAt = payment.timestamp.toLong(),
                         // Unsettled payments have no settle time yet — stamping
                         // one made a failed payment look like it had landed.
-                        settledAt = if (onchain || payment.status == breez_sdk_spark.PaymentStatus.COMPLETED)
+                        settledAt = if (payment.status == breez_sdk_spark.PaymentStatus.COMPLETED)
                             payment.timestamp.toLong() else null,
-                        // On-chain payments made outside this app instance (another
-                        // wallet on the same seed) aren't tracked by this SDK session,
-                        // so PaymentStatus can stay stuck at PENDING long after the
-                        // underlying transaction is confirmed. Since dark-wisp doesn't
-                        // initiate on-chain send/receive itself, don't trust that flag
-                        // for on-chain rows — the mempool.space link lets users verify.
-                        status = if (onchain) TransactionStatus.COMPLETED else when (payment.status) {
+                        // A transaction ID alone is not evidence of settlement.
+                        status = when (payment.status) {
                             breez_sdk_spark.PaymentStatus.COMPLETED -> TransactionStatus.COMPLETED
                             breez_sdk_spark.PaymentStatus.PENDING -> TransactionStatus.PENDING
                             else -> TransactionStatus.FAILED

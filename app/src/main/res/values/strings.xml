@@ -1895,4 +1895,9 @@
     <string name="wallet_nwc_restore_client">Created with</string>
     <string name="wallet_nwc_restore_client_unknown">App not identified</string>
     <string name="wallet_nwc_restore_address_unknown">Lightning address unavailable</string>
+    <string name="secure_lock_required">Set up a screen lock and authenticate to continue.</string>
+    <string name="secure_phrase_paper">Write these words down in order and keep them safe. Never share them.</string>
+    <string name="secure_backed_up">I saved the words</string>
+    <string name="secure_completed">Completed</string>
+    <string name="secure_month">All months</string>
 </resources>

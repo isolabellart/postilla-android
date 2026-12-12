@@ -50,7 +50,11 @@ object CrashHandler {
                 appendLine("Android: ${Build.VERSION.SDK_INT}")
                 appendLine()
                 appendLine("Stack trace:")
-                appendLine(throwable.stackTraceToString())
+                // Exceptions may contain user data or complete request URLs. Preserve frames only.
+                generateSequence(throwable) { it.cause }.take(8).forEach { error ->
+                    appendLine(error.javaClass.name)
+                    error.stackTrace.take(60).forEach { frame -> appendLine("    at $frame") }
+                }
             }
 
             File(context.filesDir, CRASH_LOG_FILE).writeText(log)

@@ -38,11 +38,14 @@ object DiagnosticLogger {
         }
     }
 
+    private val sensitive = Regex("""(?i)(?:\b(?:nsec1|ncryptsec1|lnbc|lntb|lnurl1)\S+|(?:https?|wss?|nostr\+walletconnect|nwc|bunker|nostrconnect)://\S+|\b[0-9a-f]{64,}\b|\b(?:seed|mnemonic|privkey|preimage|secret|authorization|apikey|password|content|plaintext)\b.*)""")
+    private fun redact(value: String) = sensitive.replace(value.take(1024), "[…]").replace('\n', ' ').replace('\r', ' ')
+
     fun log(tag: String, msg: String) {
         if (!isEnabled) return
         synchronized(lock) {
             try {
-                writer?.appendLine("[${dateFormat.format(Date())}] $tag: $msg")
+                writer?.appendLine("[${dateFormat.format(Date())}] ${redact(tag)}: ${redact(msg)}")
                 writer?.flush()
             } catch (e: Exception) {
                 Log.w("DiagLogger", "Write failed: ${e.message}")

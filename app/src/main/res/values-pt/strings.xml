@@ -1547,4 +1547,24 @@
     <string name="wallet_nwc_restore_client">Criado com</string>
     <string name="wallet_nwc_restore_client_unknown">Aplicativo não identificado</string>
     <string name="wallet_nwc_restore_address_unknown">Endereço Lightning indisponível</string>
+    <string name="secure_lock_required">Configure o bloqueio de tela e autentique-se para continuar.</string>
+    <string name="secure_phrase_paper">Anote as palavras em ordem e guarde-as em segurança. Nunca as compartilhe.</string>
+    <string name="secure_backed_up">Anotei as palavras</string>
+    <string name="secure_completed">Concluída</string>
+    <string name="secure_month">Todos os meses</string>
+    <string name="nip49_export_button">Exportar backup criptografado (NIP-49)</string>
+    <string name="nip49_export_title">Backup criptografado da chave</string>
+    <string name="nip49_export_explanation">Escolha uma senha forte com pelo menos 8 caracteres. O Postilla não a salva. Guarde-a separadamente.</string>
+    <string name="nip49_password">Senha</string>
+    <string name="nip49_confirm_password">Confirmar senha</string>
+    <string name="nip49_encrypt_export">Criptografar e salvar</string>
+    <string name="nip49_export_ready">Backup ncryptsec pronto. Guarde-o em segurança.</string>
+    <string name="nip49_copy">Copiar</string>
+    <string name="nip49_show_qr">Mostrar QR</string>
+    <string name="nip49_save_file">Salvar arquivo criptografado</string>
+    <string name="nip49_export_saved">Backup salvo</string>
+    <string name="nip49_export_copied">Backup copiado</string>
+    <string name="nip49_export_failed">Não foi possível criar ou salvar o backup.</string>
+    <string name="nip49_qr_content_description">QR da chave privada Nostr criptografada</string>
+    <string name="nip49_qr_warning">Quem tiver o QR e a senha poderá acessar a conta.</string>
 </resources>

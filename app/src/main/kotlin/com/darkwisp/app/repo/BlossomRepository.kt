@@ -1,5 +1,6 @@
 package com.darkwisp.app.repo
 
+import com.darkwisp.app.relay.boundedMetadata
 import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
@@ -297,7 +298,7 @@ class BlossomRepository(
         return httpClient.newCall(request).execute().use { response ->
             when {
                 response.isSuccessful -> {
-                    val responseBody = response.body?.string()
+                    val responseBody = response.body?.boundedMetadata()
                         ?: throw Exception("Empty response")
                     val responseJson = json.parseToJsonElement(responseBody)
                     (responseJson as? kotlinx.serialization.json.JsonObject)
@@ -393,7 +394,7 @@ class BlossomRepository(
 
         return httpClient.newCall(request).execute().use { response ->
             if (response.isSuccessful) {
-                val responseBody = response.body?.string()
+                val responseBody = response.body?.boundedMetadata()
                     ?: throw Exception("Empty response")
                 val responseJson = json.parseToJsonElement(responseBody)
                 (responseJson as? kotlinx.serialization.json.JsonObject)

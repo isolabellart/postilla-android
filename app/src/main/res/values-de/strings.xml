@@ -1599,4 +1599,24 @@
     <string name="wallet_nwc_restore_client">Erstellt mit</string>
     <string name="wallet_nwc_restore_client_unknown">App nicht identifiziert</string>
     <string name="wallet_nwc_restore_address_unknown">Lightning-Adresse nicht verfügbar</string>
+    <string name="secure_lock_required">Richte eine Displaysperre ein und bestätige deine Identität.</string>
+    <string name="secure_phrase_paper">Schreibe die Wörter der Reihe nach auf und bewahre sie sicher auf. Teile sie niemals.</string>
+    <string name="secure_backed_up">Wörter gesichert</string>
+    <string name="secure_completed">Abgeschlossen</string>
+    <string name="secure_month">Alle Monate</string>
+    <string name="nip49_export_button">Verschlüsselte Sicherung exportieren (NIP-49)</string>
+    <string name="nip49_export_title">Verschlüsselte Schlüsselsicherung</string>
+    <string name="nip49_export_explanation">Wähle mindestens 8 Zeichen. Postilla speichert das Passwort nicht. Bewahre es getrennt von der Sicherung auf.</string>
+    <string name="nip49_password">Passwort</string>
+    <string name="nip49_confirm_password">Passwort bestätigen</string>
+    <string name="nip49_encrypt_export">Verschlüsseln und sichern</string>
+    <string name="nip49_export_ready">Die ncryptsec-Sicherung ist fertig. Bewahre sie sicher auf.</string>
+    <string name="nip49_copy">Kopieren</string>
+    <string name="nip49_show_qr">QR anzeigen</string>
+    <string name="nip49_save_file">Verschlüsselte Datei speichern</string>
+    <string name="nip49_export_saved">Sicherung gespeichert</string>
+    <string name="nip49_export_copied">Sicherung kopiert</string>
+    <string name="nip49_export_failed">Sicherung konnte nicht erstellt oder gespeichert werden.</string>
+    <string name="nip49_qr_content_description">QR-Code mit verschlüsseltem Nostr-Schlüssel</string>
+    <string name="nip49_qr_warning">Wer den QR-Code und das Passwort hat, kann auf dein Konto zugreifen.</string>
 </resources>

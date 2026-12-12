@@ -118,6 +118,15 @@ class EventRouter(
     }
 
     suspend fun processRelayEvent(event: NostrEvent, relayUrl: String, subscriptionId: String) {
+        if (event.kind == 9735) {
+            val recipient = event.tags.singleOrNull { it.firstOrNull() == "p" }?.getOrNull(1) ?: return
+            val address = eventRepo.getProfileData(recipient)?.lud16
+            if (address.isNullOrBlank()) {
+                metadataFetcher.addToPendingProfiles(recipient)
+                return
+            }
+            if (!com.darkwisp.app.nostr.ZapReceipts.authenticate(event, recipient, address, recipient == getUserPubkey())) return
+        }
         if (event.kind == Nip88.KIND_POLL_RESPONSE) {
             Log.d("POLL", "[EventRouter] received kind 1018 id=${event.id.take(12)} sub=$subscriptionId relay=$relayUrl")
         }

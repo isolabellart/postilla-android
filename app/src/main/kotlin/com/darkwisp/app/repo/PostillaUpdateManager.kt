@@ -45,8 +45,7 @@ object PostillaUpdateManager {
     private const val LATER_INTERVAL_MS = 3L * 24L * 60L * 60L * 1000L
     private const val STABLE_PACKAGE = "com.isolabellart.darkwispenhanced"
     private const val EXPECTED_CERT_SHA256 = "86868a3659729a6531f3e8a31d5dcfe04405e2a86866f3e0eb0abb6965cdb841"
-    private const val RELEASES_API = "https://api.github.com/repos/isolabellart/postilla-android/releases/latest"
-    private const val RELEASE_APK_PREFIX = "https://github.com/isolabellart/postilla-android/releases/download/"
+    private const val RELEASES_API = "https://api.github.com/repos/isolabellart/Postilla/releases/latest"
 
     private val checkMutex = Mutex()
     // Used only under checkMutex. Concurrent foreground/worker triggers share the
@@ -146,7 +145,6 @@ object PostillaUpdateManager {
                 if (releaseTag != "v$versionName") {
                     throw IOException("The GitHub release tag does not match its version name")
                 }
-                val expectedAssetUrlPrefix = "$RELEASE_APK_PREFIX$releaseTag/"
                 var apkUrl: String? = null
                 var digest: String? = null
                 for (index in 0 until assets.length()) {
@@ -156,7 +154,7 @@ object PostillaUpdateManager {
                     if (isPostillaReleaseApkAsset(assetName, label, versionName)) {
                         val candidateUrl = asset.optString("browser_download_url")
                         val candidateDigest = asset.optString("digest").removePrefix("sha256:")
-                        if (candidateUrl.startsWith(expectedAssetUrlPrefix) &&
+                        if (officialApkUrl(candidateUrl, versionName, assetName) &&
                             candidateDigest.matches(Regex("^[0-9a-fA-F]{64}$"))
                         ) {
                             apkUrl = candidateUrl
@@ -219,7 +217,7 @@ object PostillaUpdateManager {
     }
 
     private fun downloadAndVerify(context: Context, offer: PostillaUpdateOffer): Uri {
-        if (!offer.apkUrl.startsWith(RELEASE_APK_PREFIX)) {
+        if (!officialApkUrl(offer.apkUrl, offer.versionName)) {
             throw SecurityException("The APK URL is not an official Postilla GitHub release asset.")
         }
         if (!offer.sha256.matches(Regex("^[0-9a-fA-F]{64}$"))) {
@@ -443,4 +441,10 @@ internal fun isPostillaReleaseApkAsset(assetName: String, label: String, version
             assetName.equals("app-release.apk", ignoreCase = true) &&
                 (label.isBlank() || label.equals(canonicalName, ignoreCase = true))
         )
+}
+
+internal fun officialApkUrl(url: String, version: String, asset: String = url.substringAfterLast('/')): Boolean {
+    if (!Regex("""[0-9]+[.][0-9]+[.][0-9]+""").matches(version)) return false
+    if (asset != "Postilla-v$version.apk" && asset != "app-release.apk") return false
+    return url == "https://github.com/isolabellart/Postilla/releases/download/v$version/$asset"
 }

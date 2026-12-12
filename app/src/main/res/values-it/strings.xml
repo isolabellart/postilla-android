@@ -1885,4 +1885,9 @@
     <string name="wallet_nwc_restore_client">Creato con</string>
     <string name="wallet_nwc_restore_client_unknown">Applicazione non identificata</string>
     <string name="wallet_nwc_restore_address_unknown">Indirizzo Lightning non disponibile</string>
+    <string name="secure_lock_required">Imposta il blocco schermo e autenticati per continuare.</string>
+    <string name="secure_phrase_paper">Trascrivi le parole in ordine e custodiscile al sicuro. Non condividerle mai.</string>
+    <string name="secure_backed_up">Ho trascritto le parole</string>
+    <string name="secure_completed">Completata</string>
+    <string name="secure_month">Tutti i mesi</string>
 </resources>

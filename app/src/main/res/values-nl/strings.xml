@@ -1545,4 +1545,24 @@
     <string name="wallet_nwc_restore_client">Gemaakt met</string>
     <string name="wallet_nwc_restore_client_unknown">App niet geïdentificeerd</string>
     <string name="wallet_nwc_restore_address_unknown">Lightning-adres niet beschikbaar</string>
+    <string name="secure_lock_required">Stel een schermvergrendeling in en bevestig je identiteit.</string>
+    <string name="secure_phrase_paper">Schrijf deze woorden in de juiste volgorde op en bewaar ze veilig. Deel ze nooit.</string>
+    <string name="secure_backed_up">Ik heb de woorden opgeschreven</string>
+    <string name="secure_completed">Voltooid</string>
+    <string name="secure_month">Alle maanden</string>
+    <string name="nip49_export_button">Versleutelde back-up exporteren (NIP-49)</string>
+    <string name="nip49_export_title">Versleutelde sleutelback-up</string>
+    <string name="nip49_export_explanation">Gebruik een sterk wachtwoord van minimaal 8 tekens. Postilla slaat het niet op. Bewaar het apart.</string>
+    <string name="nip49_password">Wachtwoord</string>
+    <string name="nip49_confirm_password">Bevestig wachtwoord</string>
+    <string name="nip49_encrypt_export">Versleutelen en opslaan</string>
+    <string name="nip49_export_ready">De ncryptsec-back-up is klaar. Bewaar deze veilig.</string>
+    <string name="nip49_copy">Kopiëren</string>
+    <string name="nip49_show_qr">QR tonen</string>
+    <string name="nip49_save_file">Versleuteld bestand opslaan</string>
+    <string name="nip49_export_saved">Back-up opgeslagen</string>
+    <string name="nip49_export_copied">Back-up gekopieerd</string>
+    <string name="nip49_export_failed">Back-up maken of opslaan mislukt.</string>
+    <string name="nip49_qr_content_description">QR met versleutelde Nostr-privésleutel</string>
+    <string name="nip49_qr_warning">Iedereen met de QR en het wachtwoord heeft toegang tot je account.</string>
 </resources>

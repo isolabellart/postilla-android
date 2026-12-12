@@ -99,12 +99,16 @@ private const val LIVING_MARK_ID_TAG = "postilla_living_mark_id"
 private const val LIVING_MARK_VERSION = "v1"
 private const val LIVING_MARK_PREFS = "postilla_living_mark_cache"
 private const val LIVING_MARK_CACHE_KEY = "verified_receipts"
-private const val MAX_CACHED_LIVING_MARK_RECEIPTS = 1000
+private const val ARCHIVE = "living_mark_proofs_v2"
 
 private data class LivingMark(
     val receipt: NostrEvent,
-    val requestId: String?
+    val requestId: String?,
+    val paymentHash: String,
+    val address: String
 ) {
+    val month = java.time.Instant.ofEpochSecond(receipt.created_at)
+        .atOffset(java.time.ZoneOffset.UTC).let { java.time.YearMonth.from(it).toString() }
     val receiptId: String get() = receipt.id
     val createdAt: Long get() = receipt.created_at
 }
@@ -171,6 +175,7 @@ fun LivingMarkScreen(
         // Pin the creator's verified public identity; always read lud16 from fresh Nostr metadata.
         val resolvedPubkey = LIVING_MARK_CREATOR_PUBKEY
         recipientPubkey = resolvedPubkey
+        marks.addAll(withContext(Dispatchers.IO) { readArchive(context) })
         feedViewModel.forceProfileFetch(resolvedPubkey)
 
         withTimeoutOrNull(8_000L) {
@@ -206,18 +211,14 @@ fun LivingMarkScreen(
         recipientProfile = profile
         receiptSigningPubkey = providerKey
 
-        // Restore full signed receipts, not just cached IDs, and run the same
-        // cryptographic checks used for live relay events before displaying them.
-        val restored = loadLivingMarkReceipts(context)
-            .mapNotNull { receipt ->
-                withContext(Dispatchers.Default) {
-                    verifyLivingMarkReceipt(receipt, resolvedPubkey, lud16, providerKey)
-                }
-            }
-            .distinctBy { it.receiptId }
-            .sortedBy { it.createdAt }
+        val restored = withContext(Dispatchers.IO) {
+            loadLivingMarkReceipts(context).mapNotNull { receipt ->
+                verifyLivingMarkReceipt(receipt, resolvedPubkey, lud16, providerKey)
+            }.distinctBy { it.paymentHash }.also { saveProofs(context, it) }
+        }
+        val union = (marks + restored).distinctBy { it.paymentHash }.sortedBy { it.createdAt }
         marks.clear()
-        marks.addAll(restored)
+        marks.addAll(union)
         isLoading = false
     }
 
@@ -234,14 +235,14 @@ fun LivingMarkScreen(
                     verifyLivingMarkReceipt(event, targetPubkey, expectedLud16, serverPubkey)
                 } ?: return@collect
 
-                val isNewReceipt = marks.none { it.receiptId == mark.receiptId }
+                val isNewReceipt = marks.none { it.paymentHash == mark.paymentHash }
                 if (isNewReceipt) {
                     marks.add(mark)
                     marks.sortBy { it.createdAt }
-                    saveLivingMarkReceipts(context, marks.map { it.receipt })
+                    withContext(Dispatchers.IO) { saveProofs(context, listOf(mark)) }
                     animatedMarkId = mark.receiptId
                 }
-                if (mark.requestId != null && mark.requestId == pendingRequestId) {
+                if (isNewReceipt && mark.requestId != null && mark.requestId == pendingRequestId) {
                     statusRes = R.string.living_mark_verified
                     isZapInProgress = false
                     if (isNewReceipt) {
@@ -278,6 +279,13 @@ fun LivingMarkScreen(
         }
     }
 
+    var selectedMonth by remember { mutableStateOf<String?>(null) }
+    val months = marks.map { it.month }.distinct().sortedDescending()
+    val shown = if (selectedMonth == null) marks.toList() else marks.filter { it.month == selectedMonth }
+    val sheets = ((shown.size + 499) / 500).coerceAtLeast(1)
+    var pageBack by remember(selectedMonth) { mutableStateOf(0) }
+    val sheet = (sheets - 1 - pageBack).coerceIn(0, sheets - 1)
+    val canvasMarks = shown.drop(sheet * 500).take(500)
     val wallet = feedViewModel.activeWalletProvider
     val walletConnected = wallet.hasConnection() && wallet.isConnected.value
     val canZap = !isLoading &&
@@ -328,8 +336,21 @@ fun LivingMarkScreen(
                 fontWeight = FontWeight.SemiBold
             )
 
+            if (months.isNotEmpty()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(onClick = {
+                        val index = months.indexOf(selectedMonth.orEmpty())
+                        selectedMonth = months.getOrNull(index + 1)
+                    }) { Text(selectedMonth ?: stringResource(R.string.secure_month)) }
+                    if (sheets > 1) {
+                        OutlinedButton(onClick = { pageBack = (pageBack + 1) % sheets }) {
+                            Text("${sheet + 1} / $sheets")
+                        }
+                    }
+                }
+            }
             LivingMarkArtwork(
-                marks = marks,
+                marks = canvasMarks,
                 latestMarkProgress = latestMarkAnimation.value,
                 animatedMarkId = animatedMarkId,
                 graphicsLayer = artworkGraphicsLayer
@@ -340,7 +361,7 @@ fun LivingMarkScreen(
                 horizontalArrangement = Arrangement.Center
             ) {
                 Text(
-                    marks.size.toString(),
+                    shown.size.toString(),
                     color = MaterialTheme.colorScheme.primary,
                     fontSize = 24.sp,
                     fontWeight = FontWeight.Bold
@@ -354,7 +375,7 @@ fun LivingMarkScreen(
             }
 
             OutlinedButton(
-                onClick = { saveArtworkLauncher.launch("The-Living-Mark.png") },
+                onClick = { saveArtworkLauncher.launch("The-Living-Mark-" + (selectedMonth ?: "All") + "-" + (sheet + 1) + ".png") },
                 enabled = marks.isNotEmpty(),
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp)
@@ -473,6 +494,8 @@ fun LivingMarkScreen(
                 val target = recipientPubkey
                 if (target != null) {
                     val requestId = UUID.randomUUID().toString()
+                    selectedMonth = null
+                    pageBack = 0
                     pendingRequestId = requestId
                     isZapInProgress = true
                     statusRes = R.string.living_mark_waiting_receipt
@@ -567,7 +590,7 @@ private fun LivingMarkArtwork(
             }
 
             // Rendering stays bounded for older devices; the full verified count is retained.
-            val visibleMarks = marks.takeLast(500)
+            val visibleMarks = marks
             val vortex = Offset(size.width * 0.53f, size.height * 0.51f)
             val minSide = size.minDimension
 
@@ -1024,58 +1047,14 @@ private fun verifyLivingMarkReceipt(
     recipientLud16: String,
     receiptSigningPubkey: String
 ): LivingMark? {
-    if (receipt.kind != 9735 || !receipt.verifySignature()) return null
-    if (!receipt.pubkey.equals(receiptSigningPubkey, ignoreCase = true)) return null
-
-    val receiptRecipient = receipt.tags.firstOrNull {
-        it.size >= 2 && it[0] == "p"
-    }?.get(1) ?: return null
-    if (!receiptRecipient.equals(recipientPubkey, ignoreCase = true)) return null
-
-    val zapRequest = Nip57.getZapRequest(receipt) ?: return null
-    if (zapRequest.kind != 9734 || !zapRequest.verifySignature()) return null
-    if (zapRequest.tags.none {
-            it.size >= 2 && it[0] == "p" &&
-                it[1].equals(recipientPubkey, ignoreCase = true)
-        }
-    ) return null
-    if (zapRequest.tags.none {
-            it.size >= 2 && it[0] == LIVING_MARK_TAG && it[1] == LIVING_MARK_VERSION
-        }
-    ) return null
-    val requestLud16 = zapRequest.tags.firstOrNull {
-        it.size >= 2 && it[0] == "lnurl"
-    }?.get(1) ?: return null
-    if (!requestLud16.equals(recipientLud16, ignoreCase = true)) return null
-
-    val invoice = receipt.tags.firstOrNull {
-        it.size >= 2 && it[0] == "bolt11"
-    }?.get(1) ?: return null
-    val decoded = Bolt11.decode(invoice) ?: return null
-    val paymentHash = decoded.paymentHash?.lowercase() ?: return null
-
-    val preimage = receipt.tags.firstOrNull {
-        it.size >= 2 && it[0] == "preimage"
-    }?.get(1) ?: return null
-    if (!preimage.matches(Regex("^[0-9a-fA-F]{64}$"))) return null
-
-    val preimageBytes = runCatching {
-        ByteArray(32) { index ->
-            preimage.substring(index * 2, index * 2 + 2).toInt(16).toByte()
-        }
-    }.getOrNull() ?: return null
-    val derivedHash = MessageDigest.getInstance("SHA-256")
-        .digest(preimageBytes)
-        .joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
-    if (!derivedHash.equals(paymentHash, ignoreCase = true)) return null
-
-    val invoiceAmountSats = decoded.amountSats ?: return null
-    if (invoiceAmountSats <= 0L) return null
-
-    val requestAmountMsats = zapRequest.tags.firstOrNull {
-        it.size >= 2 && it[0] == "amount"
-    }?.get(1)?.toLongOrNull()?.takeIf { it > 0L } ?: return null
-    if (requestAmountMsats != invoiceAmountSats * 1000L) return null
+    if (receipt.created_at !in 0L..253402300799L) return null
+    val proof = com.darkwisp.app.nostr.ZapReceipts.checkReceipt(receipt, recipientPubkey, receiptSigningPubkey)
+        ?: return null
+    val zapRequest = proof.request
+    if (zapRequest.tags.none { it.getOrNull(0) == LIVING_MARK_TAG && it.getOrNull(1) == LIVING_MARK_VERSION }) return null
+    if (zapRequest.tags.none { it.getOrNull(0) == "lnurl" && it.getOrNull(1).equals(recipientLud16, true) }) return null
+    if (zapRequest.tags.none { it.getOrNull(0) == "amount" && it.getOrNull(1) == proof.msats.toString() }) return null
+    if (receipt.tags.none { it.firstOrNull() == "preimage" }) return null
 
     val requestId = zapRequest.tags.firstOrNull {
         it.size >= 2 && it[0] == LIVING_MARK_ID_TAG
@@ -1083,7 +1062,9 @@ private fun verifyLivingMarkReceipt(
 
     return LivingMark(
         receipt = receipt,
-        requestId = requestId
+        requestId = requestId,
+        paymentHash = proof.hash,
+        address = recipientLud16
     )
 }
 
@@ -1100,14 +1081,29 @@ private fun loadLivingMarkReceipts(context: Context): List<NostrEvent> {
     }.getOrDefault(emptyList())
 }
 
-private fun saveLivingMarkReceipts(context: Context, receipts: List<NostrEvent>) {
-    val json = JSONArray()
-    receipts.distinctBy { it.id }
-        .takeLast(MAX_CACHED_LIVING_MARK_RECEIPTS)
-        .forEach { receipt -> json.put(receipt.toJson()) }
-
-    context.getSharedPreferences(LIVING_MARK_PREFS, Context.MODE_PRIVATE)
-        .edit()
-        .putString(LIVING_MARK_CACHE_KEY, json.toString())
-        .apply()
+// Keep only proofs that passed validation against a resolved LNURL provider.
+// Stable per-payment entries survive provider rotation. Never import trust from a relay.
+private fun saveProofs(context: Context, marks: List<LivingMark>) {
+    if (marks.isEmpty()) return
+    val store = context.getSharedPreferences(ARCHIVE, Context.MODE_PRIVATE)
+    val edit = store.edit()
+    marks.forEach { mark ->
+        if (!store.contains(mark.paymentHash)) {
+            edit.putString(mark.paymentHash, JSONObject()
+                .put("address", mark.address)
+                .put("provider", mark.receipt.pubkey)
+                .put("verifiedAt", System.currentTimeMillis())
+                .put("receipt", mark.receipt.toJson()).toString())
+        }
+    }
+    edit.apply()
 }
+
+private fun readArchive(context: Context): List<LivingMark> =
+    context.getSharedPreferences(ARCHIVE, Context.MODE_PRIVATE).all.mapNotNull { (hash, value) ->
+        runCatching {
+            val obj = JSONObject(value as String)
+            verifyLivingMarkReceipt(NostrEvent.fromJson(obj.getString("receipt")), LIVING_MARK_CREATOR_PUBKEY,
+                obj.getString("address"), obj.getString("provider"))?.takeIf { it.paymentHash == hash }
+        }.getOrNull()
+    }.sortedBy { it.createdAt }

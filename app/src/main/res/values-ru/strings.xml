@@ -1506,4 +1506,24 @@
     <string name="wallet_nwc_restore_client">Создано в</string>
     <string name="wallet_nwc_restore_client_unknown">Приложение не определено</string>
     <string name="wallet_nwc_restore_address_unknown">Lightning-адрес недоступен</string>
+    <string name="secure_lock_required">Настройте блокировку экрана и подтвердите свою личность.</string>
+    <string name="secure_phrase_paper">Запишите слова по порядку и храните их в надёжном месте. Никому их не сообщайте.</string>
+    <string name="secure_backed_up">Слова записаны</string>
+    <string name="secure_completed">Завершено</string>
+    <string name="secure_month">Все месяцы</string>
+    <string name="nip49_export_button">Экспорт зашифрованной копии (NIP-49)</string>
+    <string name="nip49_export_title">Зашифрованная копия ключа</string>
+    <string name="nip49_export_explanation">Используйте надёжный пароль длиной от 8 символов. Postilla его не сохраняет. Храните пароль отдельно.</string>
+    <string name="nip49_password">Пароль</string>
+    <string name="nip49_confirm_password">Подтвердите пароль</string>
+    <string name="nip49_encrypt_export">Зашифровать и сохранить</string>
+    <string name="nip49_export_ready">Копия ncryptsec готова. Храните её в безопасном месте.</string>
+    <string name="nip49_copy">Копировать</string>
+    <string name="nip49_show_qr">Показать QR</string>
+    <string name="nip49_save_file">Сохранить зашифрованный файл</string>
+    <string name="nip49_export_saved">Копия сохранена</string>
+    <string name="nip49_export_copied">Копия в буфере обмена</string>
+    <string name="nip49_export_failed">Не удалось создать или сохранить копию.</string>
+    <string name="nip49_qr_content_description">QR с зашифрованным закрытым ключом Nostr</string>
+    <string name="nip49_qr_warning">Любой, у кого есть QR и пароль, сможет войти в аккаунт.</string>
 </resources>

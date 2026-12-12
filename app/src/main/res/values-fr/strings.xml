@@ -1599,4 +1599,24 @@
     <string name="wallet_nwc_restore_client">Créé avec</string>
     <string name="wallet_nwc_restore_client_unknown">Application non identifiée</string>
     <string name="wallet_nwc_restore_address_unknown">Adresse Lightning indisponible</string>
+    <string name="secure_lock_required">Configurez le verrouillage de l’écran et authentifiez-vous pour continuer.</string>
+    <string name="secure_phrase_paper">Notez ces mots dans l’ordre et conservez-les en lieu sûr. Ne les partagez jamais.</string>
+    <string name="secure_backed_up">J’ai noté les mots</string>
+    <string name="secure_completed">Terminé</string>
+    <string name="secure_month">Tous les mois</string>
+    <string name="nip49_export_button">Exporter la sauvegarde chiffrée (NIP-49)</string>
+    <string name="nip49_export_title">Sauvegarde chiffrée de la clé</string>
+    <string name="nip49_export_explanation">Choisissez un mot de passe fort de 8 caractères minimum. Postilla ne le conserve pas. Gardez-le séparément.</string>
+    <string name="nip49_password">Mot de passe</string>
+    <string name="nip49_confirm_password">Confirmer le mot de passe</string>
+    <string name="nip49_encrypt_export">Chiffrer et sauvegarder</string>
+    <string name="nip49_export_ready">Sauvegarde ncryptsec prête. Gardez-la en lieu sûr.</string>
+    <string name="nip49_copy">Copier</string>
+    <string name="nip49_show_qr">Afficher le QR</string>
+    <string name="nip49_save_file">Enregistrer le fichier chiffré</string>
+    <string name="nip49_export_saved">Sauvegarde enregistrée</string>
+    <string name="nip49_export_copied">Sauvegarde copiée</string>
+    <string name="nip49_export_failed">Échec de la création ou de l’enregistrement.</string>
+    <string name="nip49_qr_content_description">QR de la clé privée Nostr chiffrée</string>
+    <string name="nip49_qr_warning">Toute personne disposant du QR et du mot de passe peut accéder au compte.</string>
 </resources>

@@ -72,34 +72,18 @@ object PrivateReplyPublisher {
             createdAt = rumorCreatedAt
         )
 
-        // Recipient resolution: their kind 10050 DM relays, or — if none — their NIP-65
-        // inbox (read) relays. The recipient never queries our write relays, so we don't
-        // fall back to those: a wrap there would be silently lost.
-        val recipientRelays: List<String> = run {
-            val dmRelays = DmRelayLookup.fetch(replyTo.pubkey, relayPool, dmRepo)
-            if (dmRelays.isNotEmpty()) return@run dmRelays
-            if (relayListRepo != null) {
-                relayListRepo.getReadRelays(replyTo.pubkey)?.takeIf { it.isNotEmpty() }?.let { return@run it }
-                // Cache miss — fetch kind 10002 fresh from indexers, then re-check.
-                PeerRelayListLookup.fetch(replyTo.pubkey, relayPool, relayListRepo)
-                relayListRepo.getReadRelays(replyTo.pubkey)?.takeIf { it.isNotEmpty() }?.let { return@run it }
-            }
-            emptyList()
-        }
-
+        val recipientRelays = DmRelayLookup.fetch(replyTo.pubkey, relayPool, dmRepo, relayListRepo = relayListRepo)
         if (recipientRelays.isEmpty()) return Result(0, null)
-
         val recipientMsg = ClientMessage.event(recipientWrap)
-        var sentCount = 0
-        for (url in recipientRelays) {
-            if (relayPool.sendToRelayOrEphemeral(url, recipientMsg, skipBadCheck = true)) sentCount++
+        val result = relayPool.publishWithConfirmation(recipientWrap.id, timeoutMs = 12_000L) {
+            recipientRelays.count { url -> relayPool.sendToRelayOrEphemeral(url, recipientMsg, skipBadCheck = true) }
         }
+        val sentCount = if (result.confirmed) 1 else 0
 
         if (sentCount == 0) return Result(0, null)
 
         val selfMsg = ClientMessage.event(selfWrap)
         if (relayPool.hasDmRelays()) relayPool.sendToDmRelays(selfMsg)
-        else relayPool.sendToWriteRelays(selfMsg)
 
         val rumorId = NostrEvent.computeId(userPubkey, rumorCreatedAt, 1, rumorTags, content)
         val synthetic = NostrEvent(

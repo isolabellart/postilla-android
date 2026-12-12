@@ -124,7 +124,12 @@ object HttpClientFactory {
             }
     }
 
-    fun createRelayClient(): OkHttpClient = track(relayClientBuilder().applyProxy().build())
+    fun createRelayClient(): OkHttpClient = track(relayClientBuilder()
+        .followSslRedirects(false)
+        .addInterceptor { chain ->
+            if (!chain.request().url.isHttps) throw java.io.IOException("Remote relays require WSS")
+            chain.proceed(chain.request())
+        }.applyProxy().build())
 
     /** Shared relay WebSocket client; relays resolve it through their client provider on every (re)connect. */
     fun getRelayClient(): OkHttpClient {
@@ -141,7 +146,13 @@ object HttpClientFactory {
     fun getLoopbackClient(): OkHttpClient {
         loopbackClient?.let { return it }
         return synchronized(this) {
-            loopbackClient ?: relayClientBuilder().build().also { loopbackClient = it }
+            loopbackClient ?: relayClientBuilder().followRedirects(false).addInterceptor { chain ->
+                val url = chain.request().url
+                if (!url.isHttps && !RelayConfig.isLocalRelayUrl(url.toString().replaceFirst("http://", "ws://"))) {
+                    throw java.io.IOException("Only local relays may use WS")
+                }
+                chain.proceed(chain.request())
+            }.build().also { loopbackClient = it }
         }
     }
 
@@ -252,6 +263,11 @@ object HttpClientFactory {
             .connectTimeout(connectTimeoutSeconds, TimeUnit.SECONDS)
             .readTimeout(readTimeoutSeconds, TimeUnit.SECONDS)
             .followRedirects(followRedirects)
+            .followSslRedirects(false)
+            .addInterceptor { chain ->
+                if (!chain.request().url.isHttps) throw java.io.IOException("HTTPS required")
+                chain.proceed(chain.request())
+            }
             .applyProxy()
 
         if (writeTimeoutSeconds > 0) {

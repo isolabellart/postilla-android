@@ -185,8 +185,9 @@ class SplashViewModel(app: Application) : AndroidViewModel(app) {
         fetchJob?.cancel()
         metricsJob?.cancel()
         okHttpClient?.let {
-            it.dispatcher.cancelAll()
-            it.connectionPool.evictAll()
+            kotlin.concurrent.thread(name = "postilla-splash-cleanup", isDaemon = true) {
+                HttpClientFactory.safeShutdownClient(it)
+            }
         }
     }
 }

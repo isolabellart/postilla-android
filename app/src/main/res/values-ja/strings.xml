@@ -1598,4 +1598,24 @@
     <string name="wallet_nwc_restore_client">作成アプリ</string>
     <string name="wallet_nwc_restore_client_unknown">アプリを特定できません</string>
     <string name="wallet_nwc_restore_address_unknown">Lightningアドレスを利用できません</string>
+    <string name="secure_lock_required">画面ロックを設定し、認証してください。</string>
+    <string name="secure_phrase_paper">単語を順番に書き留め、安全に保管してください。誰にも教えないでください。</string>
+    <string name="secure_backed_up">書き留めました</string>
+    <string name="secure_completed">完了</string>
+    <string name="secure_month">すべての月</string>
+    <string name="nip49_export_button">暗号化バックアップを出力（NIP-49）</string>
+    <string name="nip49_export_title">鍵の暗号化バックアップ</string>
+    <string name="nip49_export_explanation">8文字以上の強いパスワードを設定してください。Postillaには保存されません。バックアップとは別に保管してください。</string>
+    <string name="nip49_password">パスワード</string>
+    <string name="nip49_confirm_password">パスワードの確認</string>
+    <string name="nip49_encrypt_export">暗号化して保存</string>
+    <string name="nip49_export_ready">ncryptsec の準備ができました。安全に保管してください。</string>
+    <string name="nip49_copy">コピー</string>
+    <string name="nip49_show_qr">QRを表示</string>
+    <string name="nip49_save_file">暗号化ファイルを保存</string>
+    <string name="nip49_export_saved">保存しました</string>
+    <string name="nip49_export_copied">コピーしました</string>
+    <string name="nip49_export_failed">作成または保存できませんでした。</string>
+    <string name="nip49_qr_content_description">暗号化したNostr秘密鍵のQRコード</string>
+    <string name="nip49_qr_warning">QRとパスワードの両方を知っている人はアカウントにアクセスできます。</string>
 </resources>

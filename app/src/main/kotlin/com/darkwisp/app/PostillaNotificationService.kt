@@ -470,7 +470,26 @@ class PostillaNotificationService : Service() {
                 handler.post { acceptProfileEvent(relayUrl, subscriptionId, verifiedEvent) }
                 return
             }
-            handler.post { processNotificationEvent(relayUrl, verifiedEvent) }
+            handler.post {
+                if (verifiedEvent.kind != 9735) {
+                    processNotificationEvent(relayUrl, verifiedEvent)
+                } else {
+                    val account = config.userPubkey
+                    val generation = connectionGeneration
+                    serviceScope.launch {
+                        val ok = withContext(Dispatchers.IO) {
+                            val rawProfile = getSharedPreferences("wisp_profiles", MODE_PRIVATE)
+                                .getString("p_$account", null) ?: return@withContext false
+                            val address = runCatching { JSONObject(rawProfile).optString("lud16") }.getOrNull()
+                                ?: return@withContext false
+                            com.darkwisp.app.nostr.ZapReceipts.authenticate(verifiedEvent, account, address, true)
+                        }
+                        if (ok && !stopped && account == config.userPubkey && generation == connectionGeneration) {
+                            processNotificationEvent(relayUrl, verifiedEvent)
+                        }
+                    }
+                }
+            }
         } catch (error: Exception) {
             Log.d(TAG, "Ignoring malformed notification relay frame", error)
         }
@@ -749,7 +768,11 @@ class PostillaNotificationService : Service() {
         }
         val isQuote = kind == 1 && event.tags.any { it.size >= 2 && it[0] == "q" }
 
-        val zapRequest = if (kind == 9735) parseZapRequest(event) else null
+        val zapRequest = if (kind == 9735) parseZapRequest(event) ?: return else null
+        if (kind == 9735) {
+            val payment = com.darkwisp.app.nostr.ZapReceipts.payment(event) ?: return
+            if (!rememberEventId("zap-$payment")) return
+        }
         val actionResId = when (kind) {
             1 -> when {
                 !pTagged -> null
@@ -804,7 +827,7 @@ class PostillaNotificationService : Service() {
             timestamp = event.created_at,
             actionResId = actionResId,
             preview = previewSource.toNotificationPreview(),
-            zapSats = zapRequest?.let(::zapAmountSats) ?: 0L,
+            zapSats = if (kind == 9735) com.darkwisp.app.nostr.ZapReceipts.amount(event) else 0L,
             targetUri = target?.nostrUri,
             focusEventId = target?.focusEventId,
             referencedEventId = target?.referencedEventId
@@ -861,12 +884,6 @@ class PostillaNotificationService : Service() {
             }
         ) return null
         return request
-    }
-
-    private fun zapAmountSats(request: NostrEvent): Long {
-        val millisats = request.tags.firstOrNull { it.size >= 2 && it[0] == "amount" }
-            ?.get(1)?.toLongOrNull() ?: return 0L
-        return (millisats / 1000L).coerceIn(0L, MAX_NOTIFICATION_ZAP_SATS)
     }
 
     private fun String?.toNotificationPreview(): String? = this

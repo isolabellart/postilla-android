@@ -59,7 +59,7 @@ import com.darkwisp.app.repo.SigningMode
 
 private const val NSEC_CLIPBOARD_CLEAR_MS = 60_000L
 
-private fun android.content.Context.findFragmentActivity(): FragmentActivity? {
+internal fun android.content.Context.findFragmentActivity(): FragmentActivity? {
     var ctx = this
     while (ctx is ContextWrapper) {
         if (ctx is FragmentActivity) return ctx
@@ -75,10 +75,10 @@ fun KeysScreen(
     onBack: () -> Unit
 ) {
     val pubkeyHex = remember { keyRepository.getPubkeyHex() }
-    val keypair = remember { keyRepository.getKeypair() }
+    var unlocked by remember(pubkeyHex) { mutableStateOf<com.darkwisp.app.nostr.Keys.Keypair?>(null) }
+    val keypair = unlocked
     val npub = remember {
         pubkeyHex?.let { Nip19.npubEncode(it.hexToByteArray()) }
-            ?: keypair?.let { Nip19.npubEncode(it.pubkey) }
     }
     var nsec by remember { mutableStateOf<String?>(null) }
     var showNip49Export by remember { mutableStateOf(false) }
@@ -88,11 +88,18 @@ fun KeysScreen(
     val revealPrivateKeyTitle = stringResource(R.string.btn_reveal_private_key)
     val revealPrivateKeyDescription = stringResource(R.string.settings_authenticate_view_key)
 
-    // Clear revealed/cached secret material when the composable leaves composition.
-    DisposableEffect(Unit) {
-        onDispose {
-            nsec = null
-            keypair?.wipe()
+    SecretWindow {
+        showNip49Export = false
+        nsec = null
+        unlocked?.wipe()
+        unlocked = null
+    }
+    val reveal = rememberCredentialCheck(revealPrivateKeyTitle, revealPrivateKeyDescription) {
+        if (pubkeyHex == keyRepository.getPubkeyHex()) {
+            keyRepository.getKeypair()?.let {
+                unlocked = it
+                nsec = Nip19.nsecEncode(it.privkey)
+            }
         }
     }
 
@@ -214,7 +221,7 @@ fun KeysScreen(
                                 IconButton(onClick = {
                                     nsec?.let { key ->
                                         val clip = ClipData.newPlainText("", key)
-                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                                             clip.description.extras = PersistableBundle().apply {
                                                 putBoolean("android.content.extra.IS_SENSITIVE", true)
                                             }
@@ -255,40 +262,7 @@ fun KeysScreen(
                     } else {
                         Button(
                             onClick = {
-                                val activity = context.findFragmentActivity()
-                                    ?: return@Button
-
-                                val biometricManager = BiometricManager.from(context)
-                                val canAuth = biometricManager.canAuthenticate(
-                                    BiometricManager.Authenticators.DEVICE_CREDENTIAL
-                                )
-                                if (canAuth != BiometricManager.BIOMETRIC_SUCCESS) {
-                                    keypair?.let { nsec = Nip19.nsecEncode(it.privkey) }
-                                    return@Button
-                                }
-
-                                val executor = ContextCompat.getMainExecutor(context)
-                                val callback = object : BiometricPrompt.AuthenticationCallback() {
-                                    override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                                        keypair?.let { nsec = Nip19.nsecEncode(it.privkey) }
-                                    }
-
-                                    override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                                        if (errorCode != BiometricPrompt.ERROR_USER_CANCELED &&
-                                            errorCode != BiometricPrompt.ERROR_NEGATIVE_BUTTON
-                                        ) {
-                                            Toast.makeText(context, context.getString(R.string.settings_auth_failed, errString), Toast.LENGTH_SHORT).show()
-                                        }
-                                    }
-                                }
-
-                                val promptInfo = BiometricPrompt.PromptInfo.Builder()
-                                    .setTitle(revealPrivateKeyTitle)
-                                    .setDescription(revealPrivateKeyDescription)
-                                    .setAllowedAuthenticators(BiometricManager.Authenticators.DEVICE_CREDENTIAL)
-                                    .build()
-
-                                BiometricPrompt(activity, executor, callback).authenticate(promptInfo)
+                                reveal()
                             },
                             modifier = Modifier.fillMaxWidth()
                         ) {

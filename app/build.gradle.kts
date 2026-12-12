@@ -34,8 +34,8 @@ android {
         targetSdk = 35
         // Postilla 2.0.16: ignore stale NIP-51 profile pin-list revisions.
         // Staging preview validation only; this does not publish a release.
-        versionCode = 231
-        versionName = "2.0.28"
+        versionCode = 232
+        versionName = "2.0.29"
         // Postilla 2.0.24 staging: historical Blossom catalog, Wi-Fi-aware transfers and cellular media controls.
         resValue("string", "app_name", "Postilla")
 
@@ -83,7 +83,9 @@ android {
             applicationIdSuffix = ".staging"
             resValue("string", "app_name", "Postilla Preview")
             val releaseConfig = signingConfigs.getByName("release")
-            signingConfig = if (releaseConfig.storeFile != null) {
+            signingConfig = if (System.getenv("POSTILLA_UNSIGNED_STAGING") == "true") {
+                null
+            } else if (releaseConfig.storeFile != null) {
                 releaseConfig
             } else {
                 signingConfigs.getByName("debug")

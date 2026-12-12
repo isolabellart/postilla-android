@@ -1546,4 +1546,24 @@
     <string name="wallet_nwc_restore_client">创建应用</string>
     <string name="wallet_nwc_restore_client_unknown">无法识别应用</string>
     <string name="wallet_nwc_restore_address_unknown">Lightning 地址不可用</string>
+    <string name="secure_lock_required">请设置屏幕锁并验证身份。</string>
+    <string name="secure_phrase_paper">请按顺序抄写这些单词并妥善保管，切勿与他人分享。</string>
+    <string name="secure_backed_up">我已记录这些单词</string>
+    <string name="secure_completed">已完成</string>
+    <string name="secure_month">所有月份</string>
+    <string name="nip49_export_button">导出加密备份（NIP-49）</string>
+    <string name="nip49_export_title">加密密钥备份</string>
+    <string name="nip49_export_explanation">请设置至少 8 个字符的强密码。Postilla 不会保存密码。请与备份分开保管。</string>
+    <string name="nip49_password">备份密码</string>
+    <string name="nip49_confirm_password">确认密码</string>
+    <string name="nip49_encrypt_export">加密并备份</string>
+    <string name="nip49_export_ready">ncryptsec 备份已就绪，请妥善保管。</string>
+    <string name="nip49_copy">复制</string>
+    <string name="nip49_show_qr">显示二维码</string>
+    <string name="nip49_save_file">保存加密文件</string>
+    <string name="nip49_export_saved">备份已保存</string>
+    <string name="nip49_export_copied">备份已复制</string>
+    <string name="nip49_export_failed">无法创建或保存备份。</string>
+    <string name="nip49_qr_content_description">加密的 Nostr 私钥二维码</string>
+    <string name="nip49_qr_warning">任何同时拥有二维码和密码的人都能访问此账户。</string>
 </resources>
