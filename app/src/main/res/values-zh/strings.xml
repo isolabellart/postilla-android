@@ -1566,4 +1566,5 @@
     <string name="nip49_export_failed">无法创建或保存备份。</string>
     <string name="nip49_qr_content_description">加密的 Nostr 私钥二维码</string>
     <string name="nip49_qr_warning">任何同时拥有二维码和密码的人都能访问此账户。</string>
+    <string name="nip17_private_activity">新的私密动态</string>
 </resources>

@@ -1619,4 +1619,5 @@
     <string name="nip49_export_failed">Échec de la création ou de l’enregistrement.</string>
     <string name="nip49_qr_content_description">QR de la clé privée Nostr chiffrée</string>
     <string name="nip49_qr_warning">Toute personne disposant du QR et du mot de passe peut accéder au compte.</string>
+    <string name="nip17_private_activity">Nouvelle activité privée</string>
 </resources>

@@ -1618,4 +1618,5 @@
     <string name="nip49_export_failed">作成または保存できませんでした。</string>
     <string name="nip49_qr_content_description">暗号化したNostr秘密鍵のQRコード</string>
     <string name="nip49_qr_warning">QRとパスワードの両方を知っている人はアカウントにアクセスできます。</string>
+    <string name="nip17_private_activity">新しいプライベートアクティビティ</string>
 </resources>

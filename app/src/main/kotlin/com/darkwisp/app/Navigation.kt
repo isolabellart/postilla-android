@@ -605,6 +605,10 @@ fun WispNavHost(
         deepLinkDmPeerPubkey,
         deepLinkDmConversationKey
     ) {
+        if (deepLinkUri == Nip17Recovery.INBOX_TARGET) {
+            deepLinkRoute = Routes.DM_LIST
+            return@LaunchedEffect
+        }
         val dmPeer = deepLinkDmPeerPubkey
             ?.lowercase()
             ?.takeIf { it.matches(Regex("^[0-9a-f]{64}$")) }

@@ -1,5 +1,8 @@
 package com.darkwisp.app
 
+import com.darkwisp.app.nostr.ClientMessage
+import com.darkwisp.app.nostr.NostrEvent
+
 /**
  * Per-connection NIP-42 state for background notification sockets.
  *
@@ -30,6 +33,9 @@ internal class Nip42RelayAuthState {
         if (challenge == pendingChallenge && (signingInProgress || pendingEventId != null)) {
             return false
         }
+        // An ACK from the previous challenge must never unlock the new one.
+        authenticatedOnConnection = false
+        acceptedChallenge = null
         pendingChallenge = challenge
         pendingEventId = null
         signingInProgress = true
@@ -67,6 +73,12 @@ internal class Nip42RelayAuthState {
         val pending = pendingSubscriptionRetries.toList()
         pendingSubscriptionRetries.clear()
         return pending
+    }
+
+    /** Use the same JSON object representation as RelayPool, never a quoted event. */
+    fun prepareAuthFrame(challenge: String, event: NostrEvent): String? {
+        if (event.kind != 22242 || !onAuthEventSigned(challenge, event.id)) return null
+        return ClientMessage.auth(event)
     }
 
     fun onAuthEventSigned(challenge: String, eventId: String): Boolean {

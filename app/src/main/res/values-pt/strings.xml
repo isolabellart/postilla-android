@@ -1567,4 +1567,5 @@
     <string name="nip49_export_failed">Não foi possível criar ou salvar o backup.</string>
     <string name="nip49_qr_content_description">QR da chave privada Nostr criptografada</string>
     <string name="nip49_qr_warning">Quem tiver o QR e a senha poderá acessar a conta.</string>
+    <string name="nip17_private_activity">Nova atividade privada</string>
 </resources>

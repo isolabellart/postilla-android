@@ -1890,4 +1890,5 @@
     <string name="secure_backed_up">Ho trascritto le parole</string>
     <string name="secure_completed">Completata</string>
     <string name="secure_month">Tutti i mesi</string>
+    <string name="nip17_private_activity">Nuova attività privata</string>
 </resources>

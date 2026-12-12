@@ -77,6 +77,25 @@ class PostillaNotificationService : Service() {
     private var foregroundReady = false
     @Volatile private var connectionGeneration = 0L
     private val relayAuthStates = mutableMapOf<String, Nip42RelayAuthState>()
+    private val inboxRecovery = mutableMapOf<String, Nip17Recovery>()
+    private var deliveryGate = Nip17DeliveryGate()
+    private val unwrapSlots = Semaphore(2)
+
+    // Fixed labels only. No relay URL, account, event, challenge or message data.
+    private fun dmTrace(label: String) {
+        if (com.darkwisp.app.repo.DiagnosticLogger.isEnabled) {
+            serviceScope.launch(Dispatchers.IO) {
+                com.darkwisp.app.repo.DiagnosticLogger.log("NIP17", label)
+            }
+        }
+    }
+
+    private fun clearInboxState() {
+        inboxRecovery.values.forEach { it.pending?.let(handler::removeCallbacks) }
+        inboxRecovery.clear()
+        deliveryGate = Nip17DeliveryGate()
+    }
+
     private var backgroundSpamFilter: BackgroundSpamFilter? = null
 
     private data class NotificationPayload(
@@ -156,8 +175,11 @@ class PostillaNotificationService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        stopped = false
-        config = NotificationServiceController.load(this)
+        val next = NotificationServiceController.load(this)
+        // Repeated kind 10050 and settings refreshes must not interrupt silent signing.
+        if (!stopped && next == config && sockets.isNotEmpty() &&
+            config.dmRelays.none { inboxRecovery[it]?.exhausted == true }) return START_STICKY
+        config = next
         if (!config.enabled || config.userPubkey.isBlank()) {
             stopSelf()
             return START_NOT_STICKY
@@ -172,6 +194,7 @@ class PostillaNotificationService : Service() {
         stopped = true
         connectionGeneration++
         clearProfileLookups()
+        clearInboxState()
         serviceScope.cancel()
         reconnectCallbacks.values.forEach(handler::removeCallbacks)
         reconnectCallbacks.clear()
@@ -205,6 +228,8 @@ class PostillaNotificationService : Service() {
         client?.let { shutdownClientInBackground(it, "service lifecycle") }
         client = null
         relayAuthStates.clear()
+        clearInboxState()
+        if (config.directMessages && config.dmRelays.isEmpty()) dmTrace("no_dm_relays")
         if (!config.enabled || config.userPubkey.isBlank()) return
         val relayClient = HttpClientFactory.createRelayClient()
         client = relayClient
@@ -235,34 +260,41 @@ class PostillaNotificationService : Service() {
     private fun connectRelay(relayUrl: String, groupIds: List<String>, generation: Long) {
         if (stopped || generation != connectionGeneration || sockets.containsKey(relayUrl)) return
         relayAuthStates[relayUrl] = Nip42RelayAuthState()
+        if (config.directMessages && relayUrl in config.dmRelays) {
+            val inbox = inboxRecovery.getOrPut(relayUrl) { Nip17Recovery() }
+            inbox.pending?.let(handler::removeCallbacks)
+            inbox.onNewSocket()
+        }
         val request = runCatching { Request.Builder().url(relayUrl).build() }.getOrNull() ?: return
         val relayClient = client ?: HttpClientFactory.createRelayClient().also { client = it }
         val socket = relayClient.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 handler.post {
-                    if (stopped || generation != connectionGeneration) {
+                    if (stopped || generation != connectionGeneration || sockets[relayUrl] !== webSocket) {
                         webSocket.close(1000, "service reconfigured")
                         return@post
                     }
                     reconnectAttempts[relayUrl] = 0
                     sockets[relayUrl] = webSocket
                     sendSubscriptions(webSocket, relayUrl, groupIds)
-                    Log.d(TAG, "Notification relay connected: $relayUrl")
+                    if (relayUrl in inboxRecovery) dmTrace("socket_open")
                 }
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
                 if (!RelayPayloadGuard.accepts(text.length)) {
-                    Log.w(TAG, "Dropping oversized notification relay message from $relayUrl: ${text.length} chars")
+                    Log.w(TAG, "Dropping oversized notification relay message")
                     return
                 }
-                if (generation == connectionGeneration) handleRelayMessage(relayUrl, text)
+                if (generation == connectionGeneration) handleRelayMessage(relayUrl, webSocket, text)
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
                 handler.post {
                     if (generation != connectionGeneration) return@post
-                    if (sockets[relayUrl] === webSocket) sockets.remove(relayUrl)
+                    if (sockets[relayUrl] !== webSocket) return@post
+                    sockets.remove(relayUrl)
+                    relayAuthStates.remove(relayUrl)
                     scheduleReconnect(relayUrl, groupIds, generation)
                 }
             }
@@ -270,8 +302,11 @@ class PostillaNotificationService : Service() {
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 handler.post {
                     if (generation != connectionGeneration) return@post
-                    if (sockets[relayUrl] === webSocket) sockets.remove(relayUrl)
-                    Log.w(TAG, "Notification relay failed: $relayUrl", t)
+                    if (sockets[relayUrl] !== webSocket) return@post
+                    sockets.remove(relayUrl)
+                    relayAuthStates.remove(relayUrl)
+                    if (relayUrl in inboxRecovery) dmTrace("socket_failed")
+                    Log.w(TAG, "Notification relay connection failed")
                     scheduleReconnect(relayUrl, groupIds, generation)
                 }
             }
@@ -355,16 +390,39 @@ class PostillaNotificationService : Service() {
             .put(JSONObject().put("kinds", JSONArray().put(1059))
                 .put("#p", JSONArray().put(config.userPubkey))
                 .put("since", sinceDm))
-        webSocket.send(request.toString())
+        if (webSocket.send(request.toString())) {
+            dmTrace("inbox_requested")
+        } else {
+            dmTrace("request_send_failed")
+            webSocket.cancel()
+        }
     }
 
-    private fun handleRelayMessage(relayUrl: String, raw: String) {
+    private fun recoverInbox(relayUrl: String, socket: WebSocket, needsAuth: Boolean) {
+        val inbox = inboxRecovery[relayUrl] ?: return
+        if (needsAuth) inbox.waitForAuth()
+        val (task, delay) = inbox.schedule(needsAuth) {
+            if (!stopped && sockets[relayUrl] === socket && inboxRecovery[relayUrl] === inbox) {
+                if (needsAuth) {
+                    // A timed-out auth handshake cannot be reused. Request a fresh challenge.
+                    dmTrace("auth_timeout_reconnect")
+                    socket.cancel()
+                } else {
+                    dmTrace("inbox_retry")
+                    sendNip17Subscription(socket, relayUrl)
+                }
+            }
+        } ?: return
+        handler.postDelayed(task, delay)
+    }
+
+    private fun handleRelayMessage(relayUrl: String, socket: WebSocket, raw: String) {
         try {
             val frame = JSONArray(raw)
             when (frame.optString(0)) {
                 "AUTH" -> {
                     val challenge = frame.optString(1)
-                    if (challenge.isNotBlank()) requestRelayAuthentication(relayUrl, challenge)
+                    if (challenge.isNotBlank()) requestRelayAuthentication(relayUrl, socket, challenge)
                     return
                 }
                 "CLOSED" -> {
@@ -379,20 +437,31 @@ class PostillaNotificationService : Service() {
                         val subscriptionId = frame.optString(1)
                         val reason = frame.optString(2)
                         handler.post {
+                            if (stopped || sockets[relayUrl] !== socket) return@post
                             val authState = relayAuthStates[relayUrl] ?: return@post
+                            if (subscriptionId == SUBSCRIPTION_ID_NIP17) dmTrace("inbox_closed")
                             when (authState.onSubscriptionClosed(
                                 subscriptionId,
                                 setOf(SUBSCRIPTION_ID, SUBSCRIPTION_ID_NIP17),
                                 reason
                             )) {
                                 Nip42RelayAuthState.SubscriptionAction.WAIT_FOR_AUTH -> {
-                                    Log.i(TAG, "Relay requires NIP-42 authentication before reopening notification subscription")
+                                    if (subscriptionId == SUBSCRIPTION_ID_NIP17) {
+                                        dmTrace("inbox_wait_auth")
+                                        recoverInbox(relayUrl, socket, needsAuth = true)
+                                    }
                                 }
                                 Nip42RelayAuthState.SubscriptionAction.RESUBSCRIBE -> {
-                                    Log.i(TAG, "Relay rejected REQ after authentication OK; reopening subscription $subscriptionId")
-                                    retryNotificationSubscriptions(relayUrl, listOf(subscriptionId))
+                                    if (subscriptionId == SUBSCRIPTION_ID_NIP17) {
+                                        recoverInbox(relayUrl, socket, needsAuth = false)
+                                    } else retryNotificationSubscriptions(relayUrl, listOf(subscriptionId))
                                 }
-                                null -> Unit
+                                null -> if (subscriptionId == SUBSCRIPTION_ID_NIP17) {
+                                    if (Nip17Recovery.permanent(reason)) {
+                                        inboxRecovery[relayUrl]?.onDenied()
+                                        dmTrace("inbox_restricted")
+                                    } else recoverInbox(relayUrl, socket, needsAuth = false)
+                                }
                             }
                         }
                     }
@@ -406,28 +475,30 @@ class PostillaNotificationService : Service() {
                             return
                         }
                     }
-                    if (frame.length() >= 3) {
-                        val subscriptionId = frame.optString(1)
-                        val hints = frame.optJSONArray(2)
-                        val authHint = hints != null && (0 until hints.length())
-                            .any { index -> hints.optString(index) == "auth" }
-                        if (authHint) {
-                            handler.post {
-                                val authState = relayAuthStates[relayUrl] ?: return@post
-                                when (authState.onEoseAuthHint(
-                                    subscriptionId,
-                                    setOf(SUBSCRIPTION_ID, SUBSCRIPTION_ID_NIP17)
-                                )) {
-                                    Nip42RelayAuthState.SubscriptionAction.WAIT_FOR_AUTH -> {
-                                        Log.i(TAG, "Relay indicates additional stored results are available after NIP-42 authentication")
-                                    }
-                                    Nip42RelayAuthState.SubscriptionAction.RESUBSCRIBE -> {
-                                        Log.i(TAG, "Authenticated relay reports more results; reopening subscription $subscriptionId")
-                                        retryNotificationSubscriptions(relayUrl, listOf(subscriptionId))
-                                    }
-                                    null -> Unit
-                                }
+                    val subscriptionId = frame.optString(1)
+                    val hints = frame.optJSONArray(2)
+                    val authHint = hints != null && (0 until hints.length())
+                        .any { index -> hints.optString(index) == "auth" }
+                    handler.post {
+                        if (stopped || sockets[relayUrl] !== socket) return@post
+                        val inbox = subscriptionId == SUBSCRIPTION_ID_NIP17
+                        if (!authHint) {
+                            if (inbox) {
+                                inboxRecovery[relayUrl]?.onReady()
+                                dmTrace("inbox_eose")
                             }
+                            return@post
+                        }
+                        val authState = relayAuthStates[relayUrl] ?: return@post
+                        when (authState.onEoseAuthHint(subscriptionId, setOf(SUBSCRIPTION_ID, SUBSCRIPTION_ID_NIP17))) {
+                            Nip42RelayAuthState.SubscriptionAction.WAIT_FOR_AUTH -> {
+                                if (inbox) recoverInbox(relayUrl, socket, needsAuth = true)
+                            }
+                            Nip42RelayAuthState.SubscriptionAction.RESUBSCRIBE -> {
+                                if (inbox) recoverInbox(relayUrl, socket, needsAuth = false)
+                                else retryNotificationSubscriptions(relayUrl, listOf(subscriptionId))
+                            }
+                            null -> Unit
                         }
                     }
                     return
@@ -437,17 +508,23 @@ class PostillaNotificationService : Service() {
                         val eventId = frame.optString(1)
                         val accepted = frame.optBoolean(2, false)
                         handler.post {
+                            if (stopped || sockets[relayUrl] !== socket) return@post
                             val authState = relayAuthStates[relayUrl] ?: return@post
                             when (authState.onAuthOk(eventId, accepted)) {
-                                Nip42RelayAuthState.AuthResult.ACCEPTED_AND_RETRY_SUBSCRIPTION -> {
-                                    Log.i(TAG, "NIP-42 authentication accepted; reopening notification subscription")
-                                    retryNotificationSubscriptions(relayUrl, authState.takePendingSubscriptionRetries())
-                                }
+                                Nip42RelayAuthState.AuthResult.ACCEPTED_AND_RETRY_SUBSCRIPTION,
                                 Nip42RelayAuthState.AuthResult.ACCEPTED -> {
-                                    Log.i(TAG, "NIP-42 authentication accepted by relay")
+                                    val retries = authState.takePendingSubscriptionRetries().toMutableSet()
+                                    // Some inboxes return an empty EOSE before AUTH without a CLOSED hint.
+                                    inboxRecovery[relayUrl]?.let {
+                                        it.afterAuth()
+                                        retries.add(SUBSCRIPTION_ID_NIP17)
+                                        dmTrace("auth_ok")
+                                    }
+                                    retryNotificationSubscriptions(relayUrl, retries.toList())
                                 }
                                 Nip42RelayAuthState.AuthResult.REJECTED -> {
-                                    Log.w(TAG, "NIP-42 authentication rejected by relay")
+                                    inboxRecovery[relayUrl]?.onDenied()
+                                    if (relayUrl in inboxRecovery) dmTrace("auth_rejected")
                                 }
                                 null -> Unit
                             }
@@ -471,6 +548,11 @@ class PostillaNotificationService : Service() {
                 return
             }
             handler.post {
+                if (stopped || sockets[relayUrl] !== socket) return@post
+                if (verifiedEvent.kind == 1059) {
+                    if (subscriptionId != SUBSCRIPTION_ID_NIP17 || relayUrl !in inboxRecovery) return@post
+                    inboxRecovery[relayUrl]?.onReady()
+                }
                 if (verifiedEvent.kind != 9735) {
                     processNotificationEvent(relayUrl, verifiedEvent)
                 } else {
@@ -495,16 +577,17 @@ class PostillaNotificationService : Service() {
         }
     }
 
-    private fun requestRelayAuthentication(relayUrl: String, challenge: String) {
+    private fun requestRelayAuthentication(relayUrl: String, source: WebSocket, challenge: String) {
         handler.post {
-            if (stopped) return@post
+            if (stopped || sockets[relayUrl] !== source) return@post
             val authState = relayAuthStates.getOrPut(relayUrl) { Nip42RelayAuthState() }
             if (!authState.onChallengeReceived(challenge)) return@post
+            if (relayUrl in inboxRecovery) dmTrace("auth_challenge")
 
             serviceScope.launch(Dispatchers.IO) {
                 val signedEvent = runCatching { createBackgroundAuthEvent(relayUrl, challenge) }
                     .onFailure {
-                        Log.w(TAG, "NIP-42 authentication could not be signed for relay", it)
+                        Log.w(TAG, "NIP-42 authentication could not be signed for relay")
                     }
                     .getOrNull()
 
@@ -512,6 +595,7 @@ class PostillaNotificationService : Service() {
                     handler.post {
                         if (relayAuthStates[relayUrl] === authState) {
                             authState.onAuthSigningFailed(challenge)
+                            if (relayUrl in inboxRecovery) dmTrace("silent_signature_unavailable")
                             Log.w(TAG, "NIP-42 authentication unavailable; background subscription remains closed")
                         }
                     }
@@ -520,17 +604,15 @@ class PostillaNotificationService : Service() {
 
                 handler.post {
                     if (relayAuthStates[relayUrl] !== authState) return@post
-                    val socket = sockets[relayUrl]
-                    if (socket == null || !authState.onAuthEventSigned(challenge, signedEvent.id)) {
-                        authState.onAuthSigningFailed(challenge)
-                        return@post
-                    }
+                    if (stopped || sockets[relayUrl] !== source) return@post
+                    val frame = authState.prepareAuthFrame(challenge, signedEvent) ?: return@post
 
                     // A subscription closed with auth-required is reopened only after
                     // the relay confirms this exact kind-22242 event through an OK frame.
-                    val sent = socket.send(JSONArray().put("AUTH").put(signedEvent.toJson()).toString())
+                    val sent = source.send(frame)
                     if (!sent) {
                         authState.onAuthEventSendFailed(challenge, signedEvent.id)
+                        source.cancel()
                         Log.w(TAG, "NIP-42 authentication event could not be sent to relay")
                     } else {
                         Log.d(TAG, "NIP-42 authentication event sent; waiting for relay OK")
@@ -653,53 +735,61 @@ class PostillaNotificationService : Service() {
     }
 
     private fun processGiftWrapNotification(relayUrl: String, event: NostrEvent, pTagged: Boolean) {
-        if (event.id.isBlank() || event.pubkey == config.userPubkey ||
-            !config.directMessages || !pTagged || !rememberEventId(event.id)
-        ) return
-
+        if (event.pubkey == config.userPubkey || !config.directMessages || !pTagged) return
         val activeUser = config.userPubkey
         val generation = connectionGeneration
+        val gate = deliveryGate
+        val seen = getSharedPreferences(DEDUP_PREFS + "_" + activeUser, MODE_PRIVATE)
+            .getStringSet(DEDUP_IDS, emptySet()).orEmpty()
+        if (!gate.begin(event.id, event.id in seen)) return
         serviceScope.launch {
-            val result = unwrapGiftWrapForNotification(activeUser, event)
-            val payload = when (result) {
-                is Nip17.GiftWrapUnwrapResult.Success -> {
-                    val target = DmNotificationTargetResolver.resolve(result.rumor, activeUser)
-                        ?: return@launch
-                    NotificationPayload(
-                        eventId = event.id,
-                        kind = 1059,
-                        actorPubkey = result.rumor.pubkey,
-                        timestamp = result.rumor.createdAt,
-                        actionResId = R.string.notification_action_dm,
-                        // The sender is shown, but plaintext message content is never exposed.
-                        preview = null,
-                        zapSats = 0L,
-                        targetUri = null,
-                        focusEventId = null,
-                        referencedEventId = null,
-                        dmPeerPubkey = target.peerPubkeyHex,
-                        dmConversationKey = target.groupConversationKey
-                    )
+            try {
+                val result = unwrapSlots.withPermit {
+                    if (stopped || connectionGeneration != generation) return@launch
+                    unwrapGiftWrapForNotification(activeUser, event)
                 }
-                Nip17.GiftWrapUnwrapResult.DecryptionUnavailable -> NotificationPayload(
-                    eventId = event.id,
-                    kind = 1059,
-                    actorPubkey = null,
-                    timestamp = event.created_at,
-                    actionResId = R.string.notification_action_dm,
-                    preview = null,
-                    zapSats = 0L,
-                    targetUri = null,
-                    focusEventId = null,
-                    referencedEventId = null
-                )
-                Nip17.GiftWrapUnwrapResult.Invalid -> return@launch
-            }
-
-            withContext(Dispatchers.Main.immediate) {
-                if (!stopped && connectionGeneration == generation && config.userPubkey == activeUser) {
-                    showNotificationForActor(relayUrl, payload)
+                if (stopped || connectionGeneration != generation || config.userPubkey != activeUser) return@launch
+                val payload = when (result) {
+                    is Nip17.GiftWrapUnwrapResult.Success -> {
+                        val target = DmNotificationTargetResolver.resolve(result.rumor, activeUser)
+                            ?: return@launch
+                        NotificationPayload(
+                            eventId = event.id, kind = 1059, actorPubkey = result.rumor.pubkey,
+                            timestamp = result.rumor.createdAt, actionResId = R.string.notification_action_dm,
+                            preview = null, zapSats = 0L, targetUri = null,
+                            focusEventId = null, referencedEventId = null,
+                            dmPeerPubkey = target.peerPubkeyHex, dmConversationKey = target.groupConversationKey
+                        )
+                    }
+                    Nip17.GiftWrapUnwrapResult.DecryptionUnavailable -> {
+                        // Only the envelope is known. Its author and randomized date are not the sender and time.
+                        dmTrace("silent_decryption_unavailable")
+                        NotificationPayload(
+                            eventId = event.id, kind = 1059, actorPubkey = null,
+                            timestamp = System.currentTimeMillis() / 1000L,
+                            actionResId = R.string.nip17_private_activity, preview = null, zapSats = 0L,
+                            targetUri = Nip17Recovery.INBOX_TARGET, focusEventId = null, referencedEventId = null
+                        )
+                    }
+                    Nip17.GiftWrapUnwrapResult.Invalid -> {
+                        dmTrace("invalid_envelope")
+                        return@launch
+                    }
                 }
+                val manager = getSystemService(NotificationManager::class.java) ?: return@launch
+                if (!manager.areNotificationsEnabled() ||
+                    manager.getNotificationChannel(MESSAGE_CHANNEL_ID)?.importance == NotificationManager.IMPORTANCE_NONE
+                ) {
+                    dmTrace("android_notifications_disabled")
+                    return@launch
+                }
+                showNotificationForActor(relayUrl, payload)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                dmTrace("delivery_failed")
+            } finally {
+                gate.finish(event.id)
             }
         }
     }
@@ -1007,7 +1097,8 @@ class PostillaNotificationService : Service() {
         val manager = getSystemService(NotificationManager::class.java) ?: return
         val actorName = profile?.displayName
             ?: payload.actorPubkey?.takeIf { it.length >= 8 }?.let { "@${it.take(10)}" }
-            ?: getString(R.string.notification_actor_unknown)
+            ?: if (payload.kind == 1059) getString(R.string.app_name)
+            else getString(R.string.notification_actor_unknown)
         val action = getString(payload.actionResId)
         val zapAmount = payload.zapSats.takeIf { it > 0L }
             ?.let { getString(R.string.notification_zap_amount, it.toString()) }
@@ -1033,7 +1124,7 @@ class PostillaNotificationService : Service() {
             .setLargeIcon(avatar)
             .setContentIntent(pendingIntent)
             .setAutoCancel(true)
-            .setOnlyAlertOnce(isUpdate)
+            .setOnlyAlertOnce(isUpdate || (payload.kind == 1059 && payload.actorPubkey == null))
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(publicVersion)
             .setShowWhen(payload.timestamp > 0L)
@@ -1074,7 +1165,15 @@ class PostillaNotificationService : Service() {
             )
         }
 
-        manager.notify(payload.eventId.hashCode(), builder.build())
+        // Collapse opaque envelopes into one inbox notice. Never attribute them to a sender.
+        val notificationId = if (payload.kind == 1059 && payload.actorPubkey == null) {
+            ("private-inbox:" + config.userPubkey).hashCode()
+        } else payload.eventId.hashCode()
+        manager.notify(notificationId, builder.build())
+        if (!isUpdate && payload.kind == 1059) {
+            rememberEventId(payload.eventId)
+            dmTrace(if (payload.actorPubkey == null) "inbox_notice_posted" else "dm_posted")
+        }
 
         if (allowAvatarFetch && profile?.pictureUrl != null && avatar == null) {
             queueAvatarDownload(profile.pictureUrl, payload, profile)

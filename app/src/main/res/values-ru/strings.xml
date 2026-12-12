@@ -1526,4 +1526,5 @@
     <string name="nip49_export_failed">Не удалось создать или сохранить копию.</string>
     <string name="nip49_qr_content_description">QR с зашифрованным закрытым ключом Nostr</string>
     <string name="nip49_qr_warning">Любой, у кого есть QR и пароль, сможет войти в аккаунт.</string>
+    <string name="nip17_private_activity">Новая приватная активность</string>
 </resources>

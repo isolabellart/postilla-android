@@ -1548,4 +1548,5 @@
     <string name="nip49_export_failed">백업을 만들거나 저장하지 못했습니다.</string>
     <string name="nip49_qr_content_description">암호화된 Nostr 개인 키 QR 코드</string>
     <string name="nip49_qr_warning">QR과 비밀번호를 모두 아는 사람은 계정에 접근할 수 있습니다.</string>
+    <string name="nip17_private_activity">새 비공개 활동</string>
 </resources>

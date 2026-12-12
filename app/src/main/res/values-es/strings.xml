@@ -1620,4 +1620,5 @@
     <string name="nip49_export_failed">No se pudo crear o guardar la copia.</string>
     <string name="nip49_qr_content_description">QR de la clave privada Nostr cifrada</string>
     <string name="nip49_qr_warning">Quien tenga el QR y la contraseña podrá acceder a tu cuenta.</string>
+    <string name="nip17_private_activity">Nueva actividad privada</string>
 </resources>
