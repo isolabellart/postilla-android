@@ -114,6 +114,10 @@ class DmConversationViewModel(app: Application) : AndroidViewModel(app) {
     private var relayListRepo: RelayListRepository? = null
     private var powPrefs: PowPreferences? = null
 
+    fun markVisibleMessagesRead(messages: List<DmMessage>) {
+        if (conversationKey.isNotEmpty()) dmRepo?.markConversationRead(conversationKey, protocol, messages)
+    }
+
     fun setReplyingTo(message: DmMessage?) {
         _replyingToMessage.value = message
         if (message != null) _selectedMessageId.value = null

@@ -56,6 +56,34 @@ class DmRepository(
     private var lastReadDmTimestamp: Long = prefs?.getLong("last_read_dm", 0L) ?: 0L
     private var latestGiftWrapTs: Long = prefs?.getLong("latest_gwrap_ts", 0L) ?: 0L
     private val lock = Any()
+    private val readDmIds = mutableMapOf<String, Set<String>>()
+
+    // The old global timestamp is only a migration baseline; new reads are per conversation.
+    private fun readIdsLocked(key: String): Set<String> = readDmIds.getOrPut(key) {
+        prefs?.getStringSet("read_dm_ids:$key", emptySet())?.toSet().orEmpty()
+    }
+
+    private fun isUnreadLocked(key: String, msg: DmMessage): Boolean =
+        myPubkey != null && msg.senderPubkey != myPubkey &&
+            msg.createdAt > lastReadDmTimestamp && msg.id !in readIdsLocked(key)
+
+    private fun markReadLocked(key: String, messages: List<DmMessage>): Boolean {
+        val ids = messages.filter { isUnreadLocked(key, it) }.map { it.id }
+        if (ids.isEmpty()) return false
+        val next = readIdsLocked(key) + ids
+        readDmIds[key] = next
+        prefs?.edit()?.putStringSet("read_dm_ids:$key", next)?.apply()
+        return true
+    }
+
+    fun markConversationRead(convKey: String, protocol: DmProtocol, visibleMessages: List<DmMessage>) {
+        synchronized(lock) {
+            val key = storageKey(convKey, protocol)
+            val visibleIds = visibleMessages.mapTo(hashSetOf()) { it.id }
+            val current = conversations[key].orEmpty().filter { it.id in visibleIds }
+            if (markReadLocked(key, current)) updateConversationList()
+        }
+    }
     // No LRU eviction — DM conversations must never be silently dropped since there's no
     // persistence layer to recover them from, and seenEvents dedup blocks re-delivery.
     private val conversations = ConcurrentHashMap<String, MutableList<DmMessage>>()
@@ -126,7 +154,6 @@ class DmRepository(
         val p = persistence ?: return
         val loaded = p.loadAll(owner)
         if (loaded.isEmpty()) return
-        var newestSeen = 0L
         synchronized(lock) {
             if (generation != accountGeneration || owner != myPubkey) return
             for ((persistedConversationKey, msg) in loaded) {
@@ -142,13 +169,11 @@ class DmRepository(
                 val list = conversations.getOrPut(convKey) { mutableListOf() }
                 list.add(msg)
                 if (msg.createdAt > latestGiftWrapTs) latestGiftWrapTs = msg.createdAt
-                if (msg.createdAt > newestSeen) newestSeen = msg.createdAt
                 rebuildNotifItemsLocked(convKey, msg)
             }
             for ((_, list) in conversations) list.sortBy { it.createdAt }
             val sorted = dmNotifItems.sortedByDescending { it.timestamp }
             _dmNotifications.value = if (sorted.size > 200) sorted.take(200) else sorted
-            if (newestSeen > lastReadDmTimestamp) _hasUnreadDms.value = true
             updateConversationList()
         }
     }
@@ -236,9 +261,6 @@ class DmRepository(
                 return
             }
             seenGiftWraps.put(msg.giftWrapId, msg.id)
-            if (msg.createdAt > lastReadDmTimestamp) {
-                _hasUnreadDms.value = true
-            }
 
             // Track incoming DMs as notification items
             val incoming = myPubkey != null && msg.senderPubkey != myPubkey
@@ -427,14 +449,9 @@ class DmRepository(
     }
 
     fun markDmsRead() {
-        _hasUnreadDms.value = false
-        // Persist the latest message timestamp so we don't show stale indicators on relaunch
-        val latestTimestamp = synchronized(lock) {
-            conversations.values.flatMap { it }.maxOfOrNull { it.createdAt } ?: 0L
-        }
-        if (latestTimestamp > lastReadDmTimestamp) {
-            lastReadDmTimestamp = latestTimestamp
-            prefs?.edit()?.putLong("last_read_dm", latestTimestamp)?.apply()
+        synchronized(lock) {
+            conversations.forEach { (key, messages) -> markReadLocked(key, messages) }
+            updateConversationList()
         }
     }
 
@@ -583,6 +600,7 @@ class DmRepository(
     fun clear(clearPersisted: Boolean = true) {
         synchronized(lock) {
             accountGeneration++
+            readDmIds.clear()
             if (clearPersisted) myPubkey?.let { persistence?.deleteAllForOwner(it) }
             myPubkey = null
             conversations.clear()
@@ -611,8 +629,8 @@ class DmRepository(
     }
 
     private fun updateConversationList() {
-        val list = synchronized(lock) {
-            conversations.map { (convKey, messages) ->
+        synchronized(lock) {
+            val list = conversations.map { (convKey, messages) ->
                 val participants = conversationParticipants[convKey]
                     ?: messages.firstOrNull()?.participants
                     ?: emptyList()
@@ -621,10 +639,13 @@ class DmRepository(
                     participants = participants,
                     messages = messages.toList(),
                     lastMessageAt = messages.maxOfOrNull { it.createdAt } ?: 0,
-                    protocol = protocolForStorageKey(convKey)
+                    protocol = protocolForStorageKey(convKey),
+                    hasUnread = messages.any { isUnreadLocked(convKey, it) }
                 )
             }
-        }.sortedByDescending { it.lastMessageAt }
-        _conversationList.value = list
+            .sortedByDescending { it.lastMessageAt }
+            _conversationList.value = list
+            _hasUnreadDms.value = list.any { it.hasUnread }
+        }
     }
 }

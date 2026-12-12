@@ -2428,7 +2428,6 @@ fun WispNavHost(
                 refreshInboxSubscriptionsIfStale()
                 // Decrypt pending gift wraps when signer is available
                 activeSigner?.let { dmListViewModel.decryptPending(it) }
-                dmListViewModel.markDmsRead()
                 // Fetch profile metadata for all DM peers
                 val allParticipants = dmListViewModel.conversationList.value.flatMap { it.participants }
                 for (pubkey in allParticipants) {

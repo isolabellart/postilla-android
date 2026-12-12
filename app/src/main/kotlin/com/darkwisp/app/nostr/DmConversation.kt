@@ -59,7 +59,8 @@ data class DmConversation(
     val participants: List<String>,
     val messages: List<DmMessage>,
     val lastMessageAt: Long,
-    val protocol: DmProtocol = DmProtocol.NIP17
+    val protocol: DmProtocol = DmProtocol.NIP17,
+    val hasUnread: Boolean = false
 ) {
     val isGroup: Boolean get() = participants.size > 1
     /** For 1:1 conversations — the peer's pubkey. */
